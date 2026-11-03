@@ -219,7 +219,7 @@ class PurityTask : public IAnalysisTask
     auto fitAt = [&](SpectrumBinning which) {
       PuritySpectrum spectrum = FitPuritySpectrum(task, classes, classBin, which);
       canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(task.purityKey, which))->cd();
-      CanvasManager::DrawStyledCopy(spectrum.purity.get(), option, globalCfgs.GetSpectraColor(multBin));
+      CanvasManager::DrawStyledCopy(spectrum.purity.get(), option, multBin ? CanvasManager::ClassColor(*multBin) : kBlack);
       // The source-binning spectrum in a subdirectory of its own rather than next to the analysis one, created by the
       // write itself: it exists if and only if something was written into it.
       RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName, which))->cd();

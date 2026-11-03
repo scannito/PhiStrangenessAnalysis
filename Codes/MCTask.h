@@ -397,7 +397,7 @@ class MCTask : public IAnalysisTask
       // follow from the class.
       auto summarise = [&](EfficiencyCalculator::Maps1D maps, std::optional<int> multBin) {
         const std::string multTag = IONames::MultTag(multBinning, multBin);
-        const int color = globalCfgs.GetSpectraColor(multBin);
+        const int color = multBin ? CanvasManager::ClassColor(*multBin) : kBlack;
         const char* option = multBin == 0 ? "" : "SAME";
 
         const auto eventLoss = EfficiencyCalculator::EventLossOfClass(hEventLoss.get(), hEventMultGenAssocReco.get(), hEventMultGen.get(),
