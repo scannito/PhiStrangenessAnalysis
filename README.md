@@ -53,6 +53,7 @@ consequences in particular:
 | `Macros/` | Standalone tools: Hyperloop download, CCDB upload, file comparison, diagnostics; independent of the chain. |
 | `HYConfigs/` | Hyperloop: the batches of train outputs `Macros/downloadHYOutput.py` downloads (`Trains/`), and what `Macros/uploadToCCDB.py` uploads (`CCDB/`). |
 | `O2Workflow/` | How the O²Physics producer and task are run on a local AO2D: the run script and its configurations (`O2Workflow/README.md`). |
+| `PlotSpecs/` | The instructions and example specifications of the plots asked in words (`PLOTS.md`). |
 | `DataFile/` | Input `AnalysisResults*.root` from O² and the produced outputs. |
 | `Logs/` | One log per run, named after the configuration; `build.log`; one `run_<config>_<time>/` per `--jobs` run; the lock. |
 | `Figures/` | Plots and documents for the owner, one directory per date. Not tracked. |
@@ -65,6 +66,7 @@ consequences in particular:
 | `OldCodes/`, `OldDataFile/` | Previous monolithic macros and retired headers (`YieldMean.h`, `FitPhiSignalAndBkg.h`), kept for reference. |
 | `DESIGN_NOTES.md` | Open design questions and known issues. |
 | `DESIGN_HISTORY.md` | Resolved design items, with the reasoning behind them. |
+| `PLOTS.md` | The plotting layer in detail: its components, the command `phistrangeplot`, the plots asked in words. |
 | `DESIGN_NOTES-CLAUDE.md` | Opinions on the design, not decisions. |
 | `QUESTIONS_FOR_EXPERTS.md` | Questions the author cannot answer alone, with the interim choice. |
 | `CLAUDE.md` | How to work in the repository without breaking things — the invariants, not the features. |
@@ -708,6 +710,20 @@ The headers are layered: nothing in a lower layer includes anything from a highe
 | `main.cpp` | Entry point of the compiled binary (`../CMakeLists.txt`). Sets ROOT to batch mode. |
 | `runAnalysis.sh` | Maps a keyword to a configuration, runs ROOT or the binary (`--compile`, rebuilding it if stale), one group (`--group`) or all of them in parallel (`--jobs`), logs, propagates the exit code. One run per checkout at a time. |
 
+### Plots
+
+Read the files the chain wrote; nothing in the chain depends on them except the summaries, which the tasks draw
+through `PlotSummaries` at the end of `Terminate`. `PLOTS.md` explains each.
+
+| File | |
+|---|---|
+| `PlotSeries.h` | `namespace PlotSeries` — a series found by meaning (spectrum, trend, species ratio, purity, correction map, or a foreign object), with its origins and facts; the comparability check; the operations (`Ratio`, `Sum`, `Scale`); drawing, describing and saving a plot with its provenance; the catalog of a file. |
+| `PlotDesigns.h` | `namespace PlotDesigns` — the recurring layouts (`Overlay`, `Grid`, `CompareWithRatio`, `JoinedPads`, `WithReference`, `FitCanvasGrid`, `Table`) and the looks taken from facts (`ColourBy`, `ShapeBy`, `FillBy`). |
+| `PlotSummaries.h` | `namespace PlotSummaries` — the summaries of `MCTask`, `PurityTask` and the correlation tasks, drawn from a file of their kind. |
+| `PlotSpec.h` | `namespace PlotSpec` — a plot as JSON: the schema, built from the keys that read it, and the reading of a specification into the components. |
+| `phistrangeplot.cpp` | The command `build/phistrangeplot`: `summaries`, `list`, `schema`, `describe`, `render`, `quick`. |
+| `PlotComponentsCheck.cpp` | Compiles every plot header with each build (target `plotcomponents`), since no single program includes them all. |
+
 ---
 
 ## Macros
@@ -726,6 +742,8 @@ chain and no task depends on them.
 | `uploadToCCDB.py` | Uploads the efficiency maps to the CCDB as `HYConfigs/CCDB/h2EffMapsUpload.yaml` declares, each with metadata saying where it comes from. Uploads only under `Users/s/scannito/EffMaps/`, where the framework reads a π map as without the n σ window, and refuses a π map counted with the window, or not saying. Dry run unless `--upload`. Needs PyROOT (on macOS: `export DYLD_LIBRARY_PATH=$ROOTSYS/lib`, then `python3 Macros/uploadToCCDB.py ...`). |
 | `downloadHYOutput.py` | Downloads train outputs from Hyperloop with their train records (`.train.json`), and makes the summed files declared in a batch (`sum` entries) with theirs. |
 | `exampleEffCalculator.py` | External reference: an ALICE tool that computes an efficiency and uploads it to the CCDB. Not used by the chain. |
+| `runplot.sh` | Compiles a plot written in C++ on `PlotSeries.h` and `PlotDesigns.h` and runs it (`PLOTS.md`, section 10). |
+| `plot_ask.py`, `plot_ask_test.py` | A plot asked in words: a local model (Ollama or llama.cpp) writes the specification, `phistrangeplot` checks and draws it; and the requests it is measured on (`PLOTS.md`, section 11). |
 | `run_systematics.py` | Skeleton of the systematics driver — generates varied configurations and runs them. **Not usable as it stands**; see the Systematics note in `DESIGN_NOTES.md`. |
 
 `convertGraphHist.C` deserves a note, because the assumption it carries is not
@@ -736,6 +754,23 @@ passed in as `binForPoint`, the target binning is copied from the new result, an
 table of what went where is printed on every run. A converter that guessed would be the
 worst outcome available: it would place the points somewhere plausible, and the axis
 check downstream would then be verifying a correspondence the converter had invented.
+
+---
+
+## Plots
+
+A plot is composed from the components above, never written from scratch (`CLAUDE.md`, *Plots*). From the repository
+root, after `cmake --build build`:
+
+```bash
+build/phistrangeplot summaries <file.root> --out <dir>    # a task's summaries, redrawn from its file
+build/phistrangeplot list <file.root>...                  # what the files hold
+build/phistrangeplot describe <spec.json>                 # what a specification resolves to
+build/phistrangeplot render <spec.json> --out <base>      # <base>.pdf, .png and .root with the provenance
+python3 Macros/plot_ask.py "<request>" --file <file.root> --out <base>   # in words, with a local model
+```
+
+Everything, in detail, is in `PLOTS.md`.
 
 ---
 
