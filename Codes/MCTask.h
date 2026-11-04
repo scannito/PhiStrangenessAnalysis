@@ -408,10 +408,10 @@ class MCTask : public IAnalysisTask
     TDirectory* schemeDir = RootIO::MakePath(outputFile.get(), {globalCfgs.binningName});
     RootIO::WriteBinningStamp(schemeDir, RootIO::kStampMult, multBinning);
     // The particles this file holds maps of, for a reader with no configuration (the summaries below among them).
-    std::vector<std::tuple<std::string>> particles;
+    std::vector<std::string> particles;
     for (const auto& data : dataCollection)
-      particles.emplace_back(data.name);
-    RootIO::WriteTable(schemeDir, IONames::kCorrectionParticles.name, IONames::kCorrectionParticles.columns, particles);
+      particles.push_back(data.name);
+    RootIO::WriteTable(schemeDir, IONames::kCorrectionParticles, particles);
     if (pionSelection) {
       TrainConfig::WritePionSelection(outputFile.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, "Pi"), pionSelection->value);
     }
