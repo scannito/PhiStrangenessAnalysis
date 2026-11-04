@@ -286,8 +286,9 @@ strings.
 - Tasks communicate through ROOT files, never in memory. `WorkflowManager` destroys
   each task right after `Terminate()`.
 - **Decouple data from presentation**: Data structures (`LoadedMC`, `ParticleTask`)
-  hold strictly physics inputs and binnings, never graphics or canvases. Tasks
-  (`MCTask`, `PurityTask`, `CorrelationTaskBase`) own the presentation lifecycle via `CanvasManager`.
+  hold strictly physics inputs and binnings, never graphics or canvases. The fit tasks draw their mass fits via
+  `CanvasManager`; a task's summaries are drawn from the file it has just written and closed, by `PlotSummaries`
+  (`WriteInto`), as any reader of the file would draw them.
   A histogram that is written carries no style: what is drawn is a styled copy (`CanvasManager::DrawStyledCopy`).
 - **ROOT's global lists know nothing about `TDirectory`.** `TCanvas` registers in
   one: two canvases with the same name alive at once collide even in different
@@ -320,6 +321,10 @@ The projection caches are rebuilt only when asked (`projection_cache: "rebuild"`
 section is emptied at the end of `Init` and stamped, with its own binnings and
 provenance, when the build is complete (`DESIGN_HISTORY.md`, *The projection cache
 stamped per section*, for why they no longer refuse another binning).
+
+A task that draws its summaries reopens its file once more, in `UPDATE` with no clearing, after closing it
+(`PlotSummaries::WriteInto`): the summaries are drawn from what the file holds, and their directories are under the
+subtree the task cleared in `Init`.
 
 A new task that writes into a file somebody else also writes into belongs in row two.
 

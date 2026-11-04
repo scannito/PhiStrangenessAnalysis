@@ -75,7 +75,7 @@ class CorrelationTaskBase : public IAnalysisTask
       // spectra used to sit flat in the scheme directory while only the trends had a
       // per-particle folder, so a reader had to know the naming convention to tell
       // which spectrum belonged to which species. This makes the layout say it.
-      const std::vector<std::string> particlePath = SectionPath({pName});
+      const std::vector<std::string> particlePath = IONames::SpeciesPath(globalCfgs.binningName, SectionDirName(), pName);
       const std::vector<std::string> trendsPath = IONames::TrendsPath(globalCfgs.binningName, SectionDirName(), pName);
 
       TDirectory* trendsDir = RootIO::MakePath(outputFile.get(), trendsPath);
@@ -142,7 +142,10 @@ class CorrelationTaskBase : public IAnalysisTask
     sectionDir->cd();
     hNormalisationRelError->Write(nullptr, TObject::kOverwrite);
     // The |dy| limits of this section, for a reader that lists what the file holds (the plots' catalog).
-    RootIO::WriteValueList(sectionDir, IONames::kDeltaYLimits, deltaYLimits);
+    std::vector<std::tuple<double>> limitRows;
+    for (double dy : deltaYLimits)
+      limitRows.emplace_back(dy);
+    RootIO::WriteTable(sectionDir, IONames::kDeltaYLimits.name, IONames::kDeltaYLimits.columns, limitRows);
 
     // The spectra leave this task and, once the trends and ratios move to a task
     // of their own, this is what will say which method produced them.
@@ -158,7 +161,7 @@ class CorrelationTaskBase : public IAnalysisTask
     // =========================================================================
     // The ratios written, as a table next to the |dy| limits, for a reader with no configuration (the summaries below
     // among them): empty when none was asked for or none could be computed.
-    std::vector<std::string> ratioNumerators, ratioDenominators;
+    std::vector<std::tuple<std::string, std::string>> ratioRows;
     if (!requestedRatios.empty()) {
       // Create or access the "Ratios" directory inside Extract1D/2D
       TDirectory* ratioDir = RootIO::MakePath(outputFile.get(), IONames::RatiosPath(globalCfgs.binningName, SectionDirName()));
@@ -184,8 +187,7 @@ class CorrelationTaskBase : public IAnalysisTask
         const bool denHasExtrap = extrapolatedParticles.contains(den.name);
         const bool doExtrapRatio = numHasExtrap || denHasExtrap;
 
-        ratioNumerators.push_back(num.name);
-        ratioDenominators.push_back(den.name);
+        ratioRows.emplace_back(num.name, den.name);
         for (size_t yIdx = 0; yIdx < deltaYLimits.size(); ++yIdx) {
           double dyLimit = deltaYLimits[yIdx];
 
@@ -211,7 +213,7 @@ class CorrelationTaskBase : public IAnalysisTask
     } else {
       Logger::Info("{}: No yield ratios requested. Skipping.", GetName());
     }
-    RootIO::WriteStringTable(sectionDir, IONames::kSpeciesRatios, {ratioNumerators, ratioDenominators});
+    RootIO::WriteTable(sectionDir, IONames::kSpeciesRatios.name, IONames::kSpeciesRatios.columns, ratioRows);
 
     // =========================================================================
     // 3. Close the output file, then draw the summaries from what was written, as any reader of the file would draw
@@ -219,9 +221,7 @@ class CorrelationTaskBase : public IAnalysisTask
     // =========================================================================
     const std::string fileName = outputFile->GetName();
     outputFile->Close();
-    PlotSummaries::WriteInto(fileName, GetName(), [&](CanvasManager& canvases) {
-      PlotSummaries::Correlations(canvases, fileName, globalCfgs.binningName, SectionDirName());
-    });
+    PlotSummaries::WriteInto(fileName, GetName(), {globalCfgs.binningName, SectionDirName()});
 
     // =========================================================================
     // 4. Close the input files
@@ -1850,11 +1850,11 @@ class CorrelationTaskBase : public IAnalysisTask
   // A correction or a purity names its particle: the trigger, "Phi", or one of the associated particles.
   void RequireKnownParticle(const std::string& particle, std::string_view errCtx) const { (void)PtBinningOf(particle, errCtx); }
 
-  // The path of this task's section, {binning_name, section}, and of what is below it:
-  // the layout spelled once, not at every call.
+  // The path of this task's section (IONames::SectionPath), and of what is below it: the layout spelled once, not
+  // at every call.
   std::vector<std::string> SectionPath(std::initializer_list<std::string> below = {}) const
   {
-    std::vector<std::string> path{globalCfgs.binningName, SectionDirName()};
+    std::vector<std::string> path = IONames::SectionPath(globalCfgs.binningName, SectionDirName());
     path.insert(path.end(), below);
     return path;
   }
