@@ -568,10 +568,10 @@ Measured with the branch code on a local MC AO2D (LHC24f4d, 112408 generated INE
 against 1.13 without the condition; 90 to 204 events, so the direction is measured and the size is not.
 
 What follows, in order: the two commits (on `phistrange-ccdb-ownership`, not yet upstream) reach the Hyperloop
-package; the `WTrigger` MC trains are rerun with `trueGenPhi` 1; the data wagon `OnlineEfficiencyNoPhi`, which runs
-with `eventSelectionType` 0 and `processData`, gets `eventSelectionType` 1 and `processDataWPhi` (the wagons with 0 do
-not change: in the local data run their signal pairs are identical); `mc_task` is rerun on the `WTrigger` blocks and
-the `no_phi` blocks after it. The check on the first new train: its event loss differs from the twin's, and the
+package; the `WTrigger` MC trains are rerun with `trueGenPhi` 1; `mc_task` is rerun on the `WTrigger` blocks and
+the `no_phi` blocks after it. The data trains do not change: every data consumer of the correlation, `OnlineEfficiencyNoPhi`
+included, runs with `eventSelectionType` 0, the sideband subtraction; 1 is only for the `WTrigger` MC trains, whose
+signal loss and event loss are applied here, never online (the consumers in section 13, *Where the two sides touch*). The check on the first new train: its event loss differs from the twin's, and the
 events counted by the task are those the producer flags. Until then the `no_phi` results carry minimum-bias
 corrections.
 
@@ -1687,8 +1687,8 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
    `applyPhiEfficiency`) or here (`acceptance_efficiency` in the `corrections` block), never both. With
    `applyEfficiency` on, the online task corrects **every** active associated species; only the φ can be left
    out. Valid combinations: everything online and nothing here; associated online and `["Phi"]` here; nothing
-   online and everything here. Signal loss and event loss are always applied here, which is what the
-   `*_online_efficiency_no_phi` blocks do. *Checked since 12 November 2026*, when the input has a train
+   online and everything here. Signal loss and event loss, where a consumer applies them, are applied here, never
+   online; only the `*_online_efficiency_no_phi` blocks do. *Checked since 12 November 2026*, when the input has a train
    configuration (section 12): `CorrelationTaskBase::CheckOnlineCorrections` stops a run that applies the
    efficiency of a particle online and again here, and warns for an associated species corrected in neither
    place. Not checked: a map uploaded as efficiency x signal loss (`particle_correction_mode: "combined"`) and
@@ -1702,6 +1702,20 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
    ["signal_loss", "event_loss"]`: no double efficiency. The key name was what misled (it meant "corrections
    to", not "efficiency to"), one of the reasons for the per-particle `corrections` block, where those blocks
    now list the three particles with `signal_loss` only.
+   The consumers and where each correction comes from (the owner, 28 November 2026). Every data consumer of the
+   correlation runs with `eventSelectionType` 0, the sideband subtraction. Two MC consumers make the corrections:
+   one without trigger (`eventSelectionType` 0), for the efficiencies, and `WTrigger` (`eventSelectionType` 1,
+   the producer's `...WPhi` processes), for the signal loss and event loss in events with a φ.
+
+   | data consumer | corrected | efficiency | signal loss, event loss |
+   |---|---|---|---|
+   | offline efficiency | φ and associated | here, from the MC without trigger | none |
+   | online efficiency | φ and associated | online, maps from the MC without trigger | none |
+   | online efficiency NoPhi | associated only | online, the same maps | here, `WTrigger` MC |
+
+   "NoPhi" means no efficiency for the φ: the φ trigger enters through the signal loss and event loss of the
+   associated particles in φ events. The online maps are the same for the two online consumers, never ones made
+   with `WTrigger`; `eventSelectionType` 1 makes only numbers applied here.
 3. **The uncertainty of the maps.** It is the same for every entry that reads a map bin, so it is fully
    correlated: summed in quadrature per entry it is underestimated by √N, and it is also correlated across the
    Δφ/Δy bins it feeds. A worked case: ε = 0.50 ± 0.05 (10%), so w = 2 and wErr = 0.2; 100 pairs in one
