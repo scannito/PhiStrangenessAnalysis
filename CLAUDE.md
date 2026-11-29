@@ -216,6 +216,17 @@ strings.
   configuration (`TrainConfig.h`, `CorrelationTaskBase::CheckOnlineCorrections`): both for one
   particle stops the run. The two are not equivalent even for one
   particle (online per candidate in multiplicity, pT and y; here an average per pT cell).
+- **The correction consumers** (the owner, 28-29 November 2026; table in `DESIGN_NOTES.md` section 13, *Where the
+  two sides touch*). Every data consumer of the correlation runs with `eventSelectionType` 0, the sideband
+  subtraction. `eventSelectionType` 1 is only for the `WTrigger` MC trains, which measure signal loss and event loss
+  in events with a φ; those are applied here, never online. The MC consumer without trigger gives the efficiencies.
+  The three data consumers:
+  - *offline efficiency*: efficiency here, for φ and associates;
+  - *online efficiency*: efficiency online, for φ and associates;
+  - *online efficiency NoPhi*: associates only, with the efficiency online from the same maps (never from `WTrigger`)
+    and signal loss and event loss here from `WTrigger`.
+
+  Only NoPhi applies signal loss and event loss. Confused twice in one day: do not reason it out again, read the table.
 - **A correction that cannot be computed is not a correction of 1.** A zero efficiency
   or a zero event-loss bin replaced by 1, or skipped, gives a number that is wrong and
   says nothing. At the very least it is counted and goes through `Logger::Warn`.
