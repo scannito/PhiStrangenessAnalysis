@@ -2123,20 +2123,51 @@ first (30 November 2026), for the MC trains of the efficiency maps that run now,
    `mc_task` block today: a path per particle, or a second block);
 4. the data wagons keep the switch on: the pairs are counted in the window, only the efficiency changes.
 
-**The data consumers, offline and online apart** (proposed 30 November 2026, not done). The data wagon `Correlation`
-holds three subwagons that run together: the default (offline, section 13, *Where the two sides touch*),
-`OnlineEfficiency` and `OnlineEfficiencyNoPhi`. They need different things at different times. The offline one reads
-nothing from CCDB and can run at any time. The online ones need the maps in CCDB, so they run after the MC trains,
-`mc_task` and the upload. And if the π map is to carry ε_win from data, they need one pass on the data before it:
-ε_win comes from the histograms of `pion-track-producer`, which the offline train produces anyway. Two wagons on the
-same producer `Correlator`, `Correlation` (offline) and `CorrelationOnline` (the two online subwagons), let the offline
-train be that first pass; when both are ready at once they can still share one train. Two things come with it:
-- **Without a second pass** (item 6): the online map without the window and ε_win applied here, per cell in pT and
-  multiplicity, since the pair weight factorises. Less exact than ε_win inside the map, per candidate in (mult, pT,
-  y), but no pass before; the two can be compared as a check. Which one is not decided; the split serves both.
-- **The output directories change name.** In a new wagon one of the two online subwagons becomes the default device,
-  and two wagons in one train get the suffix `_id<wagon>` (as `phi-strange-correlation_id52483` in pp_ref): the
-  `base_path_data`/`base_path_me` of the online blocks in `globalConfigBase*.json` follow, once.
+**ε_win in the online π map: the order of the data trains** (30 November 2026, proposed, not done). The data wagon
+`Correlation` holds three subwagons that run together: the default (offline, section 13, *Where the two sides
+touch*), `OnlineEfficiency` and `OnlineEfficiencyNoPhi`. A π map carrying ε_win from data needs a pass on the data
+before the online subwagons read it, and a Hyperloop rule fixes how (the owner): a train on a long dataset is requested
+only after that train has run on the medium one, per train. The medium run is the pass before. Per period:
+1. the upload of the maps valid today to a new `ccdbEfficiencyPath` (the π map with the window, from `_TightAssoc`),
+   and the online subwagons set to it (without Lambda in `activeCorrelationTypes` where no Lambda map exists);
+2. the medium train with `Correlation`. What counts is `pion-track-producer`'s `h4PionTPCTOFnSigma` and
+   `h3PionTPCnSigmaNoTOF`, written by any train with the producer; the online subwagons' output is not used;
+3. here: ε_win(mult, pT) from them (item 2); the online π map is ε_MC without the window (the default MC wagon, with
+   `selectPionInSigRegion` 0) × ε_win, and the source of ε_win is stamped next to it, so that the check of item 5
+   knows the window is inside;
+4. its upload to the same path (the owner, 30 November): the configuration does not change, so the train that ran on
+   the medium dataset is the one requested;
+5. one request for the long dataset.
+The same path works because of how the map is read: without `perPeriodEfficiency` the task takes `ccdb->get<TH1>(path)`,
+the newest object valid when the job runs, and the train records pin no upload time (with it, `getForRun`, where a
+newer object over the same validity wins as well). Two conditions come with it. No upload while a train reading that
+path runs: each job reads the newest object at its own start, so an upload in the middle mixes two maps in one output.
+And the output does not say which object it read: the record gives the path, the object is the last one uploaded
+before the train ran, identified in CCDB by the metadata `uploadToCCDB.py` writes (`contentHash`, `uploadId`). Tying
+the two for good would need the task to write the `contentHash` of the map it read into its output (an O2Physics
+change, not planned).
+Splitting the wagon into an offline and an online one was considered and dropped (30 November): with the medium runs
+per train it saves no run and renames the output directories of the online
+subwagons. It would only let the long offline output be requested before the maps exist.
+
+What comes with it:
+- **ε_win of the map is the medium one.** For a property of the single track the statistics are ample (millions of π
+  per pT bin), but the medium dataset is a subset of the runs and ε_win may depend on the conditions (TOF mismatch,
+  occupancy). The long train measures it again at no cost: the histograms are the producer's, in its own output.
+  Equal within errors, the difference is a systematic; really different, either a systematic or a new map from the
+  long ε_win and the train run again (a second request).
+- **The error of ε_win is propagated here, exactly.** Online no error of a map is propagated (only `Sumw2`, the
+  statistical √Σw²), so the medium's error does not reach the long output's bars: it belongs to the uncertainty of
+  the maps (item 3 of *Where the two sides touch*), fully correlated over the entries that read one bin. ε_win has
+  no y axis, so it scales every π of a (mult, pT) cell alike and the yield of that cell as 1/ε_win:
+  $\delta Y/Y = \delta\varepsilon_{win}/\varepsilon_{win}$, correlated across the Δφ/Δy bins of the cell, with no
+  online runs on a shifted map (those stay for the part of ε_MC that depends on y). Its statistical part should be
+  well below 1 %; the fit's systematic (TOF mismatch, item 4) dominates, on the medium as on the long.
+- **ε_win does not depend on y in the map.** The producer's histograms have no y axis, so every y bin of a (mult,
+  pT) cell gets the same ε_win; a y dependence needs an axis added in O2Physics.
+- **Without a pass before** (item 6): the online map without the window and ε_win applied here per analysis cell,
+  measured on the long output itself. Less fine than ε_win in the map, applied per candidate at its (mult, pT), but it
+  needs no medium step; kept as the comparison.
 
 **Still outside: the K/p rejection.** It acts before every histogram of the producer, the new ones included, so
 nothing measures it. At 2-3 GeV/c the data lose about 25 % more than the MC predicts, where the bands merge. It
