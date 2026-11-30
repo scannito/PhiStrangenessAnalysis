@@ -563,12 +563,27 @@ producer flags 6.0·10⁶ with a φ. Two causes in O2Physics, both independent o
   candidate in the window passed. Fixed by `6062e25b5`. With `trueGenPhi` the true φ was also written with a mass of
   0, outside the window, so no generated event passed: fixed by `8fad67fd5`.
 
-Measured with the branch code on a local MC AO2D (LHC24f4d, 112408 generated INEL>0 events, `O2Workflow/`): with
-`trueGenPhi` 1, 1509 generated events with a φ, and signal loss / event loss in them about 1.00-1.05 for K0S and π
-against 1.13 without the condition; 90 to 204 events, so the direction is measured and the size is not.
+Measured with the merged code (`36fded884`) on a local MC AO2D (LHC24f4d, 112408 generated INEL>0 events,
+`O2Workflow/`), the two definitions of a generated event with a φ (`trueGenPhi`, an option of `phi-meson-cand-producer`):
 
-What follows, in order: the two commits (on `phistrange-ccdb-ownership`, not yet upstream) reach the Hyperloop
-package; the `WTrigger` MC trains are rerun with `trueGenPhi` 1; `mc_task` is rerun on the `WTrigger` blocks and
+| | events with a φ, generated / reconstructed | K0S | π |
+|---|---|---|---|
+| no condition (minimum bias) | 112408 / 80960 | 1.131 ± 0.007 | 1.137 ± 0.004 |
+| `trueGenPhi` 0: a generated K⁺K⁻ pair in the window | 3494 / 204 | 1.005 ± 0.10 | 1.022 ± 0.08 |
+| `trueGenPhi` 1: a generated φ → K⁺K⁻ | 1509 / 90 | 1.055 ± 0.16 | 1.036 ± 0.12 |
+
+The columns K0S and π are signal loss / event loss; the errors treat the counts in reconstructed events as independent
+Poisson, an upper bound. The φ condition matters (1.00-1.05 against 1.13); the two definitions do not differ within
+this statistics, while the classes do: about 57% of the events with a K⁺K⁻ pair in the window have no generated
+φ → K⁺K⁻ (1 − 1509/3494). This measurement does not choose between them; the owner chose 0 (30 November): the
+trigger of the `WTrigger` trains on the reconstructed side (`processMCRecoWPhi`) is a K⁺K⁻ candidate in the window,
+combinatorial pairs included, and 0 defines the generated trigger the same way, so the event loss compares one trigger
+at two levels. The argument for 1 was what the data consumers measure, the sideband-subtracted pairs of a true φ,
+since every one of them runs with `eventSelectionType` 0; the combinatorial pairs are expected to grow faster with
+multiplicity than the φ (not measured), so the two classes would differ in multiplicity, which is what signal loss
+and event loss depend on. A train with more statistics can show whether the difference is visible.
+
+What follows, in order: the `WTrigger` MC trains are rerun with the merged code (`36fded884`) and `trueGenPhi` 0; `mc_task` is rerun on the `WTrigger` blocks and
 the `no_phi` blocks after it. The data trains do not change: every data consumer of the correlation, `OnlineEfficiencyNoPhi`
 included, runs with `eventSelectionType` 0, the sideband subtraction; 1 is only for the `WTrigger` MC trains, whose
 signal loss and event loss are applied here, never online (the consumers in section 13, *Where the two sides touch*). The check on the first new train: its event loss differs from the twin's, and the
