@@ -2136,9 +2136,13 @@ events). Two things follow.
 - **One configuration for every period, so the online maps are chosen per run.** With `perPeriodEfficiency` 0 the
   task reads one map (`ccdb->get<TH1>(path)`, the newest object valid when the job runs) and would apply the HighIR map
   to every period. The online subwagons need `perPeriodEfficiency` 1 and, in one `ccdbEfficiencyPath`, a map per
-  period uploaded with the validity of its run range (`uploadToCCDB.py`, `validity:` a run range), which the task
-  picks with `getForRun`. That is point 6 part B of the local test plan, not run yet (it needs an AO2D with runs of
-  two periods): to be run locally before the long train.
+  interaction-rate class (the maps are per class, not per period: a period alone has too little MC statistics)
+  uploaded with the validity of its run range (`uploadToCCDB.py`, `validity:` a run range), which the task picks with
+  `getForRun`. 2026: HighIR over LHC26ac, LowIR over one range from the first run of LHC26ad to the last of LHC26ai.
+  LHC26ah falls inside it and is not in the long dataset (another experimental setup, the owner): a train on it with
+  this path and `perPeriodEfficiency` would get the LowIR map with no warning. The choice per run is point 6 part B
+  of the local test plan, not run yet (it needs an AO2D with runs of two periods): to be run locally before the long
+  train.
 - **ε_win offline, per period** (the owner). ε_win depends on what differs between periods, TOF mismatch and
   occupancy, high against low interaction rate: one medium period cannot stand for all of them. Each period's ε_win
   comes from `pion-track-producer`'s `h4PionTPCTOFnSigma` and `h3PionTPCnSigmaNoTOF` in the long output summed for
