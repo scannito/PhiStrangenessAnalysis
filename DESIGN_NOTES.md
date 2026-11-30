@@ -1972,8 +1972,7 @@ comes from (MC, or a fit of the DCA distribution in data) is still to be decided
 ### The π: one TOF threshold online, the nσ window's efficiency from data (24 November 2026)
 
 Decided with the owner, after the comparison with the pre-framework analysis (`OldComparison/OLD_VS_NEW_ANALYSIS.md`,
-untracked, section 9). O2Physics side done on the branch `phistrange-ccdb-ownership` (not merged); framework side
-not started.
+untracked, section 9). O2Physics side done and merged (`36fded884`, 27 November 2026); framework side not started.
 
 **What is counted online.**
 - **The producer** (`pion-track-producer` in `phiStrangeCorrelator`) applies the track cuts, requires the TOF from
@@ -2109,15 +2108,35 @@ nσ and had no PID in its efficiency.
 6. **Online efficiency.** If the π efficiency is ever applied online (`applyEfficiency`), the map uploaded must be
    the one without the window, and ε_win is applied here; the pair weight still factorises.
 
-**The order of the switch.** Today `mc_task` reads the π map from the default wagon and applies no ε_win, which is
-right only while that wagon has `selectPionInSigRegion` on. So:
-1. the framework first: ε_win with its two sources and the check of item 5 (the existing MC productions,
-   switch on, keep working with "window in the map");
-2. then the default MC wagon with `selectPionInSigRegion` = 0; `_TightAssoc` stays on, and `h4PiMCReco` there
-   divided by the default's is the MC window counted on the pairs' own selection, a closure of $f^{MC}_{win}$;
-3. the data wagons keep it on: the pairs are counted in the window, only the efficiency changes.
-The other order (the switch first) lowers the π yields by the window's efficiency, about 3 % below 0.5 GeV/c and 8-10
-% above, with no error.
+**The order of the switch.** Planned as framework first, then the switch: `mc_task` reads the π map from the default
+wagon and applies no ε_win, which is right only while that wagon has `selectPionInSigRegion` on, and the other order
+lowers the π yields by the window's efficiency (about 3 % below 0.5 GeV/c, 8-10 % above). The owner turned the switch
+first (30 November 2026), for the MC trains of the efficiency maps that run now, on no data:
+1. the default MC wagon (`CorrelationEff`, pp and pp_ref) has `selectPionInSigRegion` = 0; `_TightAssoc` stays on,
+   and its π is counted as before (it differs from the default only in the windows of the strange species).
+   `h4PiMCReco` there divided by the default's is the MC window counted on the pairs' own selection, a closure of
+   $f^{MC}_{win}$;
+2. offline the other order no longer fails silently: the check of item 5 (`CheckPionMapSelection`) stops a run that
+   applies a map without the window to pairs counted in it while no ε_win is applied;
+3. online nothing checks it (item 5, "when it fires"): until ε_win exists, the π map uploaded to CCDB has to come from
+   `_TightAssoc`, which needs a π map read from another subwagon than the other particles' (`mc_base_path` is one per
+   `mc_task` block today: a path per particle, or a second block);
+4. the data wagons keep the switch on: the pairs are counted in the window, only the efficiency changes.
+
+**The data consumers, offline and online apart** (proposed 30 November 2026, not done). The data wagon `Correlation`
+holds three subwagons that run together: the default (offline, section 13, *Where the two sides touch*),
+`OnlineEfficiency` and `OnlineEfficiencyNoPhi`. They need different things at different times. The offline one reads
+nothing from CCDB and can run at any time. The online ones need the maps in CCDB, so they run after the MC trains,
+`mc_task` and the upload. And if the π map is to carry ε_win from data, they need one pass on the data before it:
+ε_win comes from the histograms of `pion-track-producer`, which the offline train produces anyway. Two wagons on the
+same producer `Correlator`, `Correlation` (offline) and `CorrelationOnline` (the two online subwagons), let the offline
+train be that first pass; when both are ready at once they can still share one train. Two things come with it:
+- **Without a second pass** (item 6): the online map without the window and ε_win applied here, per cell in pT and
+  multiplicity, since the pair weight factorises. Less exact than ε_win inside the map, per candidate in (mult, pT,
+  y), but no pass before; the two can be compared as a check. Which one is not decided; the split serves both.
+- **The output directories change name.** In a new wagon one of the two online subwagons becomes the default device,
+  and two wagons in one train get the suffix `_id<wagon>` (as `phi-strange-correlation_id52483` in pp_ref): the
+  `base_path_data`/`base_path_me` of the online blocks in `globalConfigBase*.json` follow, once.
 
 **Still outside: the K/p rejection.** It acts before every histogram of the producer, the new ones included, so
 nothing measures it. At 2-3 GeV/c the data lose about 25 % more than the MC predicts, where the bands merge. It
