@@ -1665,6 +1665,24 @@ one more thing to keep aligned.
 Suggested order: idea 1 first (complete, no O2Physics change), idea 2 only as a complement once the merge
 behaviour is verified.
 
+**Idea 3: setting the wagons through the Hyperloop MCP server** (30 November 2026, noted, not set up). The other side
+of the same gap: what reaches a wagon is set by hand on the Hyperloop page, and on 30 November the sync after the
+merge of #18958 moved existing keys to the new defaults in some wagons and not in others, so every wagon was
+downloaded, compared and re-uploaded by hand. O2 has an MCP server for Hyperloop,
+`Framework/Core/scripts/hyperloop-server/hyperloop_server.py` (AliceO2 #15451, May 2026; then #15734, #15829,
+#16111): read tools (`wagon_config`, `train_wagons`, `analysis_wagons`, `train_detail`, ...) and write tools
+(`set_wagon_config`, `sync_wagon`, `clone_wagon`, `set_wagon_dependencies`). Not usable on this analysis's wagons
+as merged:
+- the write tools are hard-locked to analysis 50446 ("O2 Development") and off unless `HYPERLOOP_ALLOW_WRITE=1`;
+- authentication goes through the security proxy of `alisw/ali-bot` (`security-proxy/`, a local daemon holding the
+  grid certificate), and the module `security_proxy_client.py` the server imports is in neither AliceO2 nor ali-bot
+  (checked 30 November 2026), so the server does not start.
+Using it means the proxy, the missing module, and either a local copy with this analysis allowed (which removes a
+guardrail the authors put there on purpose) or a configurable analysis upstream (to ask the author). Either way the
+check stays the same as by hand: after a write, download the wagon's configuration again and compare it with what
+was meant. Reading needs none of this: `Macros/downloadHYOutput.py` already queries the Hyperloop API with the grid
+certificate (`download-configuration.jsp` with a `wagon_id`).
+
 ## 13. Corrections across O2Physics and the framework: a plan in phases
 
 Recorded on 16 October 2026, after a review of `phiStrangeCorrelation.cxx`. Several changes on the
