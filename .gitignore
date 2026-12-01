@@ -2,9 +2,17 @@
 *-workspace
 *.log
 *.DS_Store
-*_C*
 *.pdf
 *.png
+# What ACLiC writes next to a macro compiled with .C+ or .cpp+: the library, its dependency file, the dictionary. Named
+# in full: the former *_C* also caught any name with "_c" in it, case being ignored here (stdout_color_sinks.h,
+# udp_client.h, checks_configHigh_*).
+*_C.so
+*_C.d
+*_C_ACLiC_dict_rdict.pcm
+*_cpp.so
+*_cpp.d
+*_cpp_ACLiC_dict_rdict.pcm
 
 # The configuration of each Hyperloop train, saved by Macros/downloadHYOutput.py next to its data file (X.root ->
 # X.train.json, read by Codes/TrainConfig.h), wherever the file is downloaded; .tmp is what an interrupted write
@@ -27,7 +35,7 @@ OldComparison/output/
 # ...except a snapshot of a result, kept for reference (OldComparison/README.md).
 !OldComparison/reference/*
 # The extrapolation study: the same, its output out and its reference in. Every file of the two reference folders,
-# not only the figures: *_C* above matches checks_configHigh_* too, since git compares names without case here.
+# the figures included.
 OldComparison/extrapolation/output/
 !OldComparison/extrapolation/reference/*
 # The fit-model selection: every run's output stays out (FitModelSelection/README.md).
