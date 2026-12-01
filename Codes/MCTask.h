@@ -200,7 +200,7 @@ class MCTask : public IAnalysisTask
       multBinning = globalCfgs.ResolveMultBinning(data.h3MCGen->GetXaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
       globalCfgs.ResolvePtBinning(name, data.h3MCGen->GetYaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
 
-      // The window efficiency f_win^MC (DESIGN_NOTES.md section 13, "The ε_win design"), from the producer's histograms
+      // The window efficiency ε_win^MC (DESIGN_NOTES.md section 13, "The ε_win design"), from the producer's histograms
       // of the same input. Its window is declared here and not read from the MC wagon, whose pidTPCMax and pidTOFMax act
       // on nothing with selectPionInSigRegion off; it is stamped, and the correlation tasks compare it with their pairs'.
       // The producer's TOF rule is that MC's, read from the record of the device whose histograms are read: without a

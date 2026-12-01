@@ -113,7 +113,7 @@ class CorrelationTask : public CorrelationTaskBase
   }
 
  protected:
-  TH1* GetPurityHist(const std::string& particle, int multBin) override
+  const TH1* GetPurityHist(const std::string& particle, int multBin) const override
   {
     if (!applyPurity)
       return nullptr;

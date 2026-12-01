@@ -504,7 +504,7 @@ inline std::string DescribePhiMassWindows(const PhiMassWindows& windows)
 // The facts, not their options: the producer's own pidTPCMax and pidTOFMax are arrays of its K/p rejection, not the
 // window, and the rule is told by the name of the threshold's option (O2Physics renamed it when its meaning changed).
 // A correction map holds the selection of the device that filled it, so mc_task stamps it next to the pion map and the
-// correlation tasks compare it with that of their pairs (CorrelationTaskBase::CheckPionMapSelection).
+// correlation tasks compare it with that of their pairs (CorrelationTaskBase::CheckPionWindowCorrectedOnce).
 // Two parts (AnalysisStructures, where the window efficiency's inputs carry them), because they come apart: the window
 // is the correlation task's and is switched off in the MC of the maps, while the producer's rule holds in every
 // production, and the window efficiency (mc_task, from the producer's histograms) is counted with the rule of its MC
@@ -595,7 +595,7 @@ inline std::optional<Sourced<PionSelection>> OnlinePionSelection(const std::vect
 // A pion selection stamped next to what was counted with it, in Corrections.root (MCTask): at
 // IONames::OnlineSelectionPath, the selection the pion map was counted with online; at IONames::WindowEfficiencyStampPath,
 // the window the window efficiency was counted in and the producer's rule of its MC. The correlation tasks read them back
-// and compare them with the selection of their pairs (CorrelationTaskBase::CheckPionMapSelection). One TParameter per
+// and compare them with the selection of their pairs (CorrelationTaskBase::CheckPionWindowCorrectedOnce). One TParameter per
 // fact, named here, next to their only writer and reader.
 inline const std::string kStampPionNSigmaWindow{"NSigmaWindow"};
 inline const std::string kStampPionTPCMax{"NSigmaTPCMax"};

@@ -2044,11 +2044,11 @@ nσ and had no PID in its efficiency.
   window. A separate histogram without the window, filled whatever the switch says, was written and dropped (24
   November 2026): it took the switch's role away from it.
 - **The window's efficiency as the MC sees it** needs no wagon: it is the fraction of the producer's `RecMC`
-  histograms inside the window, $f^{MC}_{win}$ (below the threshold the TPC projection of the 2D plus `NoTOF`, inside
+  histograms inside the window, $\varepsilon^{MC}_{win}$ (below the threshold the TPC projection of the 2D plus `NoTOF`, inside
   $|n\sigma_{TPC}| <$ `pidTPCMax`; above it the 2D inside both windows). Those histograms hold exactly the tracks the
   producer writes into `PionTracksMcReco`, the population `h4PiMCReco` counts. So
-  $\varepsilon_{MC}\times f^{MC}_{win}$ is the windowed efficiency of today, from a production with the switch off.
-  Not identical to it: $f^{MC}_{win}$ is integrated over y and z_vtx; the producer's pT binning (`binspTPi` of `pion-track-producer`) is its
+  $\varepsilon_{MC}\times \varepsilon^{MC}_{win}$ is the windowed efficiency of today, from a production with the switch off.
+  Not identical to it: $\varepsilon^{MC}_{win}$ is integrated over y and z_vtx; the producer's pT binning (`binspTPi` of `pion-track-producer`) is its
   own configurable, not the task's `binspTPi`. The multiplicity is the same: the `RecMC` histograms are filled with
   the generated `centFT0M` (McCentFT0Ms) of the collision, as the event selection and the task are
   (`phi_strange_utils::multPercentile` in the producer, 25 November 2026; before it they had the reconstructed one).
@@ -2067,14 +2067,14 @@ nσ and had no PID in its efficiency.
    $$\varepsilon_{win} = \frac{\pi\ \text{in the window}}{\text{all}\ \pi}$$
    The π correction becomes counts × purity / (ε_MC without the window × ε_win). This does on single tracks what the
    old fit did on the pairs. ε_win has two sources, chosen in the configuration and recorded in the provenance:
-   **data** (these fits, the correction) and **MC** ($f^{MC}_{win}$ above, the correction of today, kept as the
+   **data** (these fits, the correction) and **MC** ($\varepsilon^{MC}_{win}$ above, the correction of today, kept as the
    fallback and as the comparison: data/MC is the window's systematic). It is legitimate because the window's efficiency is a property of the track (TPC and
    TOF response), not of the pair. It may depend on multiplicity (TOF mismatch grows with occupancy); the
    histograms have the multiplicity axis.
 3. **`mc_task`**:
    - the π map from `h4PiMCReco` of a wagon with `selectPionInSigRegion` off;
    - the selection the map was counted with, stamped next to it (the check of item 5);
-   - $f^{MC}_{win}$, written next to the map as a histogram with real edges, for the fallback and the comparison.
+   - $\varepsilon^{MC}_{win}$, written next to the map as a histogram with real edges, for the fallback and the comparison.
 4. **The TOF mismatch.**
    - **The bias.** A π with a wrong TOF time is a true π lost by the window, but a fit of nσ_TOF puts it in the
      background. Unmodelled, it makes ε_win too high.
@@ -2133,12 +2133,12 @@ first (30 November 2026), for the MC trains of the efficiency maps that run now,
 1. the default MC wagon (`CorrelationEff`, pp and pp_ref) has `selectPionInSigRegion` = 0; `_TightAssoc` stays on,
    and its π is counted as before (it differs from the default only in the windows of the strange species).
    `h4PiMCReco` there divided by the default's is the MC window counted on the pairs' own selection, a closure of
-   $f^{MC}_{win}$;
+   $\varepsilon^{MC}_{win}$;
 2. offline the other order no longer fails silently: the check of item 5 (`CheckPionMapSelection`) stops a run that
    applies a map without the window to pairs counted in it while no ε_win is applied;
 3. online nothing checks it (item 5, "when it fires"). With ε_win applied here (*ε_win and the data trains* below)
    the online π map is the one without the window, and what has to be guaranteed is that ε_win (from data, or
-   $f^{MC}_{win}$ as the fallback) is applied to every π corrected online; a map with the window, from `_TightAssoc`
+   $\varepsilon^{MC}_{win}$ as the fallback) is applied to every π corrected online; a map with the window, from `_TightAssoc`
    (which needs a π map read from another subwagon than the other particles', `mc_base_path` being one per `mc_task`
    block), is the alternative only for an online correction with no ε_win here (no longer an alternative now: *The
    ε_win design* below);
@@ -2167,7 +2167,7 @@ events). Two things follow.
   comes from `pion-track-producer`'s `h4PionTPCTOFnSigma` and `h3PionTPCnSigmaNoTOF` in the long output summed for
   that period, and is applied here (item 6): no pass on the data before the long train, and no question of how
   representative a subset of runs is. The online π map is then the one without the window (the default MC wagon,
-  `selectPionInSigRegion` 0), or the window would be counted twice; until ε_win from data exists, $f^{MC}_{win}$ is
+  `selectPionInSigRegion` 0), or the window would be counted twice; until ε_win from data exists, $\varepsilon^{MC}_{win}$ is
   the fallback and gives the correction of today. What is missing is a check that ε_win is applied at all to a π
   corrected online: item 5 covers only a map applied here, and an online map without the window corrected by no
   ε_win is the silent 3-10 % again (designed in *The ε_win design* below).
@@ -2203,19 +2203,21 @@ of *The order of the switch*.
   - **Data: `purity_task`**, from the same fits as the π purity (item 1), written into `Purity.root` under
     `{binning_name}` as a histogram with real edges next to the purity. Not a new task (it would redo the same fits),
     not the correlation task (every consumer of a period would repeat them, and RooFit would enter it).
-  - **MC: `mc_task`**, $f^{MC}_{win}$ counted on the producer's `RecMC` histograms (item 3 above: `NoTOF` plus the
+  - **MC: `mc_task`**, $\varepsilon^{MC}_{win}$ counted on the producer's `RecMC` histograms (item 3 above: `NoTOF` plus the
     2D, inside the window), written next to the π map so that both come from one MC production. A count, no fit:
     the MC knows which tracks are π. Its error is binomial (`"B"`), the numerator being a subset of the denominator.
 - **Where it is applied: on the spectrum, cell by cell, as the purity** (`h1Spectrum->Divide`, next to the
   `Multiply` by the purity in `CorrelationTaskBase`), so that $\delta\varepsilon_{win}/\varepsilon_{win}$ enters the
   bin. Not in `h1Corrections` with the efficiency: `Correction()` reads the bin content only, and the error would be
-  lost. In the base class, because the WPDG closures need $f^{MC}_{win}$ too.
-- **The configuration.** One key in `corrections.particles.Pi` choosing the source, `"data"` or `"mc"` (name chosen
-  with the code), accepted for Pi only, recorded in the provenance. It counts as a correction in the "no correction"
+  lost. In the base class, because the WPDG closures need $\varepsilon^{MC}_{win}$ too.
+- **The configuration.** One key in `corrections.particles.Pi` choosing the source, `"data"` or `"mc"`, accepted for Pi
+  only, recorded in the provenance. Written (1 December, with the owner) as `"window_efficiency": {"source": "mc",
+  "mult": "binned"}`: `mult` because mc_task writes $\varepsilon^{MC}_{win}$ per class and for the union, and the choice changes
+  a number; `"data"` is accepted as a value and refused until purity_task writes ε_win. It counts as a correction in the "no correction"
   test and not as an efficiency, or every π corrected online would read as corrected twice. A block whose π is
   corrected online (today `"corrections": null`) gets a `corrections` block holding that key alone.
-- **The window $f^{MC}_{win}$ is counted in: an explicit key in the `mc` block**, written as a stamp next to
-  $f^{MC}_{win}$ and compared by the correlation task with the pairs' window. Not the MC wagon's `pidTPCMax` /
+- **The window $\varepsilon^{MC}_{win}$ is counted in: an explicit key in the `mc` block**, written as a stamp next to
+  $\varepsilon^{MC}_{win}$ and compared by the correlation task with the pairs' window. Not the MC wagon's `pidTPCMax` /
   `pidTOFMax`: with `selectPionInSigRegion` 0 those options act on nothing, and nobody has a reason to keep an inert
   option aligned with the data. Not the "configuration key checked by each side" rejected in item 5: one side writes
   it, stamped, and the other compares the stamp.

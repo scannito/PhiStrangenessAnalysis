@@ -249,7 +249,7 @@ not know, runs alone, with no base.
 
 ### Values that are names, not numbers
 
-Nine settings are enumerations and are written as strings. An unrecognised value is a
+Ten settings are enumerations and are written as strings. An unrecognised value is a
 fatal error that lists the accepted ones — the message is built from the same table
 the value is matched against, so it cannot go stale.
 
@@ -262,7 +262,8 @@ the value is matched against, so it cannot go stale.
 | `me_normalization` | correlation | `bins_at_zero`, `fit` | none: required |
 | `on_invalid_correction_bin` | correlation | `warn`, `stop` | none: required when `corrections` is not null |
 | `me_mult` | correlation, per associated particle | `binned`, `integrated` | none: required |
-| `mult` | correlation, `corrections.particles.<X>.acceptance_efficiency` | `binned`, `integrated` | none: required |
+| `mult` | correlation, `corrections.particles.<X>.acceptance_efficiency`, `corrections.particles.Pi.window_efficiency` | `binned`, `integrated` | none: required |
+| `source` | correlation, `corrections.particles.Pi.window_efficiency` | `mc`, `data` (refused for now) | none: required |
 | `target` | `comparison_task` | `spectra`, `trends`, `ratios` | `ratios` |
 
 ### Per-cell overrides in `fitConfig.json` and `extrapConfig.json`
@@ -353,7 +354,7 @@ silently ignored.
 | ↳ `dir_name` | optional | Per particle. Defaults to the lowercased name; override when species share a directory (Λ and anti-Λ). |
 | ↳ `input_mc_file` | optional | Per particle, when species live in different productions. |
 | ↳ `rebinning_pt` | optional | Per particle. Merges counts *before* dividing. |
-| ↳ `nsigma_window` | optional | π only: `{"tpc_max", "tof_max", "producer_path"}`. Computes the window efficiency f_win^MC, the fraction of true pions inside \|nσ_TPC\| < `tpc_max` and \|nσ_TOF\| < `tof_max` where the producer uses the TOF, from the histograms of `pion-track-producer` under `producer_path`. Needs the train record, for the producer's TOF rule. |
+| ↳ `nsigma_window` | optional | π only: `{"tpc_max", "tof_max", "producer_path"}`. Computes the window efficiency ε_win^MC, the fraction of true pions inside \|nσ_TPC\| < `tpc_max` and \|nσ_TOF\| < `tof_max` where the producer uses the TOF, from the histograms of `pion-track-producer` under `producer_path`. Needs the train record, for the producer's TOF rule. |
 
 When the input has its train record, the pion map is stamped with the selection it was counted with (the nσ
 window and the producer's TOF rule), which the correlation tasks compare with that of their pairs. The window
@@ -428,6 +429,7 @@ it, a particle corrected in both places stops the run). A particle that is not l
 |---|---|---|
 | `acceptance_efficiency` | optional | Object with `mult`, required: `binned` (per multiplicity class) or `integrated`. |
 | `signal_loss` | optional | `true`; always per multiplicity class. |
+| `window_efficiency` | optional | π only, reconstructed pairs only. Object with `source` and `mult`, both required. `source`: `mc` (ε_win^MC of `mc_task`, written with `nsigma_window`) or `data` (refused until `purity_task` writes it). The spectrum is divided by it cell by cell, like the purity, so its error enters the bin. Refused, for now, with the π efficiency applied online: nothing says whether the online map holds the window. The window of the pairs must be corrected once: with this key, the pairs must have been counted in a window (the train record says so), the window efficiency counted in that window with the pairs' producer rule, and the π map, if applied here, counted without the window. Each fact is read from a stamp, and the run stops if one is missing or different. |
 | `feed_down`, `primary_fraction` | — | Reserved for Λ/Λ̄ and π; not implemented, so they stop the run. |
 
 `particles` is required: `{}` when only the event loss is applied here, since an absent key could

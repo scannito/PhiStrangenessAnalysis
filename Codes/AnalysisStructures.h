@@ -73,6 +73,12 @@ struct AssocParticleConfig {
 struct LoadedCorrections {
   std::string name;
   std::vector<std::unique_ptr<TH1>> h1Corrections;
+  // Per multiplicity class, the window efficiency the spectrum is divided by (the pion's, with 'window_efficiency'); null
+  // otherwise, as h1Corrections. Apart from h1Corrections, whose bin contents alone are read (Correction): this one is divided with its error.
+  // A shared_ptr not for shared ownership (the owner is this struct) but to hold one object in several places: with
+  // 'mult' integrated every class has the map of the union, read once, where a unique_ptr would need a copy per class.
+  // Per class, each pointer is the only one to its map. const: a divisor, which nobody changes.
+  std::vector<std::shared_ptr<const TH1>> h1WindowEfficiency;
 };
 
 // ---------------------------------------------------------------------------
@@ -92,9 +98,17 @@ struct EfficiencyCorrection {
 // Always per multiplicity class, so there is nothing to choose.
 struct SignalLossCorrection {};
 
+// The efficiency of the pion's n sigma window (DESIGN_NOTES.md section 13, "The ε_win design"): the spectrum is divided
+// by it, cell by cell. From the MC, ε_win^MC of mc_task; from the data ('source': "data", purity_task) is refused until
+// purity_task writes it, so nothing here says which, yet.
+struct WindowEfficiencyCorrection {
+  MultDependence mult; // No default: it changes a number, so the JSON says it
+};
+
 struct ParticleCorrections {
   std::optional<EfficiencyCorrection> efficiency;
   std::optional<SignalLossCorrection> signalLoss;
+  std::optional<WindowEfficiencyCorrection> windowEfficiency; // the pion only
   // Λ feed-down and π primary fraction belong here as well, once implemented. Until then
   // the parser refuses them instead of carrying a field nobody reads.
 };
@@ -109,6 +123,13 @@ struct CorrectionsConfig {
   std::map<std::string, ParticleCorrections> perParticle; // "Phi" or an associated species; absent = not corrected here
   bool eventLoss{false};                                  // Per event, not per particle
   InvalidBinPolicy onInvalidBin;                          // Set by InitCorrections from the required key
+
+  // Whether the pion's n sigma window efficiency is applied here (the pion alone has one)
+  bool AppliesWindowEfficiency() const
+  {
+    const auto pi = perParticle.find("Pi");
+    return pi != perParticle.end() && pi->second.windowEfficiency.has_value();
+  }
 
   // The particles whose efficiency is applied here, compared with those of the train (CheckOnlineCorrections).
   std::set<std::string> ParticlesWithEfficiency() const

@@ -412,7 +412,7 @@ class EfficiencyCalculator
     return BuildMaps1D(data, h1MCGen, h1MCGenAssocReco, h1MCReco, IONames::MultUnionTag(multBinning));
   }
 
-  // f_win^MC: the fraction of the true pions inside the n sigma window, in one multiplicity class (none: the union of
+  // ε_win^MC: the fraction of the true pions inside the n sigma window, in one multiplicity class (none: the union of
   // multBinning) and at the pT binning ptBinning, the counts merged before they are divided. The denominator holds every
   // pion of the class and pT bin, the under- and overflow of the n sigma axes included: a pion with a mismatched TOF
   // beyond ±10 is a pion the window loses (the owner, 1 December 2026; how many, to be measured on a production MC: the
