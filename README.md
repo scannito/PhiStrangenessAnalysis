@@ -1,18 +1,23 @@
 # Phi–Strangeness Correlation — offline analysis framework
 
 Offline analysis chain for two-particle correlations between the φ(1020) meson and
-strange hadrons (K⁰ₛ, Ξ, π) in pp collisions, running on the output of the ALICE O²
-task `phiStrangenessCorrelation`.
+strange hadrons (K⁰ₛ, Λ, Λ̄, Ξ, Ω) and pions in pp collisions, running on the output of the
+ALICE O²Physics task `phiStrangeCorrelation` and of its candidate producers
+(`phiStrangeCorrelator`). The configurations correlate K⁰ₛ, Ξ, Ω and π today. Λ has its MC
+corrections, while its purity and correlations wait for the trains. Λ̄ waits for MC trains in
+which the generated Λ̄ is no longer filed under the Λ, which run now.
 
 The framework takes the O² histograms (`THnSparse`/`TH3`) and turns them into
 corrected per-trigger yields: it fits the φ invariant-mass peak to count triggers,
 extracts the correlated signal per multiplicity and pT interval, applies efficiency,
-signal-loss and purity corrections, extrapolates the unmeasured low-pT region, and
+signal-loss, event-loss and purity corrections, extrapolates the unmeasured low-pT region, and
 writes spectra, multiplicity trends and yield ratios.
 
-Everything is written as C++20 headers. It runs interpreted by ROOT/Cling with no
-build step, or as a native binary built with CMake (`--compile`). The whole chain is
-driven by JSON.
+Everything is written as C++20 headers, and the whole chain is driven by JSON. It runs as a
+native binary built with CMake (`--compile`, the mode to use) or interpreted by ROOT/Cling
+(`--interpret`, still the script's default). With the ROOT of the ALICE stack (6.36) the
+interpreted mode does not start in the current environment, and on macOS arm64 its error path
+is unreliable (`CLAUDE.md`, *Cling constraints*). Use `--compile` until that changes.
 
 ## A note on how this was written
 
@@ -43,16 +48,25 @@ consequences in particular:
 
 | Directory | Contents |
 |---|---|
-| `Codes/` | The framework. Header-only, plus the entry macro and the run script. |
-| `JSONConfigs/` | Analysis configurations, one file per campaign (`globalConfigMCpp.json`, …), plus the shared `globalConfigBase<system>.json`. |
-| `Macros/` | Standalone diagnostic, conversion and plotting macros, independent of the chain. |
-| `HYConfigs/` | HEPData / Yield configuration inputs. |
+| `Codes/` | The framework. Header-only, plus the two entry points (`PhiStrangenessCorrelation.C`, `main.cpp`), the run script and the vendored `rapidjson/`. |
+| `JSONConfigs/` | One configuration per mode and collision system (`globalConfigDatapp.json`, `globalConfigMCppref.json`, …), with the periods as groups inside; the shared `globalConfigBase<system>.json`; one fit configuration per dataset (`fitConfig_<dataset>.json`, `fitConfig.json` kept for bookkeeping) and `extrapConfig.json`. |
+| `Macros/` | Standalone tools: Hyperloop download, CCDB upload, file comparison, diagnostics; independent of the chain. |
+| `HYConfigs/` | Hyperloop: the batches of train outputs `Macros/downloadHYOutput.py` downloads (`Trains/`), and what `Macros/uploadToCCDB.py` uploads (`CCDB/`). |
 | `O2Workflow/` | How the O²Physics producer and task are run on a local AO2D: the run script and its configurations (`O2Workflow/README.md`). |
 | `DataFile/` | Input `AnalysisResults*.root` from O² and the produced outputs. |
-| `Logs/` | One log per run, named after the configuration. |
+| `Logs/` | One log per run, named after the configuration; `build.log`; one `run_<config>_<time>/` per `--jobs` run; the lock. |
+| `Figures/` | Plots and documents for the owner, one directory per date. Not tracked. |
+| `FitModelSelection/` | How each `fitConfig_<dataset>.json` was chosen (its own README). |
+| `RooFitKnowledge/` | Notes on RooFit behaviour measured for this analysis. |
+| `OldComparison/` | The comparison with the pre-framework analysis (its own README). |
+| `MCSimulations/` | Generator-level studies (EPOS, Thermal-FIST). |
+| `root-issue-cling-eh/` | The write-up of the Cling exception problem (`CLAUDE.md`, *Cling constraints*). |
+| `CMakeLists.txt`, `build/` | The compiled build. |
 | `OldCodes/`, `OldDataFile/` | Previous monolithic macros and retired headers (`YieldMean.h`, `FitPhiSignalAndBkg.h`), kept for reference. |
 | `DESIGN_NOTES.md` | Open design questions and known issues. |
 | `DESIGN_HISTORY.md` | Resolved design items, with the reasoning behind them. |
+| `DESIGN_NOTES-CLAUDE.md` | Opinions on the design, not decisions. |
+| `QUESTIONS_FOR_EXPERTS.md` | Questions the author cannot answer alone, with the interim choice. |
 | `CLAUDE.md` | How to work in the repository without breaking things — the invariants, not the features. |
 
 ---
@@ -65,10 +79,21 @@ cd Codes
 ```
 
 `<keyword>` selects the configuration file — `data`, `purity`, `mc`, `mcclosure`,
-`mcclosurewpdg`, `mcclosuregen`, `comparison`, or a path to a `.json` — and `<system>` is appended
-to the file name, so `./runAnalysis.sh mc pp` runs `JSONConfigs/globalConfigMCpp.json`.
-Anything else is passed through as a file name. Output is teed to
-`Logs/log_output_<config>.log`, and the script exits with ROOT's own status.
+`mcclosurewpdg`, `mcclosuregen`, `comparison` — and `<system>` (`pp` or `ppref`) is appended
+to the file name, so `./runAnalysis.sh mc pp` runs `JSONConfigs/globalConfigMCpp.json`, with
+`globalConfigBase<system>.json` as its base. Anything else is taken as a configuration file
+(`../JSONConfigs/<keyword><system>.json`, or the path itself if it ends in `.json`) and run
+without the base. Output is teed to `Logs/log_output_<config>.log`. The script exits with the
+status of ROOT or of the binary, and with `--jobs` with 1 if any group failed.
+
+`--compile` (`-c`) runs the native binary `build/phistrangeanalysis`, rebuilt only when CMake
+says it is stale, and `build/` is recreated when the ROOT in the environment is not the one it was
+configured with. The build goes to `Logs/build.log`; a failed build is shown and the analysis is
+not launched. `--interpret` (`-i`) is the default. Both need ROOT in the environment
+(`enterO2P`), and the compiled one needs CMake. To build without running:
+`cmake -B build -S . && cmake --build build`. **The two modes write the same output files**, and
+`mc` writes the `Corrections/` that the data runs read back: copy the outputs before comparing
+the modes. A run ends with every distinct warning and its count, then one verdict.
 
 Paths inside the configurations are relative to `Codes/`, and the script `cd`s there
 itself, so it can be invoked from anywhere.
@@ -119,7 +144,7 @@ block that some task might claim.
 
 ```jsonc
 "global_binning": {
-  "binning_name": "DefaultBinning",     // names the output subdirectory
+  "binning_name": "MoreFullDifferential", // names the output subdirectory; optional, default NewFullDifferential
   "multiplicity_binning": [0, 1, 5, 10, ...],   // optional
   "pt_binning": {
     "Phi": [0.4, 0.6, ...],
@@ -211,22 +236,33 @@ Resolution is recursive and the child always wins. The task never sees `inherits
 itself — it receives the merged block. Note that a key that looks absent in a block may
 well be inherited, so read a configuration through the chain, not block by block.
 
-A second configuration file can be passed as the macro's second argument
-(`runAnalysis.sh data` does this): blocks are then looked up in the main file first and
-in the base file as a fallback, which is how several campaigns share one set of base
-settings.
+The merge is top-level only. An object or an array in the child replaces the parent's whole:
+a child that lists two `associated_particles` gets two, not two plus the parent's. And a
+child cannot remove a key its parent sets, so switching something off is a value, never an
+absence (`"corrections": null`).
+
+A second configuration file can be passed as the macro's second argument: blocks are then
+looked up in the main file first and in the base file as a fallback, which is how the modes
+share one set of base settings. Every named keyword of `runAnalysis.sh` passes
+`globalConfigBase<system>.json`; a configuration given by path, or by a keyword the script does
+not know, runs alone, with no base.
 
 ### Values that are names, not numbers
 
-Five settings are enumerations and are written as strings. An unrecognised value is a
+Nine settings are enumerations and are written as strings. An unrecognised value is a
 fatal error that lists the accepted ones — the message is built from the same table
 the value is matched against, so it cannot go stale.
 
 | Key | Task | Values | Default |
 |---|---|---|---|
 | `projection_axis` | correlation | `delta_y`, `delta_phi` (Δφ refused at `Init` for now: the spectra in Δφ are not defined yet, `DESIGN_NOTES.md` section 6) | none: required |
-| `particle_correction_mode` | `mc_task` | `efficiency_only`, `signal_loss_only`, `combined` | `efficiency_only` |
+| `particle_correction_mode` | `mc_task` | `efficiency_only`, `signal_loss_only`, `combined` | none: required |
 | `run_mode` | `correlation_task` | `legacy`, `optimized` | none: required |
+| `projection_cache` | correlation | `rebuild`, `projections`, `signals` | none: required |
+| `me_normalization` | correlation | `bins_at_zero`, `fit` | none: required |
+| `on_invalid_correction_bin` | correlation | `warn`, `stop` | none: required when `corrections` is not null |
+| `me_mult` | correlation, per associated particle | `binned`, `integrated` | none: required |
+| `mult` | correlation, `corrections.particles.<X>.acceptance_efficiency` | `binned`, `integrated` | none: required |
 | `target` | `comparison_task` | `spectra`, `trends`, `ratios` | `ratios` |
 
 ### Per-cell overrides in `fitConfig.json` and `extrapConfig.json`
@@ -242,6 +278,62 @@ the output. A key that names no cell of the binnings the task fits stops the run
 fit, since it would never be applied; so a binning scheme with its own edges, sharing these
 files with another, needs its own `fit_config_file` and `extrapolation_config_file`.
 
+### The fit configuration (`fitConfig_<dataset>.json`)
+
+One section per fitted species, named by the `purity_key` of `purity_task` (`k0s`, `xi`, `omega`, `pi_tpc`, …),
+plus `phi` for `phi_fit_task`. A section the task asks for and the file does not have stops the run: there is no
+sensible model to invent. Every block has a closed set of keys, so a misspelled one stops the run instead of being
+skipped.
+
+```jsonc
+"phi": {
+  "observable": { "name": "mass", "title": "M(K^{+}K^{-}) (GeV/c^{2})", "min": 0.995, "max": 1.1 },
+  "fit_setup": {
+    "default": {
+      "sig_model": "RelBWKK",
+      "bkg_model": "BkgMattia",
+      "integration_range": [1.0, 1.05],           // or "n_sigma_integration": 3
+      "calculate_purity": false,
+      "sideband": { "range": [1.06, 1.08], "from_fit": false },
+      "params": {
+        "mean_sig": [1.019, 1.01, 1.03],           // [value, min, max]: free
+        "width_sig": 0.00426,                      // one number: fixed
+        "nsig": [1000, 0, 1e9], "nbkg": [1000, 0, 1e9], ...
+      }
+    },
+    "bins": { "mult0-1_pt0.4-0.8": { "sig_model": "Voigtian" } }
+  }
+}
+```
+
+- **`observable`** (required): `name`, `min`, `max` (required), `title` (optional). The range is the fit range, and
+  it is the same for every cell: it cannot be overridden.
+- **`fit_setup.default`** applies to every cell, and **`fit_setup.bins`** overrides it per cell (previous section).
+  An override carries only what it changes; the rest comes from the default.
+- **The keys of a node**, all optional so that an override can carry one of them:
+  - `sig_model`, `bkg_model`;
+  - `integration_range` `[low, high]` or `n_sigma_integration` (an explicit range wins);
+  - `calculate_purity`;
+  - `sideband` `{range, from_fit}`, which needs its `range` once default and override are merged;
+  - `params`.
+- **A parameter** is `[value, min, max]` to float, with min < max and the value between them, or one number to
+  fix it. Numbers may be written as strings. Its name is the model's parameter plus the role: `mean_sig`,
+  `sigma_sig`, `c1_bkg`. The yields are `nsig` and `nbkg`. A parameter the model needs and the configuration does
+  not set stops the run, naming the fit and the model.
+- **Signal models:** `DSCB` (`mean`, `sigma`, `alpha1`, `n1`, `alpha2`, `n2`), `Gaussian` (`mean`, `sigma`),
+  `Voigtian` (`mean`, `width`, `sigma`), `RelBWKK` (`mean`, `width`, `sigma`, `radius`: a P-wave Breit-Wigner for
+  φ → K⁺K⁻, convolved with the resolution).
+- **Background models:** `Chebychev<n>` (`c1`…`cn`), `Bernstein<n>` (`b0`…`bn`), `Exponential` (`slope`), `ErfStep` (`edge`, `width`),
+  `BkgSourav1`, `BkgSourav2`, `BkgMattia`.
+- **Combining models:**
+  - `A+B` is a sum; its components take the suffixes `_sig_0`, `_sig_1`, … and the fractions `frac_sig_0`, …;
+  - `A*B` is a product.
+- **The φ section, when the pairs' input has a train record:** its `integration_range` and `sideband.range` must
+  equal the windows the pairs were split with online, or the run stops.
+
+Which model each dataset uses, and why, is in `FitModelSelection/README.md`. The models of `extrapConfig.json`
+are `LevyTsallis`, `BoseEinstein`, `BlastWave`, `MtExponential` and `PtExponential`.
+
 ### Keys per task
 
 Required keys stop the run when missing. Optional keys fall back to a default, but a
@@ -252,15 +344,18 @@ silently ignored.
 
 | Key | | Notes |
 |---|---|---|
-| `input_mc_file` | required | Task-level default; a particle may override it. |
+| `input_mc_file` | required | Task-level default; a particle may override it. The event-loss histograms (`event/hGen*MultiplicityPercent`) always come from this file, whatever the particles read. |
 | `mc_base_path` | required | Directory prefix inside the ROOT file. |
-| `output_dir` | required | CCDB-ready maps go to `output_dir/<binning_name>/`. |
+| `output_dir` | required | Writes `{output_dir}{output_prefix}Corrections.root`, the file `corrections_file` points to, and one CCDB-ready map per particle under `output_dir/<binning_name>/`. |
 | `mc_particles` | required | Array of `{"name": …}`. |
 | `output_prefix` | optional | Prefix for the output file names. |
-| `particle_correction_mode` | optional | See enumerations above. |
+| `particle_correction_mode` | required | `efficiency_only`, `signal_loss_only` or `combined`: what the CCDB map holds. No default, since it changes every number of the maps and goes into their CCDB metadata. |
 | ↳ `dir_name` | optional | Per particle. Defaults to the lowercased name; override when species share a directory (Λ and anti-Λ). |
 | ↳ `input_mc_file` | optional | Per particle, when species live in different productions. |
 | ↳ `rebinning_pt` | optional | Per particle. Merges counts *before* dividing. |
+
+When the input has its train record, the pion map is stamped with the selection it was counted with (the nσ
+window and the producer's TOF rule), which the correlation tasks compare with that of their pairs.
 
 **`purity_task`** — fits candidate-mass distributions to get purity per pT and multiplicity class, and of the union of
 the classes (`mult0-100`), fitted on its own merged distribution; the union is not in the CCDB map.
@@ -268,16 +363,18 @@ the classes (`mult0-100`), fitted on its own merged distribution; the union is n
 | Key | | Notes |
 |---|---|---|
 | `input_data_file`, `fit_config_file`, `output_dir` | required | |
-| `purity_particles` | required | Array of `{name, purity_key, hist_name}`. All of them go into one file, `{output_prefix}Purity.root` (`IONames::kPurityFile`), the fits of each under `{binning_name}/Fits/{purity_key}`. |
+| `purity_particles` | required | Array of `{name, purity_key, hist_name}`, `hist_name` the full path in the input file. All of them go into one file, `{output_prefix}Purity.root` (`IONames::kPurityFile`), the fits of each under `{binning_name}/Fits/{purity_key}`. |
 | `output_prefix` | optional | |
 | ↳ `rebinning_pt` | optional | Per particle. Fits the merged sample, not merged fits. |
+
+It also writes one CCDB-ready purity map per particle under `output_dir/<binning_name>/`.
 
 **`phi_fit_task`** — fits the φ peak per (multiplicity, pT) cell and writes the trigger matrices.
 
 | Key | | Notes |
 |---|---|---|
 | `input_data_file`, `base_path_data` | required | |
-| `fit_config_file` | required | Per-cell fit model, see `JSONConfigs/fitConfig.json`. |
+| `fit_config_file` | required | Per-cell fit model: one file per dataset, `JSONConfigs/fitConfig_<dataset>.json`, chosen as `FitModelSelection/README.md` describes. |
 | `projections_dir` | required | The directory of the trigger file this task writes (`…PhiDataHistograms.root`), the same key the correlation tasks read it from. |
 | `output_prefix` | optional | |
 
@@ -290,15 +387,16 @@ the classes (`mult0-100`), fitted on its own merged distribution; the union is n
 | `use_2d_engine` | required | The engine: `true` builds the 2D one (SE/ME projected on (Δφ, Δy), divided bin by bin), but only in `correlation_task` with `run_mode: "optimized"`; with `legacy` or in `correlation_wpdg_task`, which always build the 1D engine, `true` is refused at `Init`. The engine also chooses the output section, `Extract2D` or `Extract1D`. |
 | `me_normalization` | required | `bins_at_zero` or `fit`: how the mixed event is scaled to 1 at zero separation, in either engine. See `DESIGN_NOTES.md` section 6. The base configurations say `bins_at_zero`, which is what the 1D engine always did; the 2D engine always used `fit`, so a block that switches the 2D engine on must say `fit` to reproduce its past numbers. |
 | `projections_dir` | required | Where the trigger file of `phi_fit_task` is read and the projection caches are written. |
-| `input_dir_purity`, `output_dir_final` | required | |
-| `input_data_file`, `base_path_data` | required | Unless the projection cache is enabled. |
+| `output_dir_final` | required | |
+| `input_dir_purity` | required | When `apply_purity` is true. |
+| `input_data_file`, `base_path_data` | required | Always, even when the projection cache is read: the train record next to the file (`X.train.json`) is read and checked from them. |
 | `input_me_file`, `base_path_me` | required | Only when mixed events are on. |
 | `corrections` | required | Object, or `null` for none. See below. |
 | `corrections_file` | required | Only when `corrections` is not `null`: the `Corrections` file, with all three corrections. |
 | `on_invalid_correction_bin` | required | Only when `corrections` is not `null`: `warn` or `stop`, what a bin at or below zero (or not a number) in a map that is applied does. See below. The base configurations say `warn`. |
 | `extrapolation_config_file` | required | Only when extrapolation is on. |
-| `associated_particles` | required | Array of `{name, dir_name, me_mult}`. `me_mult`, required: `binned` or `integrated`, each multiplicity class divided by its own mixed event, or all of them by the mixed event of the union of the classes (summed, then normalised), named after the union (`mult0-100`) in the projection cache. Per species: the shape of the mixed event in Δy depends on multiplicity by 2-5 % for the π and K0S, whose per-class mixed event has enough statistics, while for the Ξ and Ω the per-class one is too sparse (`DESIGN_NOTES.md` section 6). The base configurations say `binned` for the π and K0S, `integrated` for the Ξ and Ω; `binned` everywhere is what the analysis did before 26 November 2026. Refused with the 2D engine, where it has not been checked. Required also with `apply_mixed_events: false`, as `me_normalization` is. A projection cache (one file per species) holds its last build only, so after a change of `me_mult` a run with the cache on stops at the missing mixed event: rebuild it once with `projection_cache: "rebuild"`. |
-| `purity_sources` | required | Array of `{name, purity_key}`, read from `{purity_prefix}Purity.root` in `input_dir_purity`. |
+| `associated_particles` | required | Array of `{name, dir_name, me_mult}`. `me_mult`, required: `binned` or `integrated`, each multiplicity class divided by its own mixed event, or all of them by the mixed event of the union of the classes (summed, then normalised), named after the union (`mult0-100`) in the projection cache. Per species: the shape of the mixed event in Δy depends on multiplicity by 2-5 % for the π and K0S, whose per-class mixed event has enough statistics, while for the Ξ and Ω the per-class one is too sparse (`DESIGN_NOTES.md` section 6). The base configurations say `binned` for the π and K0S, `integrated` for the Ξ and Ω; `binned` everywhere is what the analysis did before 26 November 2026. `integrated` is refused with the 2D engine, where it has not been checked. Required also with `apply_mixed_events: false`, as `me_normalization` is. A projection cache (one file per species) holds its last build only, so after a change of `me_mult` a run with the cache on stops at the missing mixed event: rebuild it once with `projection_cache: "rebuild"`. |
+| `purity_sources` | required | When `apply_purity` is true. Array of `{name, purity_key}`, read from `{purity_prefix}Purity.root` in `input_dir_purity`; each `name` is `Phi` or a species of `associated_particles`. When the input has a train record, each purity is checked against the mass window its species was kept in online (*Train records* below). |
 | `delta_y_limits` | required | The \|Δy\| windows the spectra are integrated over; each must fall on a bin edge of the Δy axis. |
 | `yield_ratios` | optional | Array of `{numerator, denominator, label?}`. |
 | `do_more_qa` | optional | |
@@ -329,9 +427,8 @@ it, a particle corrected in both places stops the run). A particle that is not l
 | `signal_loss` | optional | `true`; always per multiplicity class. |
 | `feed_down`, `primary_fraction` | — | Reserved for Λ/Λ̄ and π; not implemented, so they stop the run. |
 
-`particles` is required: `{}` when only the event loss is applied here (for instance when the
-efficiency and the signal loss of every particle are applied online, with a `combined` map), since
-an absent key could equally be a block that replaced `corrections` and forgot its particles.
+`particles` is required: `{}` when only the event loss is applied here, since an absent key could
+equally be a block that replaced `corrections` and forgot its particles.
 Every entry applies at least one correction, and the block as a whole at least one; an
 unknown key in a particle entry (a misspelled `signal_loss`, say) stops the run instead of
 being ignored.
@@ -349,9 +446,22 @@ change it without repeating the corrections of its mode. A configuration still w
 this block replaced (`apply_efficiency`, `active_corrections`, `apply_efficiency_to`,
 `use_integrated_efficiency`, `input_efficiency_file`) stops at the missing `corrections`.
 
-**`correlation_wpdg_task`** — MC-closure variant reading PDG-matched pairs. Same keys,
-plus `is_pure_gen` (required); `projections_dir` is where it writes its projection caches; it has no purity stage
-and no `run_mode` (it always builds the 1D engine).
+**The correction consumers.** The data blocks come in three kinds, all run with `eventSelectionType` 0 (sideband
+subtraction) online:
+- *offline efficiency*: φ and associated species corrected here, with the maps of the MC without trigger;
+- *online efficiency*: the same maps applied online by the O2Physics task, `"corrections": null` here;
+- *online efficiency NoPhi*: associated species only, efficiency online, signal loss and event loss here, from the
+  `WTrigger` MC (`eventSelectionType` 1, events with a φ).
+
+Only NoPhi applies signal loss and event loss. The table is in `DESIGN_NOTES.md` section 13, *Where the two sides
+touch*.
+
+**`correlation_wpdg_task`** — MC-closure variant reading PDG-matched pairs. The keys of `correlation_task` without
+the purity stage (`apply_purity`, `input_dir_purity`, `purity_sources`, `purity_prefix`), without `trigger_prefix`,
+`run_mode` and `do_more_qa`, plus `is_pure_gen` (required). The triggers come from its own input (`phi/h3PhiData`, or
+`phi/h3PhiMCClosureGen` with `is_pure_gen`), not from `phi_fit_task`; `projections_dir` is where it writes its
+projection caches. It always builds the 1D engine, so `use_2d_engine: true` and `projection_cache: "signals"` are
+refused at `Init`.
 
 **`comparison_task`** — divides results produced by two separate runs of the chain.
 
@@ -368,7 +478,7 @@ ratio and stops.
 | ↳ `numerator`, `denominator` | required | The two input files. |
 | ↳ `divide_option` | required | `""` or `"B"`. Never inferred — see below. |
 | ↳ `label` | optional | Names the output directory. Defaults to `comparisonN`. |
-| ↳ `objects` | optional | Explicit pairs, for a foreign denominator. See below. |
+| ↳ `objects` | optional | Explicit pairs `{numerator, denominator, name?}`, for a foreign denominator. See below. Every entry lists them or none does, and `target` is refused when they all do. |
 | `target` | optional | `spectra`, `trends`, `ratios`. See enumerations above. |
 | `input_binning_name`, `input_dir_name` | optional | Where to look inside each input. Default to the global binning name and `Extract1D`. |
 | `output_prefix` | optional | |
@@ -458,6 +568,22 @@ starts, the high one dashed.
   `rebuild` and `run_mode: "optimized"` after changing any of them (`DESIGN_NOTES.md` section 5): `projections` opens
   the files read-only and does not write the signals.
 
+### Train records
+
+`Macros/downloadHYOutput.py` saves the configuration of each Hyperloop train next to its output
+(`X.root` → `X.train.json`); a summed file gets a record listing its parts, which must have run alike and
+share no runs. When an input has one, the framework checks it against what the block does:
+
+- every device read ran in the Δy-vs-Δφ mode;
+- a particle whose efficiency is applied online is not corrected here as well;
+- the φ of the triggers was weighted online as the pairs were (`PhiWeightedOnline`, written by `phi_fit_task`);
+- the φ fit integrated in the windows the pairs were split with;
+- each purity was integrated in the window its species was kept in;
+- the pion map was counted with the selection of the pion pairs.
+
+A mismatch stops the run. An input with no record is a warning, and none of this is checked for it. Each
+record goes into the provenance of the results.
+
 ### Fit quality
 
 `PhiFitTask` and `PurityTask` record every fit they run in a `TTree`, `{binning_name}/FitQuality` of their output
@@ -511,12 +637,14 @@ The headers are layered: nothing in a lower layer includes anything from a highe
 | File | |
 |---|---|
 | `RootIOHelpers.h` | `namespace RootIO` — opening files, fetching objects as `unique_ptr`, navigating and clearing directories, reading and writing binning stamps (and their names, one spelling for every file) and provenance (the functions find its directory themselves, below the directory they are given, usually the binning_name). |
-| `RunEnvironment.h` | `namespace RunEnvironment` — timestamp, git commit, header fingerprint. Includes no ROOT, and is the one header a plain compiler can check. |
+| `RunEnvironment.h` | `namespace RunEnvironment` — timestamp, git commit, header fingerprint. Includes no ROOT, like `Logger.h` and `OpenRecord.h`, so it can be tested with a plain compiler. |
 | `JsonConfigHelpers.h` | `namespace JsonConfig` — `Require*` and `Optional*` accessors, including `OptionalEnum`, whose table doubles as the error message; `RequireObjectOrNull` (null for "none") and `RequireKnownKeys`. |
 | `HistogramUtils.h` | `namespace HistogramUtils` — integrals with errors, `THnSparse` projections, spectrum and trend construction, ratios, rebinning with compatibility checks. |
 | `Logger.h` | `namespace Logger`: levels, one line format, and a summary of the run's warnings printed at the end. No dependencies. Every task and helper logs through it; the banners of `WorkflowManager` and `RunAnalysisChain` are the only direct output left. |
 | `CanvasManager.h` | Canvas ownership and unique naming, ratio and grid layouts, ALICE styling, path-aware writing into the output files. Owned by tasks, never by data structures. |
-| `IONames.h` | `namespace IONames` — the names and layout of what the correlation tasks write into `PhiAssocSpectra`: object names, directories, section names, and the rule that recognises a species directory. Used by `CorrelationTaskBase` to write them and by `ComparisonTask` to read them. |
+| `IONames.h` | `namespace IONames` — every name one task writes and another looks up: the shared file names, the layout of `PhiAssocSpectra` (object names, directories, section names, the rule that recognises a species directory), the correction maps, trigger matrices and purity spectra, and the cell tags (`MultTag`, `CellTag`) they are built from, which are also the keys of the per-cell overrides. |
+| `TrainConfig.h` | `namespace TrainConfig` — reads the train record next to an input and turns its options into the facts the checks use (*Train records*). |
+| `OpenRecord.h` | `namespace OpenRecord` — the files each block opens, so that a block reading a file before its writer ran, or two groups of `--jobs` sharing one, stops the run. No ROOT. |
 
 ### Fitting and extrapolation
 
@@ -582,6 +710,7 @@ chain and no task depends on them.
 | `TestProjections.C`, `esporta_fit.C` | Ad-hoc checks. |
 | `uploadToCCDB.py` | Uploads the efficiency maps to the CCDB as `HYConfigs/CCDB/h2EffMapsUpload.yaml` declares, each with metadata saying where it comes from. Dry run unless `--upload`. Needs PyROOT (on macOS: `export DYLD_LIBRARY_PATH=$ROOTSYS/lib`, then `python3 Macros/uploadToCCDB.py ...`). `uploadToCCDB.C`, the macro it replaces, stays until the script's first real upload. |
 | `downloadHYOutput.py` | Downloads train outputs from Hyperloop with their train records (`.train.json`), and makes the summed files declared in a batch (`sum` entries) with theirs. |
+| `exampleEffCalculator.py` | External reference: an ALICE tool that computes an efficiency and uploads it to the CCDB. Not used by the chain. |
 | `run_systematics.py` | Skeleton of the systematics driver — generates varied configurations and runs them. **Not usable as it stands**; see the Systematics note in `DESIGN_NOTES.md`. |
 
 `convertGraphHist.C` deserves a note, because the assumption it carries is not
@@ -608,8 +737,9 @@ correlation section the spectra file is laid out per species:
 
 ```
 PhiAssocSpectra.root
-└── DefaultBinning/
-    ├── Provenance/                 config block, timestamp, git commit, header fingerprint
+└── MoreFullDifferential/
+    ├── Provenance/                 config block, timestamp, git commit, header fingerprint, the train record of
+    │                               each input, the fit/extrapolation configuration as it was read
     ├── Extract1D/
     │   ├── K0S/
     │   │   ├── binning_ptAssoc     stamp: the associated-pT binning these objects mean
