@@ -19,9 +19,8 @@
 #include "TDirectory.h"
 #include "TFile.h"
 #include "TH1.h"
-#include "TH1D.h"
-#include "TH2D.h"
-#include "TH3F.h"
+#include "TH2.h"
+#include "TH3.h"
 
 #include <cmath>
 #include <format>

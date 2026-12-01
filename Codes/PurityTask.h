@@ -16,8 +16,8 @@
 
 #include "TCanvas.h"
 #include "TFile.h"
-#include "TH2F.h"
-#include "TH3F.h"
+#include "TH2.h"
+#include "TH3.h"
 
 #include <algorithm>
 #include <format>

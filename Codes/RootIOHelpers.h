@@ -11,7 +11,6 @@
 #include "TParameter.h"
 #include "TFile.h"
 #include "TH1.h"
-#include "TH1D.h"
 
 #include <concepts>
 #include <filesystem>

@@ -7,8 +7,8 @@
 #include "RootIOHelpers.h"
 #include "TrainConfig.h"
 
-#include "TH1D.h"
-#include "TH2D.h"
+#include "TH1.h"
+#include "TH2.h"
 
 #include <algorithm>
 #include <format>

@@ -17,7 +17,7 @@
 #include "TDirectory.h"
 #include "TFile.h"
 #include "TH1.h"
-#include "TH3F.h"
+#include "TH3.h"
 #include "THnSparse.h"
 
 #include <algorithm>

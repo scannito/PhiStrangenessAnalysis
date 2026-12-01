@@ -6,8 +6,8 @@
 #include "RootIOHelpers.h"
 
 #include "TFile.h"
-#include "TH1D.h"
-#include "TH3F.h"
+#include "TH1.h"
+#include "TH3.h"
 
 #include <format>
 #include <memory>
