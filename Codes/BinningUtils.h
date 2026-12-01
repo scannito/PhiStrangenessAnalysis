@@ -190,13 +190,14 @@ struct BinRange {
 //
 // Used to merge BEFORE deriving a quantity rather than after: a coarse purity or
 // efficiency must come from the merged counts, never from the merged ratios.
+// 'what' names, in the message of an edge that is not one, what asked.
 inline std::vector<BinRange> MapToSourceBins(std::span<const double> source, std::span<const double> target,
+                                             std::string_view what = "BinningUtils::MapToSourceBins (a target edge must be a source edge for the merge to be defined)",
                                              double epsilon = kEdgeTolerance)
 {
   std::vector<BinRange> ranges;
   ranges.reserve(NBins(target));
 
-  const std::string_view what = "BinningUtils::MapToSourceBins (a target edge must be a source edge for the merge to be defined)";
   for (int t : BinIndices(target)) {
     const int low = EdgeIndex(source, target[t], what, epsilon);
     const int up = EdgeIndex(source, target[t + 1], what, epsilon);

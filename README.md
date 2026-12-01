@@ -353,9 +353,12 @@ silently ignored.
 | ↳ `dir_name` | optional | Per particle. Defaults to the lowercased name; override when species share a directory (Λ and anti-Λ). |
 | ↳ `input_mc_file` | optional | Per particle, when species live in different productions. |
 | ↳ `rebinning_pt` | optional | Per particle. Merges counts *before* dividing. |
+| ↳ `nsigma_window` | optional | π only: `{"tpc_max", "tof_max", "producer_path"}`. Computes the window efficiency f_win^MC, the fraction of true pions inside \|nσ_TPC\| < `tpc_max` and \|nσ_TOF\| < `tof_max` where the producer uses the TOF, from the histograms of `pion-track-producer` under `producer_path`. Needs the train record, for the producer's TOF rule. |
 
 When the input has its train record, the pion map is stamped with the selection it was counted with (the nσ
-window and the producer's TOF rule), which the correlation tasks compare with that of their pairs.
+window and the producer's TOF rule), which the correlation tasks compare with that of their pairs. The window
+efficiency, at the pT binning of the pion map, is stamped with its own window and rule (DESIGN_NOTES.md section 13,
+"The ε_win design").
 
 **`purity_task`** — fits candidate-mass distributions to get purity per pT and multiplicity class, and of the union of
 the classes (`mult0-100`), fitted on its own merged distribution; the union is not in the CCDB map.

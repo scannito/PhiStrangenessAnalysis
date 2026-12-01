@@ -505,27 +505,41 @@ inline std::string DescribePhiMassWindows(const PhiMassWindows& windows)
 // window, and the rule is told by the name of the threshold's option (O2Physics renamed it when its meaning changed).
 // A correction map holds the selection of the device that filled it, so mc_task stamps it next to the pion map and the
 // correlation tasks compare it with that of their pairs (CorrelationTaskBase::CheckPionMapSelection).
+// Two parts (AnalysisStructures, where the window efficiency's inputs carry them), because they come apart: the window
+// is the correlation task's and is switched off in the MC of the maps, while the producer's rule holds in every
+// production, and the window efficiency (mc_task, from the producer's histograms) is counted with the rule of its MC
+// and a window that is not that MC's.
+using AnalysisStructures::PionNSigmaWindow;
+using AnalysisStructures::PionProducerRule;
+using AnalysisStructures::TOFInPID;
 struct PionSelection {
-  // |nσ_TPC| < tpcMax, and |nσ_TOF| < tofMax where the TOF enters the PID; absent when selectPionInSigRegion is off,
-  // and every pion the producer passed is counted.
-  struct Window {
-    double tpcMax;
-    double tofMax;
-    bool operator==(const Window&) const = default;
-  };
-  std::optional<Window> window;
-  bool tofRequired;      // cfgIsTOFChecked: tracks without TOF rejected from minPtTOF up
-  // The producer's threshold. Compared even where it acts on nothing (the old rule with the TOF not required, in no
-  // train so far): a stop that was not needed, never a number let through.
-  double minPtTOF;
-  bool tofInPIDFromMinPt; // the rule of minPtTOFInPID: the TOF enters the PID (window, K/p rejection) from minPtTOF up
-                          // and never below. Otherwise that of tofPIDThreshold: wherever the track has a TOF signal
+  std::optional<PionNSigmaWindow> window; // absent when selectPionInSigRegion is off: every pion the producer passed is counted
+  PionProducerRule producer;
   // Exact, as Range's: every value is read from the DPL text of a record by the same function, or written from one
   // as a double and read back unchanged.
   bool operator==(const PionSelection&) const = default;
 };
 
 inline const std::string kPionProducer{"pion-track-producer"};
+
+// The TOF rule of 'producer', a pion-track-producer device.
+inline PionProducerRule ProducerRule(const Device& producer, std::string_view errCtx)
+{
+  const rapidjson::Value& options = *producer.options;
+  const std::string where = Source(producer);
+  PionProducerRule rule{};
+  rule.tofRequired = JsonConfig::Dpl::RequireBool(options, "cfgIsTOFChecked", where);
+  const rapidjson::Value* newRule = JsonConfig::OptionalMember(options, "minPtTOFInPID");
+  const rapidjson::Value* oldRule = JsonConfig::OptionalMember(options, "tofPIDThreshold");
+  if (!newRule == !oldRule) {
+    throw std::runtime_error(std::format("[FATAL] {}: {} has {} of minPtTOFInPID and tofPIDThreshold, where one is "
+                                         "expected: O2Physics changed the option again, or the record is broken.",
+                                         errCtx, where, newRule ? "both" : "neither"));
+  }
+  rule.tofInPID = newRule ? TOFInPID::FromMinPt : TOFInPID::WhereverPresent;
+  rule.minPtTOF = JsonConfig::ToNumber(newRule ? *newRule : *oldRule, newRule ? "minPtTOFInPID" : "tofPIDThreshold", where);
+  return rule;
+}
 
 // The selection of the pion counted by 'correlation', a phiStrangeCorrelation device, with the producer of its train.
 // The device must have run in the DeltaY vs DeltaPhi mode, the only one in which isAssocValid applies the window: in
@@ -537,40 +551,38 @@ inline PionSelection OnlinePionSelection(const Device& correlation, std::string_
   const std::string where = Source(correlation);
   PionSelection selection{};
   if (JsonConfig::Dpl::RequireBool(options, "selectPionInSigRegion", where)) {
-    selection.window = PionSelection::Window{
+    selection.window = PionNSigmaWindow{
       JsonConfig::ToNumber(JsonConfig::RequireMember(options, "pidTPCMax", where), "pidTPCMax", where),
       JsonConfig::ToNumber(JsonConfig::RequireMember(options, "pidTOFMax", where), "pidTOFMax", where)};
   }
-
-  const Device producer = Detail::FindInAnyWagon(*correlation.record, kPionProducer, where, errCtx);
-  const rapidjson::Value& producerOptions = *producer.options;
-  const std::string producerWhere = Source(producer);
-  selection.tofRequired = JsonConfig::Dpl::RequireBool(producerOptions, "cfgIsTOFChecked", producerWhere);
-  const rapidjson::Value* newRule = JsonConfig::OptionalMember(producerOptions, "minPtTOFInPID");
-  const rapidjson::Value* oldRule = JsonConfig::OptionalMember(producerOptions, "tofPIDThreshold");
-  if (!newRule == !oldRule) {
-    throw std::runtime_error(std::format("[FATAL] {}: {} has {} of minPtTOFInPID and tofPIDThreshold, where one is "
-                                         "expected: O2Physics changed the option again, or the record is broken.",
-                                         errCtx, producerWhere, newRule ? "both" : "neither"));
-  }
-  selection.tofInPIDFromMinPt = newRule != nullptr;
-  selection.minPtTOF = JsonConfig::ToNumber(newRule ? *newRule : *oldRule, newRule ? "minPtTOFInPID" : "tofPIDThreshold", producerWhere);
+  selection.producer = ProducerRule(Detail::FindInAnyWagon(*correlation.record, kPionProducer, where, errCtx), errCtx);
   return selection;
+}
+
+// For the messages: "|nσ_TPC| < 3, |nσ_TOF| < 3 where the TOF is used".
+inline std::string DescribeWindow(const PionNSigmaWindow& window)
+{
+  return std::format("|nσ_TPC| < {}, |nσ_TOF| < {} where the TOF is used", window.tpcMax, window.tofMax);
+}
+
+// For the messages: "TOF required from 0.5 GeV/c; the TOF in the PID from 0.5 GeV/c (minPtTOFInPID)".
+inline std::string DescribeProducerRule(const PionProducerRule& producer)
+{
+  const std::string required = producer.tofRequired ? std::format("TOF required from {} GeV/c", producer.minPtTOF)
+                                                    : std::string("TOF not required (cfgIsTOFChecked off)");
+  const std::string rule = producer.tofInPID == TOFInPID::FromMinPt
+                             ? std::format("the TOF in the PID from {} GeV/c (minPtTOFInPID)", producer.minPtTOF)
+                             : std::string("the TOF in the PID wherever the track has it (tofPIDThreshold, the rule before O2Physics 977ad4acc)");
+  return std::format("{}; {}", required, rule);
 }
 
 // For the messages: "|nσ_TPC| < 3, |nσ_TOF| < 3 where the TOF is used; TOF required from 0.5 GeV/c; the TOF in the PID
 // from 0.5 GeV/c (minPtTOFInPID)".
 inline std::string DescribePionSelection(const PionSelection& selection)
 {
-  const std::string window = selection.window ? std::format("n sigma window |nσ_TPC| < {}, |nσ_TOF| < {} where the TOF is used",
-                                                            selection.window->tpcMax, selection.window->tofMax)
+  const std::string window = selection.window ? std::format("n sigma window {}", DescribeWindow(*selection.window))
                                               : std::string("no n sigma window (selectPionInSigRegion off)");
-  const std::string required = selection.tofRequired ? std::format("TOF required from {} GeV/c", selection.minPtTOF)
-                                                     : std::string("TOF not required (cfgIsTOFChecked off)");
-  const std::string rule = selection.tofInPIDFromMinPt
-                             ? std::format("the TOF in the PID from {} GeV/c (minPtTOFInPID)", selection.minPtTOF)
-                             : std::string("the TOF in the PID wherever the track has it (tofPIDThreshold, the rule before O2Physics 977ad4acc)");
-  return std::format("{}; {}; {}", window, required, rule);
+  return std::format("{}; {}", window, DescribeProducerRule(selection.producer));
 }
 
 // The selection of the pion counted by every device, the same for all of them (SameOnAllDevices); empty without devices
@@ -580,28 +592,30 @@ inline std::optional<Sourced<PionSelection>> OnlinePionSelection(const std::vect
                           DescribePionSelection, "the selection of the pion", errCtx);
 }
 
-// The selection a pion map was counted with, stamped next to it: MCTask writes it into Corrections.root, the correlation
-// tasks read it back (CorrelationTaskBase::CheckPionMapSelection). One TParameter per fact, in the pion's
-// IONames::OnlineSelectionPath, named here, next to their only writer and reader.
+// A pion selection stamped next to what was counted with it, in Corrections.root (MCTask): at
+// IONames::OnlineSelectionPath, the selection the pion map was counted with online; at IONames::WindowEfficiencyStampPath,
+// the window the window efficiency was counted in and the producer's rule of its MC. The correlation tasks read them back
+// and compare them with the selection of their pairs (CorrelationTaskBase::CheckPionMapSelection). One TParameter per
+// fact, named here, next to their only writer and reader.
 inline const std::string kStampPionNSigmaWindow{"NSigmaWindow"};
 inline const std::string kStampPionTPCMax{"NSigmaTPCMax"};
 inline const std::string kStampPionTOFMax{"NSigmaTOFMax"};
 inline const std::string kStampPionTOFRequired{"TOFRequired"};
 inline const std::string kStampPionMinPtTOF{"MinPtTOF"};
-inline const std::string kStampPionTOFInPIDFromMinPt{"TOFInPIDFromMinPt"};
+inline const std::string kStampPionTOFInPID{"TOFInPID"}; // until 1 December 2026 TOFInPIDFromMinPt, a bool
 
 // The maxima only with the window, which they belong to.
-inline void WritePionSelection(TDirectory* file, const std::string& binningName, const PionSelection& selection)
+inline void WritePionSelection(TDirectory* file, const std::vector<std::string>& path, const PionSelection& selection)
 {
-  TDirectory* dir = RootIO::MakePath(file, IONames::OnlineSelectionPath(binningName, "Pi"));
+  TDirectory* dir = RootIO::MakePath(file, path);
   RootIO::WriteParameter(dir, kStampPionNSigmaWindow, selection.window.has_value());
   if (selection.window) {
     RootIO::WriteParameter(dir, kStampPionTPCMax, selection.window->tpcMax);
     RootIO::WriteParameter(dir, kStampPionTOFMax, selection.window->tofMax);
   }
-  RootIO::WriteParameter(dir, kStampPionTOFRequired, selection.tofRequired);
-  RootIO::WriteParameter(dir, kStampPionMinPtTOF, selection.minPtTOF);
-  RootIO::WriteParameter(dir, kStampPionTOFInPIDFromMinPt, selection.tofInPIDFromMinPt);
+  RootIO::WriteParameter(dir, kStampPionTOFRequired, selection.producer.tofRequired);
+  RootIO::WriteParameter(dir, kStampPionMinPtTOF, selection.producer.minPtTOF);
+  RootIO::WriteParameter(dir, kStampPionTOFInPID, static_cast<int>(selection.producer.tofInPID));
 }
 
 namespace Detail
@@ -618,23 +632,25 @@ T RequireFact(TDirectory* dir, const std::string& name, std::string_view where, 
 }
 } // namespace Detail
 
-// The selection WritePionSelection wrote, or nullopt when there is none: a file from before the stamps, or from an MC
-// input without a train configuration. 'where' names the file in the messages.
-inline std::optional<PionSelection> ReadPionSelection(TDirectory* file, const std::string& binningName, std::string_view where,
+// The selection WritePionSelection wrote at 'path', or nullopt when there is none: a file from before the stamps, or
+// from an MC input without a train configuration. 'where' names the file in the messages.
+inline std::optional<PionSelection> ReadPionSelection(TDirectory* file, const std::vector<std::string>& path, std::string_view where,
                                                       std::string_view errCtx)
 {
-  TDirectory* dir = RootIO::FindPath(file, IONames::OnlineSelectionPath(binningName, "Pi"));
+  TDirectory* dir = RootIO::FindPath(file, path);
   const std::optional<bool> hasWindow = RootIO::TryReadParameter<bool>(dir, kStampPionNSigmaWindow, where, errCtx);
   if (!hasWindow)
     return std::nullopt;
   PionSelection selection{};
   if (*hasWindow) {
-    selection.window = PionSelection::Window{Detail::RequireFact<double>(dir, kStampPionTPCMax, where, errCtx),
-                                             Detail::RequireFact<double>(dir, kStampPionTOFMax, where, errCtx)};
+    selection.window = PionNSigmaWindow{Detail::RequireFact<double>(dir, kStampPionTPCMax, where, errCtx),
+                                        Detail::RequireFact<double>(dir, kStampPionTOFMax, where, errCtx)};
   }
-  selection.tofRequired = Detail::RequireFact<bool>(dir, kStampPionTOFRequired, where, errCtx);
-  selection.minPtTOF = Detail::RequireFact<double>(dir, kStampPionMinPtTOF, where, errCtx);
-  selection.tofInPIDFromMinPt = Detail::RequireFact<bool>(dir, kStampPionTOFInPIDFromMinPt, where, errCtx);
+  selection.producer.tofRequired = Detail::RequireFact<bool>(dir, kStampPionTOFRequired, where, errCtx);
+  selection.producer.minPtTOF = Detail::RequireFact<double>(dir, kStampPionMinPtTOF, where, errCtx);
+  selection.producer.tofInPID = AnalysisStructures::ToTOFInPID(
+    Detail::RequireFact<int>(dir, kStampPionTOFInPID, where, errCtx),
+    std::format("{}: '{}' in {} (re-run mc_task)", errCtx, kStampPionTOFInPID, where));
   return selection;
 }
 

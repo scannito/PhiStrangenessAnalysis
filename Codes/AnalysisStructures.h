@@ -14,6 +14,8 @@
 #include <format>
 #include <map>
 #include <set>
+#include <stdexcept>
+#include <string_view>
 #include <memory>
 #include <optional>
 #include <string>
@@ -180,6 +182,115 @@ struct LoadedAssocData {
   std::unique_ptr<THnSparseF> h5DataMESideband;
 };
 
+// The pion's n sigma window and pion-track-producer's TOF rule, as a train's options make them (TrainConfig::PionSelection,
+// DESIGN_NOTES.md section 13, "The π"). Here and not in TrainConfig because the window efficiency's inputs carry them.
+//
+// |nσ_TPC| < tpcMax, and |nσ_TOF| < tofMax where the TOF enters the PID.
+struct PionNSigmaWindow {
+  double tpcMax;
+  double tofMax;
+  bool operator==(const PionNSigmaWindow&) const = default;
+};
+// Where a track with a TOF signal uses it in the PID (the window, the K/p rejection). Told by the name of the producer's
+// option, which O2Physics renamed when the meaning changed (O2Physics 977ad4acc). The values are stamped as integers
+// (TrainConfig::WritePionSelection), so they are fixed.
+enum class TOFInPID {
+  WhereverPresent = 0, // tofPIDThreshold, the old rule: at any pT
+  FromMinPt = 1        // minPtTOFInPID, the new rule: from minPtTOF up, never below
+};
+
+// The rule a stamped integer stands for; another value stops the run, naming 'what'. Next to the enum, so that a third
+// rule is added in one place.
+inline TOFInPID ToTOFInPID(int value, std::string_view what)
+{
+  // The cast checks nothing: any int becomes a TOFInPID. The switch is the check, one label per known rule, all
+  // returning the value as it is; with a rule added to the enum and not here, -Wswitch says so.
+  const auto rule = static_cast<TOFInPID>(value);
+  switch (rule) {
+    case TOFInPID::WhereverPresent:
+    case TOFInPID::FromMinPt:
+      return rule;
+  }
+  throw std::runtime_error(std::format("[FATAL] {} is {}, which is no rule of the pion producer (TOFInPID).", what, value));
+}
+
+// What pion-track-producer does with the TOF: two facts on one threshold, independent of each other. tofRequired says
+// which tracks are kept (from minPtTOF up, those without TOF are rejected); tofInPID says where the TOF of a track that
+// has it is used.
+struct PionProducerRule {
+  bool tofRequired; // cfgIsTOFChecked
+  // The producer's threshold. Compared even where it acts on nothing (the old rule with the TOF not required, in no
+  // train so far): a stop that was not needed, never a number let through.
+  double minPtTOF;
+  TOFInPID tofInPID;
+  bool operator==(const PionProducerRule&) const = default;
+
+  // Whether the pions with a TOF signal in the pT interval [ptLow, ptHigh] use it in the PID: the producer's column
+  // UseTOFInPID, which the window (InNSigmaRegion) and the K/p rejection read, asked of an interval because the
+  // histograms have bins and not tracks. The one statement of that rule here, for data and MC alike. A threshold
+  // inside the interval stops the run: its pions follow two rules, and a count over it mixes them.
+  bool UsesTOFInPID(double ptLow, double ptHigh, std::string_view errCtx) const
+  {
+    // The old rule (tofPIDThreshold, the productions before O2Physics 977ad4acc): the TOF is used by every track that
+    // has a signal, at any pT, so whatever the interval.
+    if (tofInPID == TOFInPID::WhereverPresent) {
+      return true;
+    }
+    // The new rule (minPtTOFInPID): from the threshold up only. The tolerance is for the comparison of two decimals,
+    // the axis edge and the option, that may differ in the last binary digit: without it a bin starting at the
+    // threshold could read as straddling it.
+    if (ptLow >= minPtTOF - BinningUtils::kEdgeTolerance) {
+      return true; // the whole interval at or above the threshold
+    }
+    if (ptHigh <= minPtTOF + BinningUtils::kEdgeTolerance) {
+      return false; // the whole interval below it: the window is in nσ_TPC alone
+    }
+    throw std::runtime_error(std::format("[FATAL] {}: the producer's TOF threshold ({} GeV/c, minPtTOFInPID) falls inside the "
+                                         "pT interval [{}, {}]: its pions follow two PID rules. Use a binning with an edge at the threshold.",
+                                         errCtx, minPtTOF, ptLow, ptHigh));
+  }
+};
+
+// The true primary pions of pion-track-producer in MC, as it fills them for the window efficiency (DESIGN_NOTES.md
+// section 13, "The ε_win design"): with a TOF signal in (multiplicity, pT, nσ_TPC, nσ_TOF), without one in
+// (multiplicity, pT, nσ_TPC); with the window they are counted in and the producer's TOF rule.
+struct PionWindowInputs {
+  // The axes of h4WithTOF, in the order the producer books them (histos.add of h4RecMCPionTPCTOFnSigma in
+  // phiStrangeCorrelator.cxx); h3NoTOF has the first three as x, y, z. Nothing in the file names them (the axes are
+  // axis0..axis3, xaxis..zaxis; the titles are drawing text), so the constructor checks the count and that the two agree.
+  // Unscoped: the values are indices, for GetAxis and the bin coordinates of the sparse. The count stays out of it, so
+  // that it is no value of Axis.
+  enum Axis : int {
+    kAxisMult = 0,
+    kAxisPt = 1,
+    kAxisNSigmaTPC = 2,
+    kAxisNSigmaTOF = 3
+  };
+  static constexpr int kDimensions = 4;
+  static constexpr std::array<std::string_view, kDimensions> kAxisNames{"multiplicity", "pT", "nσ_TPC", "nσ_TOF"};
+
+  PionWindowInputs(std::unique_ptr<THnSparseF> withTOF, std::unique_ptr<TH3F> noTOF, PionNSigmaWindow window_,
+                   PionProducerRule rule_, std::string_view errCtx)
+    : h4WithTOF(std::move(withTOF)), h3NoTOF(std::move(noTOF)), window(window_), rule(rule_)
+  {
+    // Counted together, so binned alike.
+    if (h4WithTOF->GetNdimensions() != kDimensions)
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' has {} axes, {} expected ({}, {}, {}, {}): the producer's "
+                                           "histogram has changed.",
+                                           errCtx, h4WithTOF->GetName(), h4WithTOF->GetNdimensions(), kDimensions,
+                                           kAxisNames[0], kAxisNames[1], kAxisNames[2], kAxisNames[3]));
+    const std::array<const TAxis*, 3> noTOFAxes{h3NoTOF->GetXaxis(), h3NoTOF->GetYaxis(), h3NoTOF->GetZaxis()};
+    for (Axis axis : {kAxisMult, kAxisPt, kAxisNSigmaTPC})
+      BinningUtils::RequireSameAxis(h4WithTOF->GetAxis(axis), noTOFAxes[axis], std::format("producer pions with TOF: {}", kAxisNames[axis]),
+                                    std::format("without TOF: {}", kAxisNames[axis]));
+  }
+
+  std::unique_ptr<THnSparseF> h4WithTOF;
+  std::unique_ptr<TH3F> h3NoTOF;
+  PionNSigmaWindow window;
+  PionProducerRule rule;
+};
+
 // Structure to hold the loaded MC data in RAM
 struct LoadedMC {
   std::string name;
@@ -187,6 +298,7 @@ struct LoadedMC {
   std::unique_ptr<THnSparseF> h4MCGenAssocReco;
   std::unique_ptr<THnSparseF> h4MCReco;
   std::optional<std::vector<double>> rebinningPt;
+  std::optional<PionWindowInputs> window; // the pion's, with 'nsigma_window'
 };
 
 // ============================================================================

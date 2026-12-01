@@ -125,8 +125,12 @@ class MCTask : public IAnalysisTask
 
     for (const auto& p : particles) {
       const std::string ctx = std::format("{} mc_particles[{}]", GetName(), pIdx++);
-      JsonConfig::RequireKnownKeys(p, {"name", "dir_name", "input_mc_file", "rebinning_pt"}, ctx);
+      JsonConfig::RequireKnownKeys(p, {"name", "dir_name", "input_mc_file", "rebinning_pt", "nsigma_window"}, ctx);
       std::string name = JsonConfig::RequireString(p, "name", ctx);
+      const rapidjson::Value* windowNode = JsonConfig::TryObject(p, "nsigma_window", ctx);
+      if (windowNode && name != "Pi") {
+        throw std::runtime_error(std::format("[FATAL] {}: 'nsigma_window' is the pion's (its window efficiency); {} has none.", ctx, name));
+      }
 
       // Default: the particle name lowercased, which is how the O2 task names
       // its output directories ("lambda", "antilambda"). Override it for a
@@ -196,6 +200,51 @@ class MCTask : public IAnalysisTask
       multBinning = globalCfgs.ResolveMultBinning(data.h3MCGen->GetXaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
       globalCfgs.ResolvePtBinning(name, data.h3MCGen->GetYaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
 
+      // The window efficiency f_win^MC (DESIGN_NOTES.md section 13, "The ε_win design"), from the producer's histograms
+      // of the same input. Its window is declared here and not read from the MC wagon, whose pidTPCMax and pidTOFMax act
+      // on nothing with selectPionInSigRegion off; it is stamped, and the correlation tasks compare it with their pairs'.
+      // The producer's TOF rule is that MC's, read from the record of the device whose histograms are read: without a
+      // record, which pions use the TOF is not known.
+      if (windowNode) {
+        const std::string wctx = std::format("{}.nsigma_window", ctx);
+        // Where the producer's histograms are: O2Physics paths, so declared (CLAUDE.md, Configuration).
+        const std::string producerPath = JsonConfig::RequireString(*windowNode, "producer_path", wctx);
+        const std::vector<TrainConfig::Device> producers = TrainConfig::Devices(input.records, producerPath, wctx);
+        for (const auto& device : producers) {
+          if (device.name != TrainConfig::kPionProducer)
+            throw std::runtime_error(std::format("[FATAL] {}: 'producer_path' names {}, not {}.", wctx, TrainConfig::Source(device),
+                                                 TrainConfig::kPionProducer));
+        }
+        const auto rule = TrainConfig::SameOnAllDevices(
+          producers, [&](const TrainConfig::Device& device) { return TrainConfig::ProducerRule(device, wctx); },
+          TrainConfig::DescribeProducerRule, "the TOF rule of the pion producer", wctx);
+        if (!rule) {
+          throw std::runtime_error(std::format("[FATAL] {}: the window efficiency needs the producer's TOF rule, from the train "
+                                               "configuration of '{}', which has none.",
+                                               wctx, particleInputFile));
+        }
+        // The pion map and the window efficiency are stamped each with its rule: read twice, from the device of the
+        // correlation task and from that of the histograms, they must be one.
+        if (pionSelection && pionSelection->value.producer != rule->value) {
+          throw std::runtime_error(std::format("[FATAL] {}: the pion producer of the histograms ({}: {}) is not the one of the "
+                                               "pion map ({}: {}).",
+                                               wctx, rule->source, TrainConfig::DescribeProducerRule(rule->value), pionSelection->source,
+                                               TrainConfig::DescribeProducerRule(pionSelection->value.producer)));
+        }
+        auto requirePositive = [&](const char* key) {
+          const double max = JsonConfig::RequireDouble(*windowNode, key, wctx);
+          if (!(max > 0))
+            throw std::runtime_error(std::format("[FATAL] {}: '{}' is {}: the window is |nσ| < {}, so it must be positive.", wctx, key, max, key));
+          return max;
+        };
+        data.window.emplace(
+          RootIO::GetUniqueOrThrow<THnSparseF>(input.file.get(), std::format("{}h4RecMCPionTPCTOFnSigma", producerPath), GetName()),
+          RootIO::GetUniqueOrThrow<TH3F>(input.file.get(), std::format("{}h3RecMCPionTPCnSigmaNoTOF", producerPath), GetName()),
+          AnalysisStructures::PionNSigmaWindow{requirePositive("tpc_max"), requirePositive("tof_max")}, rule->value, wctx);
+        Logger::Info("{}: Window efficiency of {} counted in {}, with {} ({}).", GetName(), name,
+                     TrainConfig::DescribeWindow(data.window->window), TrainConfig::DescribeProducerRule(rule->value), rule->source);
+      }
+
       if (auto rebin = JsonConfig::TryArray(p, "rebinning_pt", ctx)) {
         std::vector<double> bins = JsonConfig::ReadNumberArray(*rebin, std::format("rebinning_pt for '{}'", name), ctx);
         if (bins.size() < 2) {
@@ -208,6 +257,9 @@ class MCTask : public IAnalysisTask
       // with 'rebinning_pt'. Each one declares its Y range here; the manager applies it when it writes.
       addSummary(name, CorrectionMap::Efficiency, SpectrumBinning::Analysis, std::format("{} Acceptance x Efficiency", name));
       addSummary(name, CorrectionMap::SignalLoss, SpectrumBinning::Analysis, std::format("{} Signal Loss", name));
+      if (windowNode) {
+        addSummary(name, CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis, std::format("{} n#sigma Window Efficiency (MC)", name));
+      }
       if (data.rebinningPt) {
         addSummary(name, CorrectionMap::Efficiency, SpectrumBinning::Source, std::format("{} Efficiency (Source Binning)", name));
         addSummary(name, CorrectionMap::SignalLoss, SpectrumBinning::Source, std::format("{} Signal Loss (Source Binning)", name));
@@ -370,6 +422,14 @@ class MCTask : public IAnalysisTask
         write(CorrectionMap::Efficiency, SpectrumBinning::Source, maps.efficiencySourceBinning.get());
         write(CorrectionMap::SignalLoss, SpectrumBinning::Source, maps.signalLossSourceBinning.get());
         write(CorrectionMap::SignalLossOverEventLoss, SpectrumBinning::Source, maps.signalLossOverEventLossSourceBinning.get());
+
+        // The window efficiency, at the binning of the map it multiplies.
+        if (data.window) {
+          const std::unique_ptr<TH1> h = EfficiencyCalculator::ComputeWindowEfficiency(
+            data, multBinning, multBin, BinningUtils::AxisEdges(maps.efficiency->GetXaxis()));
+          drawOn(CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis, h.get(), option, color);
+          write(CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis, h.get());
+        }
       };
 
       for (int multBin : BinningUtils::BinIndices(multBinning)) {
@@ -380,6 +440,7 @@ class MCTask : public IAnalysisTask
       // The union, unless it is the only class, whose maps are already written under its name.
       if (BinningUtils::HasMultUnion(multBinning))
         summarise(EfficiencyCalculator::Compute1DMapsMultIntegrated(data, multBinning), std::nullopt);
+
     }
   }
 
@@ -392,7 +453,13 @@ class MCTask : public IAnalysisTask
     RootIO::WriteBinningStamp(RootIO::MakePath(outputFile.get(), {globalCfgs.binningName}), RootIO::kStampMult,
                               multBinning);
     if (pionSelection) {
-      TrainConfig::WritePionSelection(outputFile.get(), globalCfgs.binningName, pionSelection->value);
+      TrainConfig::WritePionSelection(outputFile.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, "Pi"), pionSelection->value);
+    }
+    for (const auto& data : dataCollection) {
+      if (data.window) {
+        TrainConfig::WritePionSelection(outputFile.get(), IONames::WindowEfficiencyStampPath(globalCfgs.binningName),
+                                        {data.window->window, data.window->rule});
+      }
     }
 
     RootIO::WriteProvenance(outputFile.get(), globalCfgs.binningName, provenance);

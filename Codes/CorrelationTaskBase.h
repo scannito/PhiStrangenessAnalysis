@@ -899,7 +899,7 @@ class CorrelationTaskBase : public IAnalysisTask
     }
     const std::string where = std::format("corrections file '{}'", correctionsPath);
     const std::optional<TrainConfig::PionSelection> map =
-      TrainConfig::ReadPionSelection(correctionsFile, globalCfgs.binningName, where, GetName());
+      TrainConfig::ReadPionSelection(correctionsFile, IONames::OnlineSelectionPath(globalCfgs.binningName, "Pi"), where, GetName());
     if (!map) {
       Logger::Warn("{}: the {} does not say which selection its pion map was counted with (written before 25 November 2026, "
                    "or from an MC without a train configuration): it is not compared with that of the pairs. Re-run mc_task.",

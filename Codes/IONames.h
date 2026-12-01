@@ -155,9 +155,12 @@ inline std::string CellTitle(std::string_view particle, std::span<const double> 
 // MCTask -> CorrelationTask: the maps of a particle, of one class (MultTag) or integrated (MultUnionTag), at the
 // analysis binning or at the source one (SpectrumBinning::Source: the suffix on the name, SourceBinning/ on the path).
 // The signal loss over the event loss is drawn as a summary and read by nothing else in the chain.
+// The window efficiency is the pion's alone: the fraction of the true pions inside the n sigma window, for a map
+// counted without it (DESIGN_NOTES.md section 13, "The ε_win design").
 enum class CorrectionMap { Efficiency,
                            SignalLoss,
-                           SignalLossOverEventLoss };
+                           SignalLossOverEventLoss,
+                           WindowEfficiency };
 namespace Detail
 {
 // One row per map, the only place its names are spelled: the directory of the map, the subdirectory of its objects,
@@ -174,6 +177,8 @@ inline CorrectionMapNames NamesOf(CorrectionMap map)
       return {"SigLoss", "MultBin", "SigLoss", "SignalLoss"};
     case CorrectionMap::SignalLossOverEventLoss:
       return {"SigLoss", "OverEvLoss", "SigLossOverEvLoss", "SignalLossOverEventLoss"};
+    case CorrectionMap::WindowEfficiency:
+      return {"WinEff", "MultBin", "WindowEfficiency", "WindowEfficiency"};
   }
   throw std::runtime_error(std::format("[FATAL] IONames: CorrectionMap {} has no names.", static_cast<int>(map)));
 }
@@ -189,6 +194,11 @@ inline std::vector<std::string> CorrectionMapPath(const std::string& binningName
 {
   const Detail::CorrectionMapNames names = Detail::NamesOf(map);
   return BinningPath({binningName, std::string(names.dir), std::string(names.objectsDir)}, binning);
+}
+// The selection the window efficiency was counted with, stamped in the directory of its map (TrainConfig::WritePionSelection).
+inline std::vector<std::string> WindowEfficiencyStampPath(const std::string& binningName)
+{
+  return {binningName, std::string(Detail::NamesOf(CorrectionMap::WindowEfficiency).dir)};
 }
 inline const std::string kEventLoss{"hEventLoss"};
 inline std::vector<std::string> EventLossPath(const std::string& binningName) { return {binningName, "EvLoss"}; }

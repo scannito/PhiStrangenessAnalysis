@@ -345,7 +345,8 @@ inline void RequireMatchingBinningStamp(TDirectory* dir, const std::string& name
 // so that no caller spells either. A file that keeps several records side by side
 // (comparison_task: one per input, next to its own) qualifies them with 'record'.
 // A typed fact one task writes for another to read (CLAUDE.md, Conventions): TParameter<bool> for a yes/no fact,
-// TParameter<double> for a number that is one per production, not per cell. In 'dir', under 'name'.
+// TParameter<double> for a number that is one per production, not per cell, TParameter<int> for an enum with fixed
+// values (AnalysisStructures::TOFInPID). In 'dir', under 'name'.
 template <class T>
 void WriteParameter(TDirectory* dir, const std::string& name, T value)
 {

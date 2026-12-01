@@ -4,7 +4,7 @@
 //
 // Exact equality on purpose, contents, errors and bin edges: a refactoring that changes a
 // number in the last bit has changed something. Histograms (any dimension), THnSparse,
-// TGraph, TTree (entries, branches, values), TObjString, TParameter<bool> and <double>, and the titles of plain
+// TGraph, TTree (entries, branches, values), TObjString, TParameter<bool>, <int> and <double>, and the titles of plain
 // TNamed are compared; canvases are skipped (they hold drawn copies of the rest), and so is every
 // directory whose name starts with "Provenance" (timestamp, commit; ComparisonTask copies its
 // inputs' into Provenance_numerator and Provenance_denominator).
@@ -269,6 +269,9 @@ static void walk(TDirectory* da, TDirectory* db, const std::string& prefix)
         report(path, "value differs");
     } else if (dynamic_cast<TParameter<double>*>(oa)) {
       if (!sameParameter<double>(oa, ob))
+        report(path, "value differs");
+    } else if (dynamic_cast<TParameter<int>*>(oa)) {
+      if (!sameParameter<int>(oa, ob))
         report(path, "value differs");
     } else if (oa->IsA() == TNamed::Class()) {
       if (std::string(oa->GetTitle()) != ob->GetTitle())

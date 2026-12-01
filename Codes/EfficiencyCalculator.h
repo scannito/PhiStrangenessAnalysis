@@ -411,4 +411,96 @@ class EfficiencyCalculator
 
     return BuildMaps1D(data, h1MCGen, h1MCGenAssocReco, h1MCReco, IONames::MultUnionTag(multBinning));
   }
+
+  // f_win^MC: the fraction of the true pions inside the n sigma window, in one multiplicity class (none: the union of
+  // multBinning) and at the pT binning ptBinning, the counts merged before they are divided. The denominator holds every
+  // pion of the class and pT bin, the under- and overflow of the n sigma axes included: a pion with a mismatched TOF
+  // beyond ±10 is a pion the window loses (the owner, 1 December 2026; how many, to be measured on a production MC: the
+  // local one of 27 November has a TOF response of rms 3-4 for true pions and says nothing). The window must fall on
+  // edges of the n sigma axes, and the classes and ptBinning on edges of the producer's axes: otherwise the run stops.
+  // The axes of the two histograms are checked against each other when PionWindowInputs is built. A cell with no pion
+  // gives 0, which the consumer treats as any map bin that is not positive (on_invalid_correction_bin).
+  static std::unique_ptr<TH1> ComputeWindowEfficiency(const AnalysisStructures::LoadedMC& data, std::span<const double> multBinning,
+                                                      std::optional<int> multBin, std::span<const double> ptBinning)
+  {
+    using Inputs = AnalysisStructures::PionWindowInputs;
+    const Inputs& in = *data.window;
+    const std::string multTag = IONames::MultTag(multBinning, multBin);
+    const std::string ctx = std::format("EfficiencyCalculator: {} window efficiency {}", data.name, multTag);
+    const THnSparseF* h4 = in.h4WithTOF.get();
+    const TH3F* h3 = in.h3NoTOF.get();
+    const TAxis* ptAxis = h4->GetAxis(Inputs::kAxisPt);
+
+    // The cuts in bins of the producer's axes: the class, |nσ| < max, the pT range of the map. Nothing is rebinned:
+    // MapToSourceBins gives the range of producer bins an interval covers (one target bin, hence front()). The
+    // producer's axis may be finer than the interval, never coarser: an end that is not one of its edges stops the run.
+    auto bins = [&](Inputs::Axis axis, const std::vector<double>& edges, std::string_view what) {
+      return BinningUtils::MapToSourceBins(BinningUtils::AxisEdges(h4->GetAxis(axis)), edges,
+                                           std::format("{}: {} on the producer's {} axis", ctx, what, Inputs::kAxisNames[axis]))
+        .front();
+    };
+    const std::vector<double> classEdges = multBin ? std::vector<double>{multBinning[*multBin], multBinning[*multBin + 1]}
+                                                   : BinningUtils::Whole(multBinning);
+    const BinningUtils::BinRange mult = bins(Inputs::kAxisMult, classEdges, "the multiplicity class");
+    const BinningUtils::BinRange tpcWindow = bins(Inputs::kAxisNSigmaTPC, {-in.window.tpcMax, in.window.tpcMax}, "nsigma_window.tpc_max");
+    const BinningUtils::BinRange tofWindow = bins(Inputs::kAxisNSigmaTOF, {-in.window.tofMax, in.window.tofMax}, "nsigma_window.tof_max");
+    const BinningUtils::BinRange pt = bins(Inputs::kAxisPt, {ptBinning.front(), ptBinning.back()}, "the pT range of the pion map");
+    auto inside = [](int bin, BinningUtils::BinRange range) { return bin >= range.first && bin <= range.last; };
+
+    // The counts, on the producer's pT axis and inside the map's range (the bins outside stay empty).
+    const std::vector<double> producerPt = BinningUtils::AxisEdges(ptAxis);
+    auto counts = [&](const char* what) {
+      auto h = std::make_unique<TH1D>(std::format("h{}Window{}_{}", data.name, what, multTag).c_str(), "", ptAxis->GetNbins(), producerPt.data());
+      h->SetDirectory(0);
+      h->Sumw2();
+      return h;
+    };
+    std::unique_ptr<TH1D> hIn = counts("In");
+    std::unique_ptr<TH1D> hAll = counts("All");
+    auto add = [](TH1D& h, int bin, double w, double w2) {
+      h.AddBinContent(bin, w); // the content only: the squared error goes in by hand
+      (*h.GetSumw2())[bin] += w2;
+    };
+
+    // With TOF: the TOF window applies where the producer uses the TOF in the PID, a property of the pT bin. Asked only
+    // where the TPC window passes, the one place the answer counts: a threshold inside a pT bin stops the run if that
+    // bin has a pion with TOF in the TPC window, and nowhere else (a bin with none gives the same number either way).
+    // The cells of the under- and overflow of the nσ axes are among those visited (a THnSparse stores them, at
+    // coordinate 0 or N + 1), so the denominator has them without a range to say so, as wholeTPC does below.
+    std::array<int, Inputs::kDimensions> idx{};
+    for (Long64_t i = 0; i < h4->GetNbins(); ++i) {
+      const double w = h4->GetBinContent(i, idx.data());
+      const int binPt = idx[Inputs::kAxisPt];
+      // Skipped outside the map's pT range: no map bin reads them, so they are not counted and the TOF rule is not
+      // asked for them. Not a rare case: the producer's axis goes beyond the map (0.2-4 GeV/c against a map to 3 in the
+      // local MC of 27 November, 836 pions with TOF in 3-4 and 431 in the overflow, against 101685 inside).
+      if (!inside(idx[Inputs::kAxisMult], mult) || !inside(binPt, pt))
+        continue;
+      const double w2 = h4->GetBinError2(i);
+      add(*hAll, binPt, w, w2);
+      if (inside(idx[Inputs::kAxisNSigmaTPC], tpcWindow) &&
+          (!in.rule.UsesTOFInPID(ptAxis->GetBinLowEdge(binPt), ptAxis->GetBinUpEdge(binPt), ctx) ||
+           inside(idx[Inputs::kAxisNSigmaTOF], tofWindow))) {
+        add(*hIn, binPt, w, w2);
+      }
+    }
+    // Without TOF: the window is in nσ_TPC alone; the denominator takes the whole axis, 0 and N + 1 included.
+    const BinningUtils::BinRange wholeTPC{0, h3->GetNbinsZ() + 1};
+    for (int binPt = pt.first; binPt <= pt.last; ++binPt) {
+      const auto [all, allError] = HistogramUtils::IntegralAndErrorInBins(h3, mult, {binPt, binPt}, wholeTPC);
+      const auto [inWindow, inWindowError] = HistogramUtils::IntegralAndErrorInBins(h3, mult, {binPt, binPt}, tpcWindow);
+      add(*hAll, binPt, all, allError * allError);
+      add(*hIn, binPt, inWindow, inWindowError * inWindowError);
+    }
+
+    // Merged to ptBinning before they are divided. The numerator is counted as a subset of the denominator, so a bin
+    // with one and not the other cannot happen; the binomial ratio checks it all the same.
+    hIn = HistogramUtils::RebinToTargetBinning(std::move(hIn), ptBinning, ctx);
+    hAll = HistogramUtils::RebinToTargetBinning(std::move(hAll), ptBinning, ctx);
+    std::unique_ptr<TH1> ratio = BinomialRatio(hIn.get(), hAll.get(),
+                                               IONames::CorrectionMapName(data.name, IONames::CorrectionMap::WindowEfficiency, multTag),
+                                               EmptyDenominator::Fatal, ctx);
+    ratio->SetTitle(";p_{T} (GeV/#it{c});n#sigma window efficiency");
+    return ratio;
+  }
 };
