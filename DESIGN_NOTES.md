@@ -1268,9 +1268,8 @@ past today's 346 lines, or pulling ROOT includes that only one theme needs.
 - **The banners** of `WorkflowManager` (`>>> [STARTING TASK]`, the separators) and
   `RunAnalysisChain` are direct `std::cout`, on purpose.
 
-`Codes/spdlog/` (1.1 MB, 102 tracked files) is no longer included by anything. It is
-kept until the decision to remove it is made; `DESIGN_HISTORY.md` records why it
-was not adopted.
+`Codes/spdlog/` (1.1 MB, 102 files), included by nothing, was removed on 1 December 2026 (the owner);
+`DESIGN_HISTORY.md` records why it was not adopted.
 
 **Which particles are extrapolated is decided in a different place from which are fitted
 or corrected. To decide.** Two models coexist:
