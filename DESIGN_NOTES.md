@@ -2107,7 +2107,7 @@ nσ and had no PID in its efficiency.
      - **The rule.** The producer facts are always equal between MC and data: the map's selection is the pairs'.
        The window facts are equal while no ε_win is applied; after the switch the rule becomes "the map has no
        window, and ε_win's window is the pairs'". The same stamps serve both.
-     - **When it fires.** Only when the π efficiency is applied offline (`corrections.particles.Pi.acceptance_efficiency`):
+     - **When it fires** (online too, since 1 December: *The ε_win design*). Only when the π efficiency is applied offline (`corrections.particles.Pi.acceptance_efficiency`):
        a map applied online, or generator-level containers, have nothing to compare. A `Corrections.root` without the
        stamps (every one so far) is a `Logger::Warn`, not compared, as `PhiWeightedOnline` is.
      - `Macros/CompareRootFiles.cpp` learns `TParameter<double>`, or the stamps show as NOT COMPARED.
@@ -2116,7 +2116,8 @@ nσ and had no PID in its efficiency.
        MC record back from the provenance of `Corrections.root` (documentation turned into a contract, and without
        the producer). The strange species keep their mass windows out of it until their maps' window is decided
        (section 12).
-   - **The purity against the window: with item 1.** Its per-cell window stamps carry both windows, TPC and TOF (or
+   - **The purity against the window: with item 1** (one scalar stamp instead, since 1 December: *The ε_win
+     design*). Its per-cell window stamps carry both windows, TPC and TOF (or
      none), and are compared with the window above cell by cell. Not before: a key saying whether `pi_tpc` or
      `pi_tof` fitted TPC or TOF would be left over, and `pi_tpc` (TPC over every track) is not the counted sample
      above the threshold anyway. Until then the existing warning of `PurityWindowsToCompare` stays.
@@ -2140,7 +2141,8 @@ first (30 November 2026), for the MC trains of the efficiency maps that run now,
    the online π map is the one without the window, and what has to be guaranteed is that ε_win (from data, or
    $f^{MC}_{win}$ as the fallback) is applied to every π corrected online; a map with the window, from `_TightAssoc`
    (which needs a π map read from another subwagon than the other particles', `mc_base_path` being one per `mc_task`
-   block), is the alternative only for an online correction with no ε_win here;
+   block), is the alternative only for an online correction with no ε_win here (no longer an alternative now: *The
+   ε_win design* below);
 4. the data wagons keep the switch on: the pairs are counted in the window, only the efficiency changes.
 
 **ε_win and the data trains** (30 November 2026, decided with the owner, not done). The data wagon `Correlation` holds
@@ -2169,7 +2171,7 @@ events). Two things follow.
   `selectPionInSigRegion` 0), or the window would be counted twice; until ε_win from data exists, $f^{MC}_{win}$ is
   the fallback and gives the correction of today. What is missing is a check that ε_win is applied at all to a π
   corrected online: item 5 covers only a map applied here, and an online map without the window corrected by no
-  ε_win is the silent 3-10 % again.
+  ε_win is the silent 3-10 % again (designed in *The ε_win design* below).
 - **Later, if the periods' ε_win agree** within their errors, one ε_win for all could go online (inside the map) or
   be applied online some other way; to be thought out then.
 
@@ -2193,6 +2195,67 @@ What comes with ε_win applied here:
 Considered and dropped on the same day: ε_win from data inside the online map, measured on a medium run and uploaded
 before the long one (one period's ε_win for all of them); and splitting the wagon into an offline and an online one
 (with the medium runs per train it saves no run, and renames the output directories of the online subwagons).
+
+**The ε_win design** (1 December 2026, put to both review agents with a neutral brief and decided with the owner; no
+code yet). It replaces, where they differ, item 5's *When it fires* and *The purity against the window*, and item 3
+of *The order of the switch*.
+
+- **Where ε_win comes from.**
+  - **Data: `purity_task`**, from the same fits as the π purity (item 1), written into `Purity.root` under
+    `{binning_name}` as a histogram with real edges next to the purity. Not a new task (it would redo the same fits),
+    not the correlation task (every consumer of a period would repeat them, and RooFit would enter it).
+  - **MC: `mc_task`**, $f^{MC}_{win}$ counted on the producer's `RecMC` histograms (item 3 above: `NoTOF` plus the
+    2D, inside the window), written next to the π map so that both come from one MC production. A count, no fit:
+    the MC knows which tracks are π. Its error is binomial (`"B"`), the numerator being a subset of the denominator.
+- **Where it is applied: on the spectrum, cell by cell, as the purity** (`h1Spectrum->Divide`, next to the
+  `Multiply` by the purity in `CorrelationTaskBase`), so that $\delta\varepsilon_{win}/\varepsilon_{win}$ enters the
+  bin. Not in `h1Corrections` with the efficiency: `Correction()` reads the bin content only, and the error would be
+  lost. In the base class, because the WPDG closures need $f^{MC}_{win}$ too.
+- **The configuration.** One key in `corrections.particles.Pi` choosing the source, `"data"` or `"mc"` (name chosen
+  with the code), accepted for Pi only, recorded in the provenance. It counts as a correction in the "no correction"
+  test and not as an efficiency, or every π corrected online would read as corrected twice. A block whose π is
+  corrected online (today `"corrections": null`) gets a `corrections` block holding that key alone.
+- **The window $f^{MC}_{win}$ is counted in: an explicit key in the `mc` block**, written as a stamp next to
+  $f^{MC}_{win}$ and compared by the correlation task with the pairs' window. Not the MC wagon's `pidTPCMax` /
+  `pidTOFMax`: with `selectPionInSigRegion` 0 those options act on nothing, and nobody has a reason to keep an inert
+  option aligned with the data. Not the "configuration key checked by each side" rejected in item 5: one side writes
+  it, stamped, and the other compares the stamp.
+- **The window of the purity and of ε_win from data: one scalar stamp, `PionSelection`**, which `purity_task` takes
+  from the train record of its input (one function of `TrainConfig`, item 5) and the correlation task compares with
+  its pairs'. Not per-cell windows copied into `fitConfig`: the π window is one number per production, and a wrong
+  `integration_range` would integrate in the wrong window with no error. `PionSelection` is split in two, the
+  producer's facts (TOF rule, threshold, `cfgIsTOFChecked`) and the window.
+- **The rule: the window is corrected exactly once.** It replaces `CheckPionMapSelection`. When the pairs are counted
+  in the window, exactly one of {the π map has the window, ε_win is applied} holds, and ε_win's window is the pairs';
+  when they are not, neither holds. The π map is the offline one (its stamp) or the online one (no window, guaranteed
+  at upload, below). So:
+  - a π corrected online with pairs in the window and no ε_win stops the run, `"corrections": null` included: the
+    check lives in `CheckOnlineCorrections`, which knows which particles are corrected online;
+  - the pairs' selection is read whenever reconstructed π are analysed, not only when the efficiency is applied here;
+  - a `Corrections.root` without the stamps (every one so far, made with the window) stops the run when ε_win is
+    applied; without ε_win it stays the `Logger::Warn` of item 5.
+- **The online π map has no window, guaranteed by `uploadToCCDB.py`**, which refuses a π map stamped with the window:
+  the record of a data train gives the path, not what the map holds, so the upload is the only place where this can
+  be stopped. The `_TightAssoc` map online (item 3 of *The order of the switch*) is therefore no longer an
+  alternative now, but one of the ways ε_win could later go online (with *Later, if the periods' ε_win agree*). Any
+  such way must leave a trace in the train record (an option of the task), and the uploader's refusal and the rule
+  above change together, in one commit.
+- **The period of `Purity.root`: a stamp of the production's identity** (from the train record of its input),
+  compared by the correlation task with its own input's. ε_win is per period, and nothing says today that
+  `Purity.root` is the period's; the purity has the same hole, and this closes both.
+- **What the numbers rest on.**
+  - **TPC and TOF independent** (the owner): combining the fits of the 2D into one ε_win above the threshold assumes
+    it, and the note of the code says so.
+  - **The error of ε_win from the fit's covariance**: $S_{in}$ and $S_{all}$ come from one fit and are not
+    independent.
+  - **Edges.** The window must fall on nσ bin edges (100 bins over ±10, steps of 0.2: 3.0 does, 2.5 does not), counted
+    with `IntegralAndErrorWholeBins`, which throws; the TOF threshold on a pT edge where bins are merged (item 5).
+  - **The rule per track** ("uses the TOF in the PID", `cfgIsTOFChecked` included) in one helper, the same for data
+    and MC.
+  - **The overflow of the nσ axes (±10).** A TOF mismatch beyond ±10 falls in the overflow, which a fit on data does
+    not see and an MC count does: ε_win from data too high, and the data/MC ratio biased. To be measured on the MC
+    first (the fraction in the overflow per cell), then decided whether the denominator includes it.
+- **`pi_tof` as it is today** (TOF over every track) goes, as item 1 says.
 
 **Still outside: the K/p rejection.** It acts before every histogram of the producer, the new ones included, so
 nothing measures it. At 2-3 GeV/c the data lose about 25 % more than the MC predicts, where the bands merge. It
