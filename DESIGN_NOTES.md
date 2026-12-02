@@ -494,9 +494,10 @@ listed here on 21 October. Each object carries metadata saying where it comes fr
 commit, when it was made, correction mode, a hash of its content), read from the provenance `mc_task` now writes into
 every file for the CCDB next to `ccdb_object` (`RootIO::WriteCcdbFile`). Open:
 
-- **The first real upload has not been made.** Only dry runs, on the sandbox maps (17 cases). The macro is deleted after
-  it, as agreed with the owner, together with its ACLiC products. The maps in `DataFile/` were written before the
-  provenance went into the map files: every `mc_task` block has to run again before they can be uploaded.
+- **The first real upload was made on 2 December 2026** (upload id `f1564b77fcb3`): the 14 maps of the `_epswin` blocks
+  (2026 general-purpose MC of 2 December, seven particles, HighIR and LowIR by run range) to
+  `Users/s/scannito/EffMaps/pp26_perIR/h2EffMap`, as `h2EffMapsUpload.yaml` declares. `uploadToCCDB.C` was deleted after
+  it, as agreed with the owner, together with its ACLiC products.
 - **Not carried over from the macro:** the 2026 full-validity target (`pp26_updated`, whose `2026_updated_` maps do not
   exist), the 2026 strangeness-injected maps, which the macro sent to the same paths as the inclusive ones, and the
   per-period maps by run range, which it sent to `pp26/perIR_Updated` next to the per-IR ones (the `LowIR` window
@@ -1948,11 +1949,11 @@ already hold what it needs, `v0-reduced-cand-producer/k0sReducedCandidates/h2Lam
 **Λ and anti-Λ, where they stand (23 November 2026).** Separate species, as in O2Physics.
 - Done: masses (`AnalysisConstants.h`), source binning in the MC `global_binning`, Λ in `mc_base_settings_updated`
   (analysis pT 0.8 1.2 1.6 2.0 2.4 3.0 4.2 6.4).
-- Anti-Λ is left out of `mc_particles`: every MC production up to November 2026 filed the generated anti-Λ under the
-  Λ (`std::abs` on the PDG code in `phiStrangeCorrelation`), so its generated histograms are empty, and the Λ maps
-  divide Λ candidates by generated Λ and anti-Λ (about half the true efficiency). Fixed in O2Physics, not yet merged;
-  MC trains with the fix are needed for both, then anti-Λ goes back in and `mc` is rerun.
-- Left out of the CCDB uploader (`h2EffMapsUpload.yaml`) until then.
+- Anti-Λ was left out of `mc_particles`: every MC production up to November 2026 filed the generated anti-Λ under the
+  Λ (`std::abs` on the PDG code in `phiStrangeCorrelation`), so its generated histograms were empty, and the Λ maps
+  divided Λ candidates by generated Λ and anti-Λ (about half the true efficiency). The MC trains of 2 December 2026
+  (818909/818910) have the fix: the generated Λ and anti-Λ are about equal and sum to the Λ of before. Anti-Λ is back
+  in `mc_base_settings_epswin` and in `h2EffMapsUpload.yaml`; the `_updated` blocks, on the older MC, stay without it.
 - Purity: a fit-model study per period on `h3LambdaCandidatesMass` / `h3AntiLambdaCandidatesMass` first, then their
   models in the `fitConfig_<dataset>.json` and the purity keys in `purity_particles` / `purity_sources`.
 - Correlation blocks (`associated_particles`, `corrections.particles`, `yield_ratios` Λ/π, anti-Λ/π, Λ/K0S) once the
@@ -2254,9 +2255,8 @@ of *The order of the switch*.
     what it is not. The producer's TOF rule of the online map cannot be compared with the pairs' (a warning).
     Rejected: a key in the correlation block saying what the online map holds (an assertion nothing checks); the task
     writing the CCDB metadata of the map it read into its output (the only real link between a train and a map, an
-    O2Physics change, possible later). Left: an upload by hand under the new root, and `uploadToCCDB.C`, kept until
-    the script's first real upload: run on maps without the window, it would put them under the old root, read as
-    maps with it, and the window of the pairs would be corrected by nothing.
+    O2Physics change, possible later). Left: an upload by hand under the new root (`uploadToCCDB.C`, which would
+    have put maps without the window under the old root, was deleted after the script's first real upload, 2 December).
 - **The period of `Purity.root`: a stamp of the production's identity** (from the train record of its input),
   compared by the correlation task with its own input's. ε_win is per period, and nothing says today that
   `Purity.root` is the period's; the purity has the same hole, and this closes both.

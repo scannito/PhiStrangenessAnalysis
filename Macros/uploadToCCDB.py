@@ -15,14 +15,17 @@ DYLD_LIBRARY_PATH (its Python libraries carry no rpath in ROOT 6.36), which macO
 The YAML file:
   ccdb_host: https://alice-ccdb.cern.ch     # required: o2-ccdb-upload's own default is a test server
   maps_dir: /path/to/Corrections/MoreFullDifferential   # optional: where relative sources are
-  particles: [Phi, K0S, Xi, Omega, Pi]      # required: the particles of every target that does not list its own
+  particles: [Phi, K0S, Lambda, AntiLambda, Xi, Omega, Pi]   # required: the particles of every target that does not list its own
   run_ranges:                               # optional: name: [first run, last run], for run-range validities
-    LowIRad: [570609, 570703]
+    HighIR: [569945, 570608]
+    LowIR: [570609, 571787]
   targets:
-    - ccdb_efficiency_path: Users/s/scannito/EffMaps/pp26_lowIR/h2EffMap   # under EFFICIENCY_ROOT
+    - ccdb_efficiency_path: Users/s/scannito/EffMaps/pp26_perIR/h2EffMap   # under EFFICIENCY_ROOT
       maps:
-        - source: 2026_LowIR_updated_       # mc_task's output_prefix, under maps_dir: + h2EffMap<Particle>.root
-          validity: full                    # or the name of a run range
+        - source: 2026_HighIR_epswin_       # mc_task's output_prefix, under maps_dir: + h2EffMap<Particle>.root
+          validity: HighIR                  # the name of a run range, or full
+        - source: 2026_LowIR_epswin_
+          validity: LowIR
 A target is one ccdb_efficiency_path, the string set in the phiStrangeCorrelation wagon: the task reads the path plus
 the particle name. Its maps are either one with full validity, read with or without perPeriodEfficiency, or several
 with run ranges, read only with perPeriodEfficiency (getForRun). A target is uploaded whole: every map, every

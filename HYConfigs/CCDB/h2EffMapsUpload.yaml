@@ -1,57 +1,25 @@
 # The efficiency maps uploaded to the CCDB (Macros/uploadToCCDB.py, which describes the format).
-# The targets are those Macros/uploadToCCDB.C used: the paths already in the CCDB and in the wagons' ccdbEfficiencyPath.
-# Not carried over from it: the 2026 full-validity target (pp26_updated, from 2026_updated_ maps, which do not exist),
-# the 2026 strangeness-injected maps, which it uploaded to the same paths as the 2026 ones (both dir "pp26"), and the
-# per-period maps by run range, which it uploaded to pp26/perIR_Updated next to the per-IR ones (LowIR overlaps them).
 #
-# Every target here is under Users/s/scannito/Efficiencies/, the root of the maps counted with the pion's n sigma window,
-# and uploadToCCDB.py now refuses all of them (1 December 2026, DESIGN_NOTES.md section 13, "The ε_win design"): kept as
-# the record of what was uploaded. The maps without the window go under Users/s/scannito/EffMaps/, in a file of their own.
+# The maps of the general-purpose 2026 MC of 2 December 2026 (trains 818909/818910), made by the mc_task _epswin blocks:
+# the pion map without the n sigma window, which the correlation tasks correct with the window efficiency
+# (DESIGN_NOTES.md section 13, "The ε_win design"). One path with a map per interaction-rate class, by run range, read by
+# the online subwagons with perPeriodEfficiency on (section 13, "ε_win and the data trains"): HighIR over LHC26ac, LowIR
+# from the first run of LHC26ad to the last of LHC26ai. LHC26ah falls inside that range and is not analysed: a train on
+# it with this path would get the LowIR map with no warning.
+#
+# The maps uploaded before, by uploadToCCDB.C, are under Users/s/scannito/Efficiencies/, all counted with the window;
+# the targets that uploaded them are in the history of this file.
 
 ccdb_host: https://alice-ccdb.cern.ch
 maps_dir: /Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Corrections/MoreFullDifferential
-particles: [Phi, K0S, Xi, Omega, Pi]
+particles: [Phi, K0S, Lambda, AntiLambda, Xi, Omega, Pi]
 
 run_ranges:
   HighIR: [569945, 570608]
   LowIR: [570609, 571787]
 
 targets:
-  # 2023, full validity
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp23_updated/h2EffMap
+  - ccdb_efficiency_path: Users/s/scannito/EffMaps/pp26_perIR/h2EffMap
     maps:
-      - {source: 2023_updated_, validity: full}
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp23strinj_updated/h2EffMap
-    maps:
-      - {source: 2023_StrInj_updated_, validity: full}
-
-  # 2026 per interaction rate, full validity: one path each
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_highIR_updated/h2EffMap
-    maps:
-      - {source: 2026_HighIR_updated_, validity: full}
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_lowIR_updated/h2EffMap
-    maps:
-      - {source: 2026_LowIR_updated_, validity: full}
-
-  # 2026 per period, full validity: one path each
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_lowIRad_updated/h2EffMap
-    maps:
-      - {source: 2026_LowIRad_updated_, validity: full}
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_lowIRae_updated/h2EffMap
-    maps:
-      - {source: 2026_LowIRae_updated_, validity: full}
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_lowIRaf_updated/h2EffMap
-    maps:
-      - {source: 2026_LowIRaf_updated_, validity: full}
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_lowIRag_updated/h2EffMap
-    maps:
-      - {source: 2026_LowIRag_updated_, validity: full}
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_lowIRai_updated/h2EffMap
-    maps:
-      - {source: 2026_LowIRai_updated_, validity: full}
-
-  # 2026 per interaction rate in one path, by run range: read with perPeriodEfficiency on
-  - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26/perIR_Updated/h2EffMap
-    maps:
-      - {source: 2026_HighIR_updated_, validity: HighIR}
-      - {source: 2026_LowIR_updated_, validity: LowIR}
+      - {source: 2026_HighIR_epswin_, validity: HighIR}
+      - {source: 2026_LowIR_epswin_, validity: LowIR}
