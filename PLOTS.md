@@ -137,7 +137,7 @@ empty one meaning "the only one in the file"), checks what can be checked, and r
 | `Trend(file, species, dy, kind, where)` | the yield against multiplicity: `Measured`, `Extrapolated`, `ExtrapOverMeas` | |
 | `SpeciesRatio(file, num, den, dy, kind, where)` | the ratio of two species' yields, as the task wrote it | |
 | `Purity(file, key, mult, binning, scheme)` | the purity of a purity key in one class, or in the union of the classes (its interval; a file with no sections: a scheme, no `Where`) | |
-| `CorrectionMap(file, particle, map, mult, binning, scheme)` | efficiency, signal loss or signal loss over event loss, in one class or in the union of the classes (its interval) | |
+| `CorrectionMap(file, particle, map, mult, binning, scheme)` | efficiency, signal loss, signal loss over event loss or the pion's n sigma window efficiency (ε_win^MC, with `nsigma_window`), in one class or in the union of the classes (its interval) | |
 | `Fit(file, purityKey, mult, pt, binning, scheme)` | a mass-fit canvas, the phi's without a purity key (its cell checked against the stamps); not a series: a `FitCanvas{canvas, origin, tag}` | |
 | `Object(file, path)` | anything in a file the framework did not write (a preliminary); no stamp, no facts | |
 
@@ -234,7 +234,7 @@ The canvases each task writes into its own file, drawn by library functions from
 
 | Function | Task | Canvases |
 |---|---|---|
-| `Corrections(canvases, file, scheme)` | `MCTask` | per particle: efficiency, signal loss, signal loss over event loss, at the analysis and (with `rebinning_pt`) the source binning; the classes, then their union in black |
+| `Corrections(canvases, file, scheme)` | `MCTask` | per particle: efficiency, signal loss, signal loss over event loss, at the analysis and (with `rebinning_pt`) the source binning, and the pion's window efficiency (with `nsigma_window`, analysis binning); the classes, then their union in black |
 | `Purities(canvases, file, scheme)` | `PurityTask` | per purity key and binning: the classes, then their union in black |
 | `Correlations(canvases, file, scheme, section)` | the correlation tasks | per species: spectra per |dy| (log scale), extended spectra with their curves, measured and extrapolated trends and their ratio; the species ratios with their legend |
 

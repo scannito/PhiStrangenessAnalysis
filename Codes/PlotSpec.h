@@ -118,7 +118,8 @@ inline constexpr std::pair<std::string_view, IONames::SpectrumBinning> kBinnings
 inline constexpr const char* kDefaultBinning = "analysis";
 inline constexpr std::pair<std::string_view, IONames::CorrectionMap> kMaps[] = {
   {"efficiency", IONames::CorrectionMap::Efficiency}, {"signal_loss", IONames::CorrectionMap::SignalLoss},
-  {"signal_loss_over_event_loss", IONames::CorrectionMap::SignalLossOverEventLoss}};
+  {"signal_loss_over_event_loss", IONames::CorrectionMap::SignalLossOverEventLoss},
+  {"window_efficiency", IONames::CorrectionMap::WindowEfficiency}};
 inline constexpr std::string_view kDrawOptions[] = {"E1", "E", "P"};
 inline constexpr std::string_view kDivideOptions[] = {"", "B"};
 inline constexpr std::pair<std::string_view, PlotDesigns::Key::Shows> kShowsNames[] = {{"color", PlotDesigns::Key::Shows::Color},
