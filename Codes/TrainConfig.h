@@ -559,6 +559,37 @@ inline PionSelection OnlinePionSelection(const Device& correlation, std::string_
   return selection;
 }
 
+// What a pion map read online holds, told by its CCDB path: a train record gives the path a map was read from, not what
+// the map holds (DESIGN_NOTES.md section 13, "The ε_win design"). Two roots, and any other path is not known:
+//  - every map uploaded before the window efficiency is under the old root (Macros/uploadToCCDB.C and the first
+//    uploadToCCDB.py), and every pion map among them was counted in |nσ_TPC| < 3, |nσ_TOF| < 3 (the MC wagons had
+//    selectPionInSigRegion on, with that window in every record, until 30 November 2026);
+//  - under the new root writes only uploadToCCDB.py, which refuses a pion map with the window or without its stamp (a
+//    second copy there, EFFICIENCY_ROOT).
+// Roots and not lists of paths: a path missing from a list would be read as what it is not.
+inline const std::string kCcdbRootOfMapsWithPionWindow{"Users/s/scannito/Efficiencies/"};
+inline const PionNSigmaWindow kPionWindowOfMapsUnderOldRoot{3.0, 3.0};
+inline const std::string kCcdbRootOfMapsWithoutPionWindow{"Users/s/scannito/EffMaps/"};
+
+// The window the pion map 'correlation' applies online was counted in, none for a map without it: told by its CCDB path
+// (above), with a leading '/' or not. A path under neither root stops the run.
+inline std::optional<PionNSigmaWindow> OnlinePionMapWindow(const Device& correlation)
+{
+  const std::string where = Source(correlation);
+  const std::string option = JsonConfig::RequireString(*correlation.options, "ccdbEfficiencyPath", where);
+  std::string_view path = option;
+  while (path.starts_with('/'))
+    path.remove_prefix(1);
+  if (path.starts_with(kCcdbRootOfMapsWithPionWindow))
+    return kPionWindowOfMapsUnderOldRoot;
+  if (path.starts_with(kCcdbRootOfMapsWithoutPionWindow))
+    return std::nullopt;
+  throw std::runtime_error(std::format(
+    "[FATAL] {}: the efficiency maps are read online from '{}', under neither '{}' (maps counted with the pion's n sigma "
+    "window) nor '{}' (maps uploaded by Macros/uploadToCCDB.py, without it): what the pion map holds is not known.",
+    where, path, kCcdbRootOfMapsWithPionWindow, kCcdbRootOfMapsWithoutPionWindow));
+}
+
 // For the messages: "|nσ_TPC| < 3, |nσ_TOF| < 3 where the TOF is used".
 inline std::string DescribeWindow(const PionNSigmaWindow& window)
 {
@@ -578,11 +609,15 @@ inline std::string DescribeProducerRule(const PionProducerRule& producer)
 
 // For the messages: "|nσ_TPC| < 3, |nσ_TOF| < 3 where the TOF is used; TOF required from 0.5 GeV/c; the TOF in the PID
 // from 0.5 GeV/c (minPtTOFInPID)".
+// For the messages: "n sigma window |nσ_TPC| < 3, ...", or "no n sigma window (selectPionInSigRegion off)".
+inline std::string DescribeWindowOrNone(const std::optional<PionNSigmaWindow>& window)
+{
+  return window ? std::format("n sigma window {}", DescribeWindow(*window)) : std::string("no n sigma window (selectPionInSigRegion off)");
+}
+
 inline std::string DescribePionSelection(const PionSelection& selection)
 {
-  const std::string window = selection.window ? std::format("n sigma window {}", DescribeWindow(*selection.window))
-                                              : std::string("no n sigma window (selectPionInSigRegion off)");
-  return std::format("{}; {}", window, DescribeProducerRule(selection.producer));
+  return std::format("{}; {}", DescribeWindowOrNone(selection.window), DescribeProducerRule(selection.producer));
 }
 
 // The selection of the pion counted by every device, the same for all of them (SameOnAllDevices); empty without devices

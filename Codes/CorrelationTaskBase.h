@@ -317,10 +317,10 @@ class CorrelationTaskBase : public IAnalysisTask
   // device read; empty when not known (no train configuration) or for generator-level containers, which have none.
   // Compared by CorrelationTask with the windows of its triggers.
   std::optional<TrainConfig::Sourced<TrainConfig::PhiMassWindows>> onlinePhiMassWindows;
-  // The selection the pion pairs were counted with (CheckOnlineMassWindows), the same on every device read; read only when
-  // the pion is corrected here (its map, its window efficiency), and compared with what corrects it
-  // (CheckPionWindowCorrectedOnce). Empty otherwise, when not known (no train configuration), or for generator-level
-  // containers.
+  // The selection the pion pairs were counted with (CheckOnlineMassWindows), the same on every device read; read whenever
+  // the pion is analysed, since whatever corrects its window (the map, here or online, or the window efficiency) is
+  // compared with it (CheckPionWindowCorrectedOnce, CheckOnlinePionWindow). Empty when the pion is not analysed, when not
+  // known (no train configuration), or for generator-level containers.
   std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> onlinePionSelection;
   std::vector<AnalysisStructures::LoadedAssocData> loadedDataCollection;
 
@@ -598,8 +598,10 @@ class CorrelationTaskBase : public IAnalysisTask
   {
     InitCorrections(taskConfig);
     const TrainInputs inputs = LoadTrainInputs(taskConfig);
-    CheckOnlineCorrections(inputs.devices, triggerPhi);
+    // The mass windows first: they read the selection of the pion pairs, which CheckOnlineCorrections compares with
+    // the online pion map
     CheckOnlineMassWindows(inputs.devices);
+    CheckOnlineCorrections(inputs.devices, triggerPhi);
   }
 
   void LoadCorrectionsAndExtrapolation(const rapidjson::Value& taskConfig)
@@ -834,16 +836,8 @@ class CorrelationTaskBase : public IAnalysisTask
           "(corrections.particles.{}.acceptance_efficiency): keep one of the two (DESIGN_NOTES.md section 13).",
           GetName(), name, source, name));
       }
-      // The pion map applied online says nothing of its window: no stamp reaches the train, and every map uploaded so
-      // far was counted in the window. Until uploadToCCDB refuses a map with the window and the rule covers the online
-      // map (steps 3 and 4 of "The ε_win design", DESIGN_NOTES.md section 13), the window efficiency is applied only
-      // with a pion map whose stamp is read here.
-      if (online && name == "Pi" && corrections && corrections->AppliesWindowEfficiency()) {
-        throw std::runtime_error(std::format(
-          "[FATAL] {}: the efficiency of Pi is applied online ({}) and the n sigma window efficiency here: nothing says "
-          "that the online map is without the window, and every one so far was counted in it, so the window would be "
-          "corrected twice. Not yet supported (DESIGN_NOTES.md section 13, \"The ε_win design\").",
-          GetName(), source));
+      if (online && name == "Pi") {
+        CheckOnlinePionWindow(devices);
       }
       if (offline) {
         Logger::Info("{}: Efficiency of {}: applied offline (here).", GetName(), name);
@@ -858,11 +852,27 @@ class CorrelationTaskBase : public IAnalysisTask
     }
   }
 
+  // The pion map applied online, "corrections": null included: what it holds is told by its CCDB path
+  // (TrainConfig::OnlinePionMapWindow), the same on every device read, and must correct the window of the pairs once
+  // with the window efficiency (RequireWindowCorrectedOnce). Its producer's TOF rule cannot be compared with the
+  // pairs': nothing of it reaches the train.
+  void CheckOnlinePionWindow(const std::vector<TrainConfig::Device>& devices) const
+  {
+    const auto mapWindow = TrainConfig::SameOnAllDevices(devices, TrainConfig::OnlinePionMapWindow, TrainConfig::DescribeWindowOrNone,
+                                                         "the n sigma window of the online pion map (its CCDB path)", GetName())
+                             .value();
+    RequireWindowCorrectedOnce(mapWindow.value, std::format("the pion map applied online ({}) holds, as its CCDB path says,", mapWindow.source),
+                               corrections && corrections->AppliesWindowEfficiency());
+    Logger::Warn("{}: the producer's TOF rule of the pion map applied online ({}) is not compared with that of the pairs: "
+                 "nothing of it reaches the train.",
+                 GetName(), mapWindow.source);
+  }
+
   // The mass window each associated species was kept in online (TrainConfig::OnlineMassWindow), the same for every device
   // read, said in the log; compared with the purity windows by CorrelationTask (DESIGN_NOTES.md section 12). Generator-
   // level containers are filled without isAssocValid, so no window applies to them. The pion has none: its online cut
   // is in n sigma, with the producer's TOF rule (TrainConfig::OnlinePionSelection), read here as well and compared with
-  // what corrects the pion here by CheckPionWindowCorrectedOnce. The phi windows too, signal and sideband (TrainConfig::OnlinePhiMassWindows):
+  // what corrects its window (CheckPionWindowCorrectedOnce, CheckOnlinePionWindow). The phi windows too, signal and sideband (TrainConfig::OnlinePhiMassWindows):
   // the same on every device, or the pairs mix two selections, whichever task reads them; compared with the triggers
   // by CorrelationTask.
   void CheckOnlineMassWindows(const std::vector<TrainConfig::Device>& devices)
@@ -893,7 +903,7 @@ class CorrelationTaskBase : public IAnalysisTask
         (*onlineMassWindows)[p.name] = *window;
       }
     }
-    if (corrections && (corrections->ParticlesWithEfficiency().contains("Pi") || corrections->AppliesWindowEfficiency())) {
+    if (std::ranges::any_of(assocParticles, [](const AnalysisStructures::AssocParticleConfig& p) { return p.name == "Pi"; })) {
       onlinePionSelection = TrainConfig::OnlinePionSelection(devices, GetName());
       if (onlinePionSelection) {
         Logger::Info("{}: Online selection of the pion: {} ({}).", GetName(),
@@ -903,14 +913,47 @@ class CorrelationTaskBase : public IAnalysisTask
   }
 
   // The window of the pion pairs corrected exactly once (DESIGN_NOTES.md section 13, "The ε_win design"): with the pairs
-  // counted in the n sigma window, either the pion map holds the window or the window efficiency is applied, never both
-  // and never neither. Here for what this block applies, each read through the stamp mc_task wrote next to it:
+  // counted in the n sigma window, either the pion map holds that window or the window efficiency is applied, never
+  // both and never neither; with the pairs counted without it, neither. One rule for the map applied here
+  // (CheckPionWindowCorrectedOnce) and online (CheckOnlinePionWindow): 'mapWindow' is the window the map was counted in,
+  // none for a map without it, and 'mapIs' says which map and how that is known. The window efficiency against the
+  // pairs is CheckPionWindowCorrectedOnce's, which runs whenever it is applied.
+  void RequireWindowCorrectedOnce(const std::optional<TrainConfig::PionNSigmaWindow>& mapWindow, std::string_view mapIs,
+                                  bool windowEfficiency) const
+  {
+    if (!onlinePionSelection) {
+      throw std::logic_error(std::format("[FATAL] {}: RequireWindowCorrectedOnce before the selection of the pion pairs "
+                                         "is read (CheckOnlineMassWindows runs first).",
+                                         GetName()));
+    }
+    const std::optional<TrainConfig::PionNSigmaWindow>& pairs = onlinePionSelection->value.window;
+    const std::optional<TrainConfig::PionNSigmaWindow> expected = windowEfficiency ? std::nullopt : pairs;
+    if (mapWindow != expected) {
+      const char* remedy = mapWindow && !expected
+                             ? (windowEfficiency && pairs ? "Remove 'window_efficiency', or use a pion map without the window."
+                                                          : "Use a pion map without the window.")
+                           : !mapWindow && expected
+                             ? "Add \"window_efficiency\" to corrections.particles.Pi, or use a pion map counted in the window of the pairs."
+                             : "Use a pion map counted in the window of the pairs.";
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: {} {}; the pion pairs were counted with {} ({}), and the n sigma window efficiency is {}applied here: "
+        "the map must hold {}, so that the window is corrected once. {}",
+        GetName(), mapIs, TrainConfig::DescribeWindowOrNone(mapWindow), TrainConfig::DescribeWindowOrNone(pairs),
+        onlinePionSelection->source, windowEfficiency ? "" : "not ", TrainConfig::DescribeWindowOrNone(expected), remedy));
+    }
+    Logger::Info("{}: The n sigma window of the pion pairs is {}.", GetName(),
+                 !pairs             ? "not applied, and nothing corrects it"
+                 : windowEfficiency ? "corrected once, by the window efficiency, the pion map being without it"
+                                    : "corrected once, by the pion map");
+  }
+
+  // What this block applies to the pion, against the selection of its pairs, each read through the stamp mc_task wrote
+  // next to it:
   //  - the window efficiency: counted in the window of the pairs, with their producer's TOF rule;
-  //  - the pion map: the selection of the pairs, without the window when the window efficiency corrects it. A map with
-  //    another selection corrects pairs it did not count, by a few percent and silently ("The π").
+  //  - the pion map: the window corrected once (RequireWindowCorrectedOnce), and the producer's TOF rule of the pairs.
+  //    A map with another selection corrects pairs it did not count, by a few percent and silently ("The π").
   // A fact not known (no train configuration, a file from before the stamps) is a warning without the window efficiency,
-  // and nothing is compared; with it, the run stops, since nothing would then say the window is corrected once. The map
-  // applied online is CheckOnlineCorrections's.
+  // and nothing is compared; with it, the run stops, since nothing would then say the window is corrected once.
   void CheckPionWindowCorrectedOnce(TFile* correctionsFile, std::string_view where, const AnalysisStructures::ParticleCorrections& pi) const
   {
     if (!ReadsOnlineWeightedContainers()) {
@@ -953,6 +996,7 @@ class CorrelationTaskBase : public IAnalysisTask
           GetName(), where, TrainConfig::DescribePionSelection(*windowEffSelection), TrainConfig::DescribePionSelection(pairs),
           onlinePionSelection->source));
       }
+      Logger::Info("{}: The n sigma window efficiency was counted in the window of the pairs, with their TOF rule.", GetName());
     }
 
     if (pi.efficiency) {
@@ -965,23 +1009,15 @@ class CorrelationTaskBase : public IAnalysisTask
                  "Re-run mc_task.");
         return;
       }
-      const TrainConfig::PionSelection expected{pi.windowEfficiency ? std::nullopt : pairs.window, pairs.producer};
-      if (*mapSelection != expected) {
+      RequireWindowCorrectedOnce(mapSelection->window, std::format("the pion map of the {} was counted with", where), pi.windowEfficiency.has_value());
+      if (mapSelection->producer != pairs.producer) {
         throw std::runtime_error(std::format(
-          "[FATAL] {}: the pion map of the {} was counted with\n  {}\nand, {}, must have been counted with\n  {}\n(the "
-          "pairs: {}). Re-run mc_task on an MC production whose phiStrangeCorrelation{} and pion-track-producer ran like "
-          "those of the data (DESIGN_NOTES.md section 13, \"The ε_win design\").",
-          GetName(), where, TrainConfig::DescribePionSelection(*mapSelection),
-          pi.windowEfficiency ? "with the n sigma window efficiency applied here" : "with no n sigma window efficiency applied here",
-          TrainConfig::DescribePionSelection(expected), onlinePionSelection->source,
-          pi.windowEfficiency ? " (selectPionInSigRegion off)" : ""));
+          "[FATAL] {}: the pion map of the {} was counted with the producer's rule\n  {}\nand the pairs with\n  {} ({}).\n"
+          "Re-run mc_task on an MC production whose pion-track-producer ran like that of the data (DESIGN_NOTES.md section "
+          "13, \"The π\").",
+          GetName(), where, TrainConfig::DescribeProducerRule(mapSelection->producer),
+          TrainConfig::DescribeProducerRule(pairs.producer), onlinePionSelection->source));
       }
-    }
-    if (pi.windowEfficiency) {
-      Logger::Info("{}: The n sigma window of the pion pairs ({}) is corrected once, by the window efficiency{}.", GetName(),
-                   TrainConfig::DescribeWindow(*pairs.window), pi.efficiency ? ", the pion map being without it" : "");
-    } else {
-      Logger::Info("{}: Pion map counted with the selection of the pairs.", GetName());
     }
   }
 
@@ -1009,10 +1045,8 @@ class CorrelationTaskBase : public IAnalysisTask
     // LAMBDA HELPER 1: one map of the corrections file, 'name' in the directory 'path' (IONames, where MCTask
     // writes it). It returns the map with the analysis binning, or throws; a bin that is not positive is
     // on_invalid_correction_bin's.
-    auto fetchHist = [&](MapOf of, const std::vector<std::string>& path, const std::string& name, bool apply,
+    auto fetchHist = [&](MapOf of, const std::vector<std::string>& path, const std::string& name,
                          const std::vector<double>& targetBinning) -> std::unique_ptr<TH1> {
-      if (!apply)
-        return nullptr;
       const char* axis = of == MapOf::EventLoss ? "multiplicity" : "pT";
 
       // By path from the file: a missing directory and a missing map are one message, naming the file and the path.
@@ -1063,7 +1097,8 @@ class CorrelationTaskBase : public IAnalysisTask
       return h;
     };
 
-    hEventLoss = fetchHist(MapOf::EventLoss, IONames::EventLossPath(globalCfgs.binningName), IONames::kEventLoss, cfg.eventLoss, multBinning);
+    hEventLoss = cfg.eventLoss ? fetchHist(MapOf::EventLoss, IONames::EventLossPath(globalCfgs.binningName), IONames::kEventLoss, multBinning)
+                               : nullptr;
 
     // LAMBDA HELPER 2: Clone and multiply (if both are needed) safely
     auto combineHists = [](const TH1* hEfficiency, const TH1* hSignalLoss, const std::string& name) -> std::unique_ptr<TH1> {
@@ -1094,7 +1129,7 @@ class CorrelationTaskBase : public IAnalysisTask
       auto perClass = [&](IONames::CorrectionMap map, std::optional<AnalysisStructures::MultDependence> mult) {
         std::vector<std::shared_ptr<const TH1>> maps(BinningUtils::NBins(multBinning));
         auto fetch = [&](const std::string& multTag) -> std::shared_ptr<const TH1> {
-          return fetchHist(of, IONames::CorrectionMapPath(globalCfgs.binningName, map), IONames::CorrectionMapName(particle, map, multTag), true, targetBinning);
+          return fetchHist(of, IONames::CorrectionMapPath(globalCfgs.binningName, map), IONames::CorrectionMapName(particle, map, multTag), targetBinning);
         };
         if (mult == AnalysisStructures::MultDependence::Integrated) {
           std::ranges::fill(maps, fetch(IONames::MultUnionTag(multBinning)));

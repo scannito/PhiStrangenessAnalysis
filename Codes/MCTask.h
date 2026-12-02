@@ -354,6 +354,13 @@ class MCTask : public IAnalysisTask
 
       std::string ccdbPath2D = std::format("{}{}h2EffMap{}.root", ccdbOutputDir, outputPrefix, data.name);
       RootIO::WriteCcdbFile(ccdbPath2D, h2CorrectionMap.get(), provenance, GetName());
+      // The pion's map uploaded carries the selection it was counted with, which uploadToCCDB.py reads: the online pion
+      // map must be without the n sigma window, and the uploader refuses one with it (DESIGN_NOTES.md section 13, "The
+      // ε_win design"). Without a train record nothing is stamped, and the uploader refuses the map for that already.
+      if (data.name == "Pi" && pionSelection) {
+        std::unique_ptr<TFile> file = RootIO::OpenOrThrow(ccdbPath2D, "UPDATE", GetName());
+        TrainConfig::WritePionSelection(file.get(), {IONames::kCcdbPionSelectionDir}, pionSelection->value);
+      }
 
       // QA: error/relative-error maps alongside the CCDB map
       std::unique_ptr<TH2> h2CorrectionMapError = EfficiencyCalculator::BuildErrorMap(h2CorrectionMap.get(), std::format("h2EffMapError{}", data.name));

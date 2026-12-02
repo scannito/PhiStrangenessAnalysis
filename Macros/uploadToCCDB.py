@@ -19,7 +19,7 @@ The YAML file:
   run_ranges:                               # optional: name: [first run, last run], for run-range validities
     LowIRad: [570609, 570703]
   targets:
-    - ccdb_efficiency_path: Users/s/scannito/Efficiencies/pp26_lowIR_updated/h2EffMap
+    - ccdb_efficiency_path: Users/s/scannito/EffMaps/pp26_lowIR/h2EffMap   # under EFFICIENCY_ROOT
       maps:
         - source: 2026_LowIR_updated_       # mc_task's output_prefix, under maps_dir: + h2EffMap<Particle>.root
           validity: full                    # or the name of a run range
@@ -27,6 +27,11 @@ A target is one ccdb_efficiency_path, the string set in the phiStrangeCorrelatio
 the particle name. Its maps are either one with full validity, read with or without perPeriodEfficiency, or several
 with run ranges, read only with perPeriodEfficiency (getForRun). A target is uploaded whole: every map, every
 particle.
+
+The pion map uploaded must be without the n sigma window, which the correlation tasks then correct with the window
+efficiency (DESIGN_NOTES.md section 13, "The ε_win design"). The framework knows what an online map holds only from
+its CCDB path: a map under EFFICIENCY_ROOT is without the window, since only this script writes there. So every target
+must be under that root, and a pion map stamped with the window, or not stamped, is refused.
 """
 import argparse
 import datetime
@@ -70,6 +75,10 @@ CORRECTION_MODE_KEY = "particle_correction_mode"    # required by MCTask::Init, 
 TRAIN_CONFIG_KEY = "train_config_mc_{}"     # TrainConfig::ProvenanceKey("mc_<particle>") in MCTask::Init
 NO_TRAIN_CONFIG = "none"                    # TrainConfig::Describe without a record; with one, a list of
                                             # {"hyperloop": {"dataset", "train_id", ...}, "wagon", ...}
+EFFICIENCY_ROOT = "Users/s/scannito/EffMaps/"   # TrainConfig::kCcdbRootOfMapsWithoutPionWindow
+PION = "Pi"
+PION_SELECTION_DIR = "PionSelection"        # IONames::kCcdbPionSelectionDir, written by MCTask in the pion's files
+PION_WINDOW_FACT = "NSigmaWindow"           # TrainConfig::kStampPionNSigmaWindow, a TParameter<bool>
 
 TOP_KEYS = {"ccdb_host", "maps_dir", "particles", "run_ranges", "targets"}
 TARGET_KEYS = {"ccdb_efficiency_path", "particles", "maps"}
@@ -134,6 +143,9 @@ def config_errors(cfg):
         path = target.get("ccdb_efficiency_path")
         if not isinstance(path, str) or not path or path.startswith("/"):
             errors.append(f"{where}: 'ccdb_efficiency_path' is required, a CCDB path without a leading '/'")
+        elif not path.startswith(EFFICIENCY_ROOT):
+            errors.append(f"{where}: '{path}' is not under '{EFFICIENCY_ROOT}', the root where the framework reads a pion "
+                          f"map as without the n sigma window, because only this script writes there")
         paths.append(path)
         if "particles" in target and not particle_list(target["particles"]):
             errors.append(f"{where}: 'particles' is a list of distinct names")
@@ -175,7 +187,23 @@ def content_hash(hist):
     return digest.hexdigest()[:16]
 
 
-def read_map(ROOT, path):
+def pion_window_problem(f):
+    """Why the pion map of an open file cannot be uploaded, or None: it must say, in the selection MCTask stamps next to
+    it, that it was counted without the n sigma window."""
+    stamp = f.Get(f"{PION_SELECTION_DIR}/{PION_WINDOW_FACT}")
+    if not stamp:
+        return (f"has no '{PION_SELECTION_DIR}/{PION_WINDOW_FACT}': nothing says whether the pion map was counted with "
+                f"the n sigma window. Run its mc_task block again, on an MC with a train record")
+    if stamp.ClassName() != "TParameter<bool>":
+        return f"'{PION_SELECTION_DIR}/{PION_WINDOW_FACT}' is a {stamp.ClassName()}, not a TParameter<bool>"
+    if stamp.GetVal():
+        return ("the pion map was counted with the n sigma window (selectPionInSigRegion on in its MC wagon): online it "
+                "would correct the window that the window efficiency corrects too. Use the map of an MC wagon with "
+                "selectPionInSigRegion off")
+    return None
+
+
+def read_map(ROOT, path, particle):
     """What the upload needs from one map file, or the reason it cannot be uploaded."""
     if not os.path.isfile(path):
         return None, "not on disk"
@@ -187,8 +215,11 @@ def read_map(ROOT, path):
         if PROVENANCE_DIR not in names:
             return None, (f"has no '{PROVENANCE_DIR}': written before the provenance was stored with the maps, run its "
                           f"mc_task block again")
-        if names != {CCDB_OBJECT, PROVENANCE_DIR}:
-            return None, f"holds {sorted(names)}, not only '{CCDB_OBJECT}' and its '{PROVENANCE_DIR}'"
+        if particle == PION and (problem := pion_window_problem(f)):
+            return None, problem
+        expected = {CCDB_OBJECT, PROVENANCE_DIR} | ({PION_SELECTION_DIR} if particle == PION else set())
+        if names != expected:
+            return None, f"holds {sorted(names)}, not {sorted(expected)}"
         hist = f.Get(CCDB_OBJECT)
         if not hist.InheritsFrom("TH2"):
             return None, f"'{CCDB_OBJECT}' is a {hist.ClassName()}, not a TH2"
@@ -334,7 +365,7 @@ def plan(cfg, upload_id):
             source = os.path.join(maps_dir, entry["source"])
             for particle in target.get("particles", cfg["particles"]):
                 local = MAP_FILE.format(source, particle)
-                info, problem = read_map(ROOT, local)
+                info, problem = read_map(ROOT, local, particle)
                 if not problem:
                     meta, problem = metadata_of(info, particle, source, validity, ranges.get(validity), upload_id)
                 if problem:

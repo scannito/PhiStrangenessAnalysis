@@ -2229,7 +2229,7 @@ of *The order of the switch*.
 - **The rule: the window is corrected exactly once.** It replaces `CheckPionMapSelection`. When the pairs are counted
   in the window, exactly one of {the π map has the window, ε_win is applied} holds, and ε_win's window is the pairs';
   when they are not, neither holds. The π map is the offline one (its stamp) or the online one (no window, guaranteed
-  at upload, below). So:
+  at upload, below; the maps uploaded before by their CCDB root). So:
   - a π corrected online with pairs in the window and no ε_win stops the run, `"corrections": null` included: the
     check lives in `CheckOnlineCorrections`, which knows which particles are corrected online;
   - the pairs' selection is read whenever reconstructed π are analysed, not only when the efficiency is applied here;
@@ -2241,6 +2241,22 @@ of *The order of the switch*.
   alternative now, but one of the ways ε_win could later go online (with *Later, if the periods' ε_win agree*). Any
   such way must leave a trace in the train record (an option of the task), and the uploader's refusal and the rule
   above change together, in one commit.
+  - **The maps uploaded before** (found while writing it, 1 December, decided with the owner). Every map in the CCDB so
+    far was counted with the window, and the data trains read them online: taken alone, the rule above would stop
+    every online block of every production, whose numbers are right (the map corrects the window), with no way to
+    restart them (ε_win on top corrects it twice). The CCDB path is the fact: every map so far is under
+    `Users/s/scannito/Efficiencies/` (`uploadToCCDB.C` and the first `uploadToCCDB.py`, more than twenty paths), all
+    counted in |nσ_TPC| < 3, |nσ_TOF| < 3 (every record, 456 of them). Three ways: under that root the online π map
+    holds that window, compared with the pairs'; under `Users/s/scannito/EffMaps/` (the owner's choice), where only
+    `uploadToCCDB.py` writes, it is without the window, the script refusing any target elsewhere as well as a π map
+    with the window or without the stamp (`PionSelection` in the π's `h2EffMap` file, written by `mc_task`); any
+    other path stops the run, as not known. Roots and not lists of paths: a path missing from a list would be read as
+    what it is not. The producer's TOF rule of the online map cannot be compared with the pairs' (a warning).
+    Rejected: a key in the correlation block saying what the online map holds (an assertion nothing checks); the task
+    writing the CCDB metadata of the map it read into its output (the only real link between a train and a map, an
+    O2Physics change, possible later). Left: an upload by hand under the new root, and `uploadToCCDB.C`, kept until
+    the script's first real upload: run on maps without the window, it would put them under the old root, read as
+    maps with it, and the window of the pairs would be corrected by nothing.
 - **The period of `Purity.root`: a stamp of the production's identity** (from the train record of its input),
   compared by the correlation task with its own input's. ε_win is per period, and nothing says today that
   `Purity.root` is the period's; the purity has the same hole, and this closes both.

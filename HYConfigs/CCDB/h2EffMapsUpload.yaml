@@ -3,6 +3,10 @@
 # Not carried over from it: the 2026 full-validity target (pp26_updated, from 2026_updated_ maps, which do not exist),
 # the 2026 strangeness-injected maps, which it uploaded to the same paths as the 2026 ones (both dir "pp26"), and the
 # per-period maps by run range, which it uploaded to pp26/perIR_Updated next to the per-IR ones (LowIR overlaps them).
+#
+# Every target here is under Users/s/scannito/Efficiencies/, the root of the maps counted with the pion's n sigma window,
+# and uploadToCCDB.py now refuses all of them (1 December 2026, DESIGN_NOTES.md section 13, "The ε_win design"): kept as
+# the record of what was uploaded. The maps without the window go under Users/s/scannito/EffMaps/, in a file of their own.
 
 ccdb_host: https://alice-ccdb.cern.ch
 maps_dir: /Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Corrections/MoreFullDifferential

@@ -63,6 +63,9 @@ inline std::vector<std::string> OnlineSelectionPath(const std::string& binningNa
 {
   return {binningName, "OnlineSelection", std::string(particle)};
 }
+// MCTask -> Macros/uploadToCCDB.py: the same selection in the pion's CCDB file the uploader reads (h2EffMapPi.root), next
+// to the map, where it refuses a pion map with the n sigma window.
+inline const std::string kCcdbPionSelectionDir{"PionSelection"};
 // Written by both correlation tasks, CorrelationTask and CorrelationWPDGTask: the results, and the
 // projections of one associated particle, which a later run reads back (projection_cache).
 inline const std::string kSpectraFile{"PhiAssocSpectra.root"};

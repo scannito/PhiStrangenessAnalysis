@@ -429,8 +429,18 @@ it, a particle corrected in both places stops the run). A particle that is not l
 |---|---|---|
 | `acceptance_efficiency` | optional | Object with `mult`, required: `binned` (per multiplicity class) or `integrated`. |
 | `signal_loss` | optional | `true`; always per multiplicity class. |
-| `window_efficiency` | optional | π only, reconstructed pairs only. Object with `source` and `mult`, both required. `source`: `mc` (ε_win^MC of `mc_task`, written with `nsigma_window`) or `data` (refused until `purity_task` writes it). The spectrum is divided by it cell by cell, like the purity, so its error enters the bin. Refused, for now, with the π efficiency applied online: nothing says whether the online map holds the window. The window of the pairs must be corrected once: with this key, the pairs must have been counted in a window (the train record says so), the window efficiency counted in that window with the pairs' producer rule, and the π map, if applied here, counted without the window. Each fact is read from a stamp, and the run stops if one is missing or different. |
+| `window_efficiency` | optional | π only, reconstructed pairs only. Object with `source` and `mult`, both required. `source`: `mc` (ε_win^MC of `mc_task`, written with `nsigma_window`) or `data` (refused until `purity_task` writes it). The spectrum is divided by it cell by cell, like the purity, so its error enters the bin. The window of the pairs must be corrected exactly once, by the π map or by this key, and the run stops otherwise (below). |
 | `feed_down`, `primary_fraction` | — | Reserved for Λ/Λ̄ and π; not implemented, so they stop the run. |
+
+**The π's n σ window is corrected exactly once.** When the π pairs were counted in the n σ window (the train record
+says so), either the π map holds the window or `window_efficiency` is applied, never both and never neither; when they
+were not, neither. Checked for every block that analyses reconstructed π, `"corrections": null` included:
+- a π map applied here: its stamp, written by `mc_task`, says whether it was counted with the window;
+- a π map applied online: its CCDB path says it. Every map under `Users/s/scannito/Efficiencies/` was counted in
+  |nσ| < 3; under `Users/s/scannito/EffMaps/`, where only `Macros/uploadToCCDB.py` writes, it was counted without the
+  window (the script refuses a π map with the window or without the stamp); any other path stops the run, as not
+  known. Its producer's TOF rule cannot be compared with the pairs' (a warning);
+- `window_efficiency`: its stamp must hold the window and the producer's TOF rule of the pairs.
 
 `particles` is required: `{}` when only the event loss is applied here, since an absent key could
 equally be a block that replaced `corrections` and forgot its particles.
@@ -713,7 +723,7 @@ chain and no task depends on them.
 | `convertGraphHist.C` | `TGraphErrors` ↔ `TH1`, in either direction. Feeds a pre-framework result into `comparison_task`. |
 | `copyTFileContent.C` | Recursive copy of a ROOT file, excluding chosen directories. |
 | `TestProjections.C`, `esporta_fit.C` | Ad-hoc checks. |
-| `uploadToCCDB.py` | Uploads the efficiency maps to the CCDB as `HYConfigs/CCDB/h2EffMapsUpload.yaml` declares, each with metadata saying where it comes from. Dry run unless `--upload`. Needs PyROOT (on macOS: `export DYLD_LIBRARY_PATH=$ROOTSYS/lib`, then `python3 Macros/uploadToCCDB.py ...`). `uploadToCCDB.C`, the macro it replaces, stays until the script's first real upload. |
+| `uploadToCCDB.py` | Uploads the efficiency maps to the CCDB as `HYConfigs/CCDB/h2EffMapsUpload.yaml` declares, each with metadata saying where it comes from. Uploads only under `Users/s/scannito/EffMaps/`, where the framework reads a π map as without the n σ window, and refuses a π map counted with the window, or not saying. Dry run unless `--upload`. Needs PyROOT (on macOS: `export DYLD_LIBRARY_PATH=$ROOTSYS/lib`, then `python3 Macros/uploadToCCDB.py ...`). `uploadToCCDB.C`, the macro it replaces, stays until the script's first real upload. |
 | `downloadHYOutput.py` | Downloads train outputs from Hyperloop with their train records (`.train.json`), and makes the summed files declared in a batch (`sum` entries) with theirs. |
 | `exampleEffCalculator.py` | External reference: an ALICE tool that computes an efficiency and uploads it to the CCDB. Not used by the chain. |
 | `run_systematics.py` | Skeleton of the systematics driver — generates varied configurations and runs them. **Not usable as it stands**; see the Systematics note in `DESIGN_NOTES.md`. |
