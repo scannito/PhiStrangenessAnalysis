@@ -1918,5 +1918,25 @@ request to lose them. Caches built before have their stamps and provenance one l
 place: delete those files and rebuild. `ShowProvenance.C` reads the provenance of a section too, as `scheme/section`.
 
 Still with the old layout: the spectra file, `PhiAssocSpectra.root`, keeps its multiplicity and trigger-pT stamps
-and its provenance at `{binning_name}`, over the two sections written by different runs (`comparison_task` reads them
-there). Raised by the review, left to the owner.
+and its provenance at `{binning_name}`, over the two sections written by different runs (`comparison_task` read them
+there, until it was retired). Raised by the review, left to the owner.
+
+---
+
+## comparison_task retired
+
+**2 December 2026**, the owner's decision. `comparison_task` divided the same quantity produced by two runs (a closure
+against the generated level, two productions, a preliminary), after checking the two files' binning stamps and axes,
+and wrote the ratios. Nothing ran it any more: its configuration, `globalConfigComparisonpp.json`, read closure files
+of 12 August without stamps and had not run since 19 October, and the plots (branch `plots`) do the same division
+with the same check, keeping the ratio with the provenance of both inputs; two implementations of one division were
+one too many. It was decided on 7 November to retire it with the plots, and brought forward as the first of the
+pieces of that branch moved to main one at a time.
+
+What went: `Codes/ComparisonTask.h`, moved to `OldCodes/` (the owner's choice, for reference), its registration, the
+`comparison` keyword of `runAnalysis.sh`, `JSONConfigs/globalConfigComparisonpp.json`, and the `record` argument of
+`RootIO::WriteProvenance` (`Provenance_numerator`, `Provenance_denominator`), which only the task used. What it
+leaves waiting: `OldComparison/run.sh`, the comparison with the preliminary, runs the task and stops until the plots
+come (the owner: left as it is until then); its results and its `extrapolation/` study, which reads only the
+configuration, are unaffected. The rules that were the task's stay where they apply: `divide_option` stated, never
+guessed, and a foreign denominator an assertion of comparability (`DESIGN_NOTES.md` section 7).

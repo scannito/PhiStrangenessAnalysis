@@ -299,7 +299,7 @@ inline std::vector<double> ReadBinningStamp(TDirectory* dir, const std::string& 
 }
 
 // Was the file this directory belongs to produced with the binning of the run reading it? Used for the
-// corrections, the purities and the files ComparisonTask divides, so the messages name none of them and
+// corrections and the purities, so the messages name neither and
 // errCtx says which. The objects are named by interval, so a mismatch would also show up as a missing object; the
 // stamp stops the run earlier and better, before anything is read, with the edge that differs and both
 // values, where a missing object says only what was expected.
@@ -339,11 +339,7 @@ inline void RequireMatchingBinningStamp(TDirectory* dir, const std::string& name
 // One TNamed per entry so that it reads in a TBrowser, or with "rootls -l",
 // without any code, and so that adding an entry breaks nobody.
 
-// Where the provenance is: a directory below 'owner' - usually the file's binning_name; ""
-// for the top of the file - named the same in every file the framework writes. These functions
-// find it themselves, and decide whether it is created (writing) or only looked up (reading),
-// so that no caller spells either. A file that keeps several records side by side
-// (comparison_task: one per input, next to its own) qualifies them with 'record'.
+
 // A typed fact one task writes for another to read (CLAUDE.md, Conventions): TParameter<bool> for a yes/no fact,
 // TParameter<double> for a number that is one per production, not per cell, TParameter<int> for an enum with fixed
 // values (AnalysisStructures::TOFInPID). In 'dir', under 'name'.
@@ -373,14 +369,13 @@ std::optional<T> TryReadParameter(TDirectory* dir, const std::string& name, std:
   return fact->GetVal();
 }
 
+// Where the provenance is: a directory below 'owner' - usually the file's binning_name; ""
+// for the top of the file - named the same in every file the framework writes. These functions
+// find it themselves, and decide whether it is created (writing) or only looked up (reading),
+// so that no caller spells either.
 namespace Detail
 {
 inline const std::string kProvenanceDir{"Provenance"};
-
-inline std::string ProvenanceDirName(std::string_view record)
-{
-  return record.empty() ? kProvenanceDir : std::format("{}_{}", kProvenanceDir, record);
-}
 } // namespace Detail
 
 // What every task records before anything of its own: when, its whole merged configuration block (so a key
@@ -395,12 +390,11 @@ inline std::map<std::string, std::string> StartProvenance(std::string configBloc
   return facts;
 }
 
-inline void WriteProvenance(TDirectory* base, const std::string& owner, const std::map<std::string, std::string>& facts,
-                            std::string_view record = {})
+inline void WriteProvenance(TDirectory* base, const std::string& owner, const std::map<std::string, std::string>& facts)
 {
   // MakePath throws if the directory cannot be created: that is the output file failing, and the results
   // written beside the provenance are lost with it. "Provenance never throws" is about the facts recorded.
-  MakePath(base, {owner, Detail::ProvenanceDirName(record)})->cd();
+  MakePath(base, {owner, Detail::kProvenanceDir})->cd();
   for (const auto& [key, value] : facts) {
     TNamed entry(key.c_str(), value.c_str());
     entry.Write(key.c_str(), TObject::kOverwrite);

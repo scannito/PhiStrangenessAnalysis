@@ -257,7 +257,7 @@ strings.
   fraction) or `IntegralAndErrorInBins` (a TH3 region already in ROOT bins). `TH1::IntegralAndError`, with its error by reference, stays inside them, never in the code of a task or of
   another helper (the owner's choice, 30 October 2026).
 - **The names and layout of `PhiAssocSpectra` come from `IONames`**, in the task that writes
-  them and in every reader (`comparison_task`): object names, the `Spectra`/`Trends`/`Ratios`
+  them and in every reader: object names, the `Spectra`/`Trends`/`Ratios`
   directories, the section names. So do the other names one task writes and another looks up (the
   correction maps, the purity spectra) and the cell tags (`MultTag`, `CellTag`), which are also the
   keys of the per-cell overrides of `fitConfig.json` and `extrapConfig.json`. The binning stamps' names, the same in every file that carries
@@ -306,7 +306,7 @@ Opening mode and clearing are two separate decisions:
 
 | | when | who |
 |---|---|---|
-| `RECREATE` | the whole file is this task's | `ComparisonTask`, the per-particle maps |
+| `RECREATE` | the whole file is this task's | the per-particle maps |
 | `UPDATE` + `RootIO::ClearPath` | the file is shared; the owned subtree is rewritten from scratch | `CorrelationTask`, `CorrelationWPDGTask` (`PhiAssocSpectra.root`, and the projection caches when `projection_cache` is `"rebuild"`), `MCTask` (`Corrections.root`), `PhiFitTask` (`PhiDataHistograms.root`), `PurityTask` (`Purity.root`); the last three own `{binning_name}`, so that two schemes coexist in one file |
 
 `UPDATE` says "this file may hold things that are not mine" - another

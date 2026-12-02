@@ -58,11 +58,11 @@ consequences in particular:
 | `Figures/` | Plots and documents for the owner, one directory per date. Not tracked. |
 | `FitModelSelection/` | How each `fitConfig_<dataset>.json` was chosen (its own README). |
 | `RooFitKnowledge/` | Notes on RooFit behaviour measured for this analysis. |
-| `OldComparison/` | The comparison with the pre-framework analysis (its own README). |
+| `OldComparison/` | The comparison with the pre-framework analysis (its own README); its `run.sh` needs `comparison_task`, retired, and waits for the plots. |
 | `MCSimulations/` | Generator-level studies (EPOS, Thermal-FIST). |
 | `root-issue-cling-eh/` | The write-up of the Cling exception problem (`CLAUDE.md`, *Cling constraints*). |
 | `CMakeLists.txt`, `build/` | The compiled build. |
-| `OldCodes/`, `OldDataFile/` | Previous monolithic macros and retired headers (`YieldMean.h`, `FitPhiSignalAndBkg.h`), kept for reference. |
+| `OldCodes/`, `OldDataFile/` | Previous monolithic macros and retired headers (`YieldMean.h`, `FitPhiSignalAndBkg.h`, `ComparisonTask.h`), kept for reference. |
 | `DESIGN_NOTES.md` | Open design questions and known issues. |
 | `DESIGN_HISTORY.md` | Resolved design items, with the reasoning behind them. |
 | `DESIGN_NOTES-CLAUDE.md` | Opinions on the design, not decisions. |
@@ -79,7 +79,7 @@ cd Codes
 ```
 
 `<keyword>` selects the configuration file — `data`, `purity`, `mc`, `mcclosure`,
-`mcclosurewpdg`, `mcclosuregen`, `comparison` — and `<system>` (`pp` or `ppref`) is appended
+`mcclosurewpdg`, `mcclosuregen` — and `<system>` (`pp` or `ppref`) is appended
 to the file name, so `./runAnalysis.sh mc pp` runs `JSONConfigs/globalConfigMCpp.json`, with
 `globalConfigBase<system>.json` as its base. Anything else is taken as a configuration file
 (`../JSONConfigs/<keyword><system>.json`, or the path itself if it ends in `.json`) and run
@@ -196,8 +196,8 @@ lets the same task run several times in one workflow with different settings. Th
 registry is checked longest-name-first, so `correlation_wpdg_task` is not swallowed by
 `correlation_task`.
 
-Six task types are registered: `purity_task`, `mc_task`, `phi_fit_task`,
-`correlation_wpdg_task`, `correlation_task`, `comparison_task`. An unknown prefix is a
+Five task types are registered: `purity_task`, `mc_task`, `phi_fit_task`,
+`correlation_wpdg_task`, `correlation_task`. An unknown prefix is a
 fatal error that lists the ones that exist.
 
 ### `workflow.inactive_tasks` and `inactive_task_blocks`
@@ -264,7 +264,6 @@ the value is matched against, so it cannot go stale.
 | `me_mult` | correlation, per associated particle | `binned`, `integrated` | none: required |
 | `mult` | correlation, `corrections.particles.<X>.acceptance_efficiency`, `corrections.particles.Pi.window_efficiency` | `binned`, `integrated` | none: required |
 | `source` | correlation, `corrections.particles.Pi.window_efficiency` | `mc`, `data` (refused for now) | none: required |
-| `target` | `comparison_task` | `spectra`, `trends`, `ratios` | `ratios` |
 
 ### Per-cell overrides in `fitConfig.json` and `extrapConfig.json`
 
@@ -478,60 +477,6 @@ the purity stage (`apply_purity`, `input_dir_purity`, `purity_sources`, `purity_
 projection caches. It always builds the 1D engine, so `use_2d_engine: true` and `projection_cache: "signals"` are
 refused at `Init`.
 
-**`comparison_task`** — divides results produced by two separate runs of the chain.
-
-This is the axis the chain did not have. `yield_ratios` inside a correlation task
-divides two *different* quantities produced *together*; everything here divides the
-*same* quantity produced *apart* — MC closure against generated, an old production
-against a new one, 2024 against 2026. No verdict is computed: the task writes the
-ratio and stops.
-
-| Key | | Notes |
-|---|---|---|
-| `output_dir_final` | required | Writes `output_dir_final/<output_prefix>Comparisons.root`. |
-| `comparisons` | required | Array, one entry per ratio. |
-| ↳ `numerator`, `denominator` | required | The two input files. |
-| ↳ `divide_option` | required | `""` or `"B"`. Never inferred — see below. |
-| ↳ `label` | optional | Names the output directory. Defaults to `comparisonN`. |
-| ↳ `objects` | optional | Explicit pairs `{numerator, denominator, name?}`, for a foreign denominator. See below. Every entry lists them or none does, and `target` is refused when they all do. |
-| `target` | optional | `spectra`, `trends`, `ratios`. See enumerations above. |
-| `input_binning_name`, `input_dir_name` | optional | Where to look inside each input. Default to the global binning name and `Extract1D`. |
-| `output_prefix` | optional | |
-
-N-vs-M is expressed by listing entries: 1-vs-1 is one entry, 1-vs-2 is two entries
-sharing a denominator, 2-vs-2 is two entries. Deliberately not a `reference` plus a
-list of `targets` — that shorthand saves typing in the common case and then grows a
-rule for every other one.
-
-`divide_option` is required rather than defaulted because the task cannot tell which
-case it is in. Plain division is right when the two inputs are independent samples;
-for a closure, where numerator and denominator come from the *same* events and are
-strongly correlated, treating their errors as independent inflates the uncertainty and
-makes a closure that does not close look compatible with unity. `"B"` is the binomial
-treatment used elsewhere in this framework when the numerator counts a subset of the
-denominator.
-
-Objects are normally **discovered**: the task lists what the numerator directory holds
-and divides whatever the denominator holds under the same name, so nothing in it
-depends on how the producer spells its bins. Both files are then verified against each
-other — the multiplicity and φ-pT stamps at scheme level, the associated-pT stamp per
-particle, and `RequireSameAxis` on each pair.
-
-Listing `objects` switches that off, and it is for one situation: a denominator this
-framework did not produce, whose objects have unrelated names. A foreign file carries
-no stamps, so what is left is `RequireSameAxis` — and what that covers depends on what
-you listed. For a trend it is the multiplicity, which is exactly what the stamps would
-have checked. For a spectrum it is the associated pT, and the multiplicity interval
-stays unchecked, because that one lives in the name. **In this mode you assert that the
-two objects are comparable**, and nothing restricts the pairs to one kind of object.
-Convert graphs first with `Macros/convertGraphHist.C`, taking the binning from the new
-result, and `RequireSameAxis` has something to say again: it checks that the conversion
-landed where it was meant to.
-
-`Comparisons.root` is opened `RECREATE` — the whole file is this task's — and holds one
-directory per `label`, mirroring the input sub-paths, with the provenance of *both*
-inputs copied in beside the ratios.
-
 ### The extrapolated yield
 
 The extrapolated trends (and the species ratios built on them) take, per multiplicity
@@ -697,7 +642,6 @@ The headers are layered: nothing in a lower layer includes anything from a highe
 | `CorrelationTaskBase.h` | Everything shared by the two correlation tasks: corrections loading, binning resolution, spectra, trends, ratios, `Terminate`. |
 | `CorrelationTask.h` | Correlations on data. |
 | `CorrelationWPDGTask.h` | Correlations on PDG-matched MC, for closure. |
-| `ComparisonTask.h` | Ratios between results produced by two separate runs of the chain. |
 
 ### Entry point
 
@@ -720,7 +664,7 @@ chain and no task depends on them.
 | `CompareAxes.C` | Axis diagnostic: reports where two inputs disagree, edge by edge. |
 | `ShowProvenance.C` | What produced the files in a directory — reads back the provenance records. |
 | `CompareRootFiles.cpp` | Before/after check of a change that must not move any number: two ROOT files compared object by object, exactly (histograms, sparse, graphs, trees branch by branch, strings, plain `TNamed`; two NaN count as equal). What it cannot compare it lists as NOT COMPARED, and that fails the check. A compiled program, not a macro (build line in its header), so it does not need Cling. |
-| `convertGraphHist.C` | `TGraphErrors` ↔ `TH1`, in either direction. Feeds a pre-framework result into `comparison_task`. |
+| `convertGraphHist.C` | `TGraphErrors` ↔ `TH1`, in either direction. Turns a pre-framework result into a histogram a comparison can divide by. |
 | `copyTFileContent.C` | Recursive copy of a ROOT file, excluding chosen directories. |
 | `TestProjections.C`, `esporta_fit.C` | Ad-hoc checks. |
 | `uploadToCCDB.py` | Uploads the efficiency maps to the CCDB as `HYConfigs/CCDB/h2EffMapsUpload.yaml` declares, each with metadata saying where it comes from. Uploads only under `Users/s/scannito/EffMaps/`, where the framework reads a π map as without the n σ window, and refuses a π map counted with the window, or not saying. Dry run unless `--upload`. Needs PyROOT (on macOS: `export DYLD_LIBRARY_PATH=$ROOTSYS/lib`, then `python3 Macros/uploadToCCDB.py ...`). |
@@ -772,8 +716,8 @@ interval, the relative uncertainty of what every spectrum of that interval is di
 count from the φ fits (the trigger-pT bins in quadrature, the whole fit error: `QUESTIONS_FOR_EXPERTS.md`)
 and the event-loss correction, in quadrature. Not the φ efficiency, which divides the pairs of each
 trigger-pT bin as well and largely cancels. It is kept apart because it is common to everything with the
-same triggers: it cancels in the ratios between species, and in a `comparison_task` division of two
-files that share the triggers, so it is added once, by whoever builds a total error.
+same triggers: it cancels in the ratios between species, and in a division of two files that share
+the triggers, so it is added once, by whoever builds a total error.
 
 Everything that carries a cell in its name names it by its **interval**, never by its
 index: `_mult10-15`, `_ptPhi0.8-1`, `_pt1.2-1.6` (`BinningUtils::BinLabel`). A reader with
@@ -781,7 +725,8 @@ another binning then does not find the object, where an index would find it and 
 another interval. The stamps stop such a run earlier and better: before anything is read,
 naming the edge that differs and both values. They sit at the level whose binning they describe —
 multiplicity and trigger pT are common to the scheme, the associated pT belongs to the
-species — and `comparison_task` is the main consumer.
+species — to be read by the plots, which compare two productions (branch `plots`); until they are on
+main, nothing reads them.
 
 The correlation tasks open this file `UPDATE` and clear only the subtree they own, since
 another binning scheme or the other `Extract1D`/`Extract2D` may be sitting beside it. The

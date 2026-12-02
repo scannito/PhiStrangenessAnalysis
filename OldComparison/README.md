@@ -8,6 +8,10 @@ depends on it.
 with the macro of the time (`OldCodes/ratioK0SPiCorrectedUpdated.C`) on its own inputs, and divides
 the framework's 2024 ratio by it with `comparison_task`.
 
+**`comparison_task` was retired on 2 December 2026** (main `DESIGN_HISTORY.md`, *comparison_task retired*): `run.sh`
+stops at it until the plots come, which redo this comparison as a plot. Its results below stand; `extrapolation/`,
+which reads only `globalConfigComparisonOld.json`, is unaffected.
+
 ```bash
 enterO2P                                      # ROOT in the environment
 cd Codes && ./runAnalysis.sh data pp --compile && cd ..   # a current 2024 result (see below)
