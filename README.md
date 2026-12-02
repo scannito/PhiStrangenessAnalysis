@@ -63,9 +63,8 @@ consequences in particular:
 | `root-issue-cling-eh/` | The write-up of the Cling exception problem (`CLAUDE.md`, *Cling constraints*). |
 | `CMakeLists.txt`, `build/` | The compiled build. |
 | `OldCodes/`, `OldDataFile/` | Previous monolithic macros and retired headers (`YieldMean.h`, `FitPhiSignalAndBkg.h`, `ComparisonTask.h`), kept for reference. |
-| `DESIGN_NOTES.md` | Open design questions and known issues. |
+| `DESIGN_NOTES.md` | What is open: I decided but not done, and known issues; II opinions on the design (Claude); III what is left of the fit work after the RooFit research. |
 | `DESIGN_HISTORY.md` | Resolved design items, with the reasoning behind them. |
-| `DESIGN_NOTES-CLAUDE.md` | Opinions on the design, not decisions. |
 | `QUESTIONS_FOR_EXPERTS.md` | Questions the author cannot answer alone, with the interim choice. |
 | `CLAUDE.md` | How to work in the repository without breaking things — the invariants, not the features. |
 

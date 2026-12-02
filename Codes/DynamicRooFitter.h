@@ -97,7 +97,7 @@ class DynamicRooFitter
       ownedObjects.pop_back();
   }
 
-  // Fits the model from several starts and keeps the lowest minimum (RooFitKnowledge/ROADMAP.md, phase 3). A single
+  // Fits the model from several starts and keeps the lowest minimum (phase 3 of the RooFit research). A single
   // fit from the configuration was measured to stop far from the minimum with every flag clean (DESIGN_HISTORY.md,
   // "Several starts per fit": on the 22 October production, a median 2.4e5 of NLL above it for pi_tpc). Every start
   // begins from the configured values and from the cell itself, so a cell's result depends on nothing that ran

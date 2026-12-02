@@ -10,7 +10,7 @@ experiment wins.
 
 ## Where to start
 - `00-summary.md`: what was found, what is shaky, what is left to decide (in Italian).
-- `ROADMAP.md`: what to do in the project, in phases (in Italian).
+- `../DESIGN_NOTES.md`, Part III: what is left to do in the project after this research (until 2 December 2026 `ROADMAP.md` here).
 - `13-not-studied.md`: what of RooFit was not studied, with the approaches that could help highlighted.
 - Each note ends with `## Resume here`, which says how to rerun its experiments.
 

@@ -6,7 +6,7 @@ sono quelli riportati nelle note, che a loro volta citano script e output nella 
 
 **Stato finale (15 ottobre 2026, sera): la ricerca è chiusa.** L'ultima passata (sezione 1.9) ha completato tutti i punti aperti; le note 01-12 sono
 finali e non hanno più `NOT DONE`, salvo voci impossibili qui (ognuna con la sua ragione). Cosa di RooFit non è stato studiato: nota 13.
-Cosa fare nel progetto: `ROADMAP.md`.
+Cosa fare nel progetto: `../DESIGN_NOTES.md`, parte III (fino al 2 dicembre 2026 `ROADMAP.md`).
 
 ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -210,9 +210,9 @@ In ordine di valore:
   come Minuit tratta un punto con errore NaN (la correzione è scartarlo comunque, roadmap 0.6).
 - **Non studiato:** nota 13.
 - **Tempi a macchina libera** (misurati dal coordinatore a fine ricerca, passo di purezza intero): `DoFit` attuale 11.7 s, procedura raccomandata
-  19.2 s, con partenze casuali 48.9 s (`ROADMAP.md` fase 3, `scratch/coord-timing/times.txt`).
+  19.2 s, con partenze casuali 48.9 s (`../DESIGN_NOTES.md` parte III, A10-A11; `scratch/coord-timing/times.txt`).
 
-**Nel progetto:** `ROADMAP.md`.
+**Nel progetto:** `../DESIGN_NOTES.md`, parte III.
 
 Gli script e i risultati sono in `RooFitKnowledge/scratch/` (git-ignorata); i percorsi nelle note puntano già lì. Per un'eventuale ripresa, ogni nota ha
 la sua sezione `## Resume here` con i comandi per rieseguire.
@@ -236,6 +236,6 @@ la sua sezione `## Resume here` con i comandi per rieseguire.
 | 11 | `PurityTask` end to end su copia, procedura raccomandata e partenze multiple, effetto a valle con efficienza, estrapolazione dei pioni | finale |
 | 12 | toy: bias e copertura, minimi sbagliati per famiglia, regola delle partenze, `IntegrateBins` | finale |
 | 13 | cosa di RooFit non è stato studiato; approcci pertinenti in rilievo | finale |
-| `ROADMAP.md` | cosa fare nel progetto, in fasi | finale |
+| `../DESIGN_NOTES.md`, parte III | cosa fare nel progetto (era `ROADMAP.md`) | aggiornata il 2 dicembre 2026 |
 
 Il materiale scratch (`study09/`, `study0102/`, `study0405/`, `study060708/`, `study11/`, `study12/`, le cartelle `study-final-*`, `study09-final`, `study-last-*` e quelle della prima passata) è in `RooFitKnowledge/scratch/`: senza eseguibili, `*.root`, `*.png` e log, che si ricostruiscono con i `build.sh`. Le build di `study11` sono state eliminate (cache CMake con i vecchi percorsi): rigenerarle.

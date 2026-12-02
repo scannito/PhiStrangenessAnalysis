@@ -10,7 +10,7 @@ on other notes.
 
 ## Start here
 1. Read `RooFitKnowledge/00-summary.md` (what is known, what is open), `RooFitKnowledge/README.md` and, if relevant,
-   `RooFitKnowledge/ROADMAP.md` and `RooFitKnowledge/13-not-studied.md`.
+   Part III of `DESIGN_NOTES.md` (what is left to do after the research) and `RooFitKnowledge/13-not-studied.md`.
 2. Read the note(s) you own, especially their `NOT DONE` markers and `## Resume here`, and the scripts and outputs
    they cite. Continue from them; do not redo what is already there.
 3. Read the project code you need (`Codes/DynamicRooFitter.h`, `Codes/PurityTask.h`, `Codes/FitConfigManager.h`,
@@ -68,4 +68,4 @@ on other notes.
 
 ## When you finish
 Return a digest of at most 250 words: the results that bear on the project's decisions, with numbers, the files you
-wrote, and what is still not done. Do not update `00-summary.md`, `README.md` or `ROADMAP.md`: the coordinator does.
+wrote, and what is still not done. Do not update `00-summary.md`, `README.md` or Part III of `DESIGN_NOTES.md`: the coordinator does.
