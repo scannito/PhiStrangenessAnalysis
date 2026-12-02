@@ -38,8 +38,72 @@ fi
 LIST="$(cd "$(dirname "$LIST")" && pwd)/$(basename "$LIST")"
 if [ "${INPUT:0:1}" = @ ]; then
   INPUT="@$LIST"
+  FILES=$(grep -v '^[[:space:]]*$' "$LIST")
 else
   INPUT=$LIST
+  FILES=$LIST
+fi
+
+# Before the input is read, which costs a start of ROOT; the mkdir below stays the check that counts
+if [ -e "$NAME" ]; then
+  echo "$NAME already exists here: move it, or give another label"
+  exit 1
+fi
+
+# The TracksExtra of the input decides its converter: v000 and v001 are converted to the v002 the tasks read, v002 is
+# read as it is (the AO2Ds of 2026 have v002, those of 2022-2024 v001; a v001 converter on v002 stops the reader at
+# the first DF). Read in the first DF of every file, by one ROOT for all of them: one run has one converter or none,
+# so a list whose files differ stops here.
+ROOT_ERRORS=$(mktemp)
+trap 'rm -f "$ROOT_ERRORS"' EXIT
+VERSIONS=$(TRACKSEXTRA_FILES="$FILES" root -l -b -q -e '
+  const TString files = gSystem->Getenv("TRACKSEXTRA_FILES");
+  std::unique_ptr<TObjArray> paths(files.Tokenize("\n"));
+  for (auto* entry : *paths) {
+    const TString path = static_cast<TObjString*>(entry)->String();
+    TString version = "-";
+    std::unique_ptr<TFile> f(TFile::Open(path));
+    if (f && !f->IsZombie()) {
+      for (auto* key : *f->GetListOfKeys()) {
+        if (!TString(key->GetName()).BeginsWith("DF_"))
+          continue;
+        for (auto* table : *f->GetDirectory(key->GetName())->GetListOfKeys())
+          if (TString(table->GetName()).BeginsWith("O2trackextra"))
+            version = table->GetName();
+        break;
+      }
+    }
+    printf("TRACKSEXTRA %s %s\n", version.Data(), path.Data());
+  }' 2> "$ROOT_ERRORS")
+CONVERT=""
+FIRST=""
+while read -r tag version file; do
+  [ "$tag" = TRACKSEXTRA ] || continue
+  case "$version" in
+    O2trackextra) switch=processV000ToV002 ;;
+    O2trackextra_001) switch=processV001ToV002 ;;
+    O2trackextra_002) switch=none ;;
+    -)
+      echo "Could not read the TracksExtra version of $file (it cannot be opened, or it has no DF_ directory):"
+      cat "$ROOT_ERRORS"
+      exit 1
+      ;;
+    *)
+      echo "$file: TracksExtra '$version' in its first DF, not a version this script knows (v000, v001, v002)"
+      exit 1
+      ;;
+  esac
+  if [ -n "$CONVERT" ] && [ "$switch" != "$CONVERT" ]; then
+    echo "$file needs '$switch' and $FIRST needs '$CONVERT': run files of different TracksExtra versions separately"
+    exit 1
+  fi
+  CONVERT=$switch
+  FIRST=${FIRST:-$file}
+done <<< "$VERSIONS"
+if [ -z "$CONVERT" ]; then
+  echo "No TracksExtra version read from $LIST:"
+  cat "$ROOT_ERRORS"
+  exit 1
 fi
 
 if ! mkdir "$NAME" 2> /dev/null; then
@@ -49,11 +113,23 @@ fi
 cd "$NAME" || exit 1
 jq -s '.[0] * .[1]' "$HERE/configs/base.json" "$OVERLAY" > configuration.json || exit 1
 
-# The two converters bring the AO2D's tables to the data model the tasks read (TracksExtra v001 -> v002, and in MC
+# The converters bring the AO2D's tables to the data model the tasks read (TracksExtra, above, and in MC
 # McCollisions): an input of another version may need other converters
 DEVICES="o2-analysis-event-selection-service o2-analysis-propagationservice o2-analysis-ft0-corrected-table
-o2-analysis-trackselection o2-analysis-tracks-extra-v002-converter o2-analysis-pid-tpc-service
-o2-analysis-pid-tof-merge o2-analysis-multcenttable"
+o2-analysis-trackselection o2-analysis-pid-tpc-service o2-analysis-pid-tof-merge o2-analysis-multcenttable"
+if [ "$CONVERT" = none ]; then
+  echo "TracksExtra v002: no converter"
+else
+  echo "TracksExtra converted to v002 ($CONVERT)"
+  DEVICES="$DEVICES o2-analysis-tracks-extra-v002-converter"
+  # The converter's executable holds two tasks, the converter and tracks-extra-spawner: their options depend on the
+  # input, so they are written here and not in configs/
+  jq --arg on "$CONVERT" '."tracks-extra-v002-converter" = {
+        processV000ToV002: ($on == "processV000ToV002" | tostring),
+        processV001ToV002: ($on == "processV001ToV002" | tostring)}
+      | ."tracks-extra-spawner" = ""' configuration.json > configuration.tmp || exit 1
+  mv configuration.tmp configuration.json
+fi
 # The MC devices run when the configuration sets them up
 if jq -e 'has("mc-centrality")' configuration.json > /dev/null; then
   DEVICES="$DEVICES o2-analysis-mccollision-converter o2-analysis-lf-mc-centrality"

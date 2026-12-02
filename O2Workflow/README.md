@@ -24,6 +24,12 @@ The local inputs are kept outside the repository, in `~/alice/Test/data/data1.ro
 `~/alice/Test/dataMC/dataMC.root` (MC): AO2Ds of several GB, which a `git clean -x` would delete with no warning
 if they sat here among the ignored files.
 
+The version of `TracksExtra` in the input decides the converter, read by the script in the first DF of every file
+and printed: v000 and v001 (the AO2Ds of 2022-2024) go through `tracks-extra-v002-converter` with the matching process
+switch, v002 (the AO2Ds of 2026) is read as it is. The options of the converter's executable (the converter and
+`tracks-extra-spawner`) depend on the input, so the script writes them into `configuration.json`, and `configs/`
+does not hold them. A file list whose files differ stops the script, naming them.
+
 ## The configurations
 
 `configs/base.json` is everything that is the same in data and MC: every cut, binning and service setting. The

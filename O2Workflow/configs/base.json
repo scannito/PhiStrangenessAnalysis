@@ -1,9 +1,4 @@
 {
-  "tracks-extra-v002-converter": {
-    "processV000ToV002": "false",
-    "processV001ToV002": "true"
-  },
-  "tracks-extra-spawner": "",
   "eventselection-run3": {
     "timestamp": {
       "verbose": "false",
