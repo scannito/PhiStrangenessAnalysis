@@ -7,6 +7,7 @@ import argparse
 import collections
 import tempfile
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Try to import yaml, but don't crash if it's missing unless the user tries to use a YAML file
 try:
@@ -46,6 +47,13 @@ else:
     CERT_FILE = os.path.expanduser("~/.globus/usercert.pem")
 
 # --- FUNCTIONS ---
+def positive_int(value):
+    """argparse type of --jobs: an integer of at least 1."""
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, not {number}")
+    return number
+
 def parse_arguments():
     """Parses command-line arguments."""
     parser = argparse.ArgumentParser(description="Download merged files from the Grid (Hyperloop/JAliEn).")
@@ -62,6 +70,9 @@ def parse_arguments():
                         help="Custom name for the downloaded file (only applied in --unified mode).")
     parser.add_argument("--per-run", action="store_true",
                     help="Disable unified download and download files for each individual run.")
+    parser.add_argument("-j", "--jobs", type=positive_int, default=4,
+                        help="Per-run download: how many run files are copied at once (default 4; 1 copies them one "
+                             "after the other).")
     parser.add_argument("--run-list", default=None,
                         help="Optional: Comma-separated list of specific run numbers to download (only in --per-run mode).")
     parser.add_argument("--overwrite", action="store_true",
@@ -250,7 +261,6 @@ def get_alien_file_paths(alien_dir, target_file):
         return [f"alien://{alien_dir}/AnalysisResults.root"]
     
     elif target_file == "AO2D.root":
-        print(f"  -> Searching for {target_file} in alien://{alien_dir}/AOD/ ...")
         cmd = f"alien.py find alien://{alien_dir}/AOD/ {target_file}"
         res = run_cmd(cmd)
         
@@ -272,8 +282,35 @@ def output_name_for(train_id, target_file, custom_name=None):
     """The name of the file a download writes: the one given, or Train_<id>_<target file>."""
     return custom_name or f"Train_{train_id}_{target_file}"
 
-def download_and_merge_per_run_files(train_id, target_file, output_base_dir, custom_name=None, run_list=None, overwrite=False):
-    """Reads the JSON and downloads the files PER RUN for successfully merged runs."""
+def download_run(job, train_id, target_file, output_base_dir):
+    """Downloads the files of one run of a per-run download, keeping those already on disk. Returns (files, lines, ok):
+    the local files, in the order of their Grid paths; what to print about them, which the caller prints as one block
+    per run; whether every file of the run is there. The error of a failed copy (run_into) is printed at once, with the
+    name of the file, apart from the block."""
+    alien_paths = get_alien_file_paths(job.get("outputdir"), target_file)
+    if not alien_paths:
+        return [], [f"  -> No '{target_file}' file found on the Grid for this run."], False
+    files, lines, ok = [], [], True
+    for i, alien_file_path in enumerate(alien_paths):
+        suffix = f"_{i+1}" if len(alien_paths) > 1 else ""
+        # The train in the name: the trains of one batch share runs and an output directory, and a file left by a
+        # failed download of one would be taken as downloaded by the next
+        unique_filename = f"run_{job['run']}{suffix}_train{train_id}_{target_file}"
+        local_file_path = os.path.join(output_base_dir, unique_filename)
+        if has_content(local_file_path):
+            lines.append(f"  -> {unique_filename} already on disk")
+        elif alien_copy(alien_file_path, local_file_path):
+            lines.append(f"  -> Downloaded {unique_filename}")
+        else:
+            lines.append(f"  -> Error downloading {unique_filename}")
+            ok = False
+            continue
+        files.append(local_file_path)
+    return files, lines, ok
+
+def download_and_merge_per_run_files(train_id, target_file, output_base_dir, custom_name=None, run_list=None,
+                                     overwrite=False, *, copies):
+    """Reads the JSON and downloads the files PER RUN for successfully merged runs, `copies` runs at a time."""
     os.makedirs(output_base_dir, exist_ok=True)
 
     final_filename = output_name_for(train_id, target_file, custom_name)
@@ -293,8 +330,6 @@ def download_and_merge_per_run_files(train_id, target_file, output_base_dir, cus
         print(f"Error: No runs found. Kept {json_path} for debugging.")
         return None
 
-    has_errors = False
-
     # A run of the run list that the train does not have is a mistake in the list (a misspelled run, the run list of
     # another period): it stops the download before anything is fetched. A run the train did not merge is skipped, as
     # Hyperloop leaves it, and the result says which ones (a batch lists them at its end). A run without its file, or
@@ -311,43 +346,36 @@ def download_and_merge_per_run_files(train_id, target_file, output_base_dir, cus
         if skipped:
             print(f"-> {len(skipped)} runs of the train are not in the run list: not downloaded")
         jobs = [job for job in jobs if job["run"] in run_set]
-    files_to_merge = []
-    merged_runs = set()
     not_merged = []
-
+    to_copy = []
     for job in jobs:
-        run_number = job["run"]
-        merge_state = job.get("merge_state")
-        if merge_state != "done":
-            print(f"Skipping Run {run_number}: merge_state is '{merge_state}'")
-            not_merged.append(run_number)
-            continue
+        if job.get("merge_state") != "done":
+            print(f"Skipping Run {job['run']}: merge_state is '{job.get('merge_state')}'")
+            not_merged.append(job["run"])
+        else:
+            to_copy.append(job)
 
-        alien_dir = job.get("outputdir")
-        alien_paths = get_alien_file_paths(alien_dir, target_file)
-        if not alien_paths:
-            print(f"  -> No '{target_file}' file found on the Grid for this run.")
-            has_errors = True
-            continue
+    # The runs are copied `copies` at a time: a copy that hangs holds back one of them, not the whole train (on 2 Dec
+    # 2026 a copy of 2-3 s now and then took a minute, and those minutes were 70% of a sequential download). Each
+    # copy is an alien.py process, so threads are enough.
+    print(f"\n-> {len(to_copy)} runs to copy, {copies} at a time")
+    pool = ThreadPoolExecutor(max_workers=copies)
+    try:
+        futures = {pool.submit(download_run, job, train_id, target_file, output_base_dir): job["run"]
+                   for job in to_copy}
+        for count, future in enumerate(as_completed(futures), 1):
+            _, lines, _ = future.result()
+            print("\n".join([f"[{count}/{len(futures)}] Run {futures[future]}", *lines]))
+    finally:
+        # However the loop is left (a Ctrl-C, which stops the copies running too; an exception from a copy), the
+        # copies not started do not start; after a complete loop there are none
+        pool.shutdown(cancel_futures=True)
 
-        print(f"\n[Run {run_number}] Processing...")
-
-        for i, alien_file_path in enumerate(alien_paths):
-            suffix = f"_{i+1}" if len(alien_paths) > 1 else ""
-            # The train in the name: the trains of one batch share runs and an output directory, and a file left by
-            # a failed download of one would be taken as downloaded by the next
-            unique_filename = f"run_{run_number}{suffix}_train{train_id}_{target_file}"
-            local_file_path = os.path.join(output_base_dir, unique_filename)
-
-            if not has_content(local_file_path):
-                print(f"  -> Downloading {unique_filename}...")
-                if not alien_copy(alien_file_path, local_file_path):
-                    print(f"  -> Error downloading {unique_filename}")
-                    has_errors = True
-                    continue
-
-            files_to_merge.append(local_file_path)
-            merged_runs.add(run_number)
+    # In the order of the runs, whichever copy finished first: hadd is then given the files in the same order as a
+    # sequential download, and the merged file does not depend on how the copies went
+    results = [future.result() for future in futures]
+    files_to_merge = [path for files, _, _ in results for path in files]
+    has_errors = not all(ok for _, _, ok in results)
 
     if files_to_merge and not has_errors:
         print(f"\n-> Starting the merge of {len(files_to_merge)} files into {merged_file_path}...")
@@ -376,7 +404,7 @@ def download_and_merge_per_run_files(train_id, target_file, output_base_dir, cus
 
     if has_errors or not files_to_merge:
         return None
-    return {"path": merged_file_path, "downloaded": True, "runs": sorted(merged_runs), "not_merged": sorted(not_merged)}
+    return {"path": merged_file_path, "downloaded": True, "runs": [job["run"] for job in to_copy], "not_merged": sorted(not_merged)}
 
 def download_unified_file(train_id, target_file, output_base_dir, custom_name=None, overwrite=False):
     """Reads the JSON 'mergeResults' and downloads the SINGLE UNIFIED global file."""
@@ -428,7 +456,8 @@ def download_unified_file(train_id, target_file, output_base_dir, custom_name=No
     print(f"-> The JSON file has been kept for debugging: {json_path}")
     return None
 
-def process_single_train(train_id, target_file, output_dir, output_name, per_run=False, run_list=None, overwrite=False):
+def process_single_train(train_id, target_file, output_dir, output_name, per_run=False, run_list=None, overwrite=False,
+                         *, copies):
     """Dispatches the execution to either unified or per-run mode, then saves the train's configuration next to the
     data file. Returns (problem, not_merged): what was not done, which fails a batch, or None; and the runs left out
     because the train did not merge them, or None. run_list is the list of runs from parse_run_list, or None for every
@@ -441,7 +470,8 @@ def process_single_train(train_id, target_file, output_dir, output_name, per_run
         data_file = download_unified_file(train_id, target_file, output_dir, output_name, overwrite)
     else:
         print(f"\n--- MODE: PER-RUN DOWNLOAD [Train ID: {train_id}] ---")
-        data_file = download_and_merge_per_run_files(train_id, target_file, output_dir, output_name, run_list, overwrite)
+        data_file = download_and_merge_per_run_files(train_id, target_file, output_dir, output_name, run_list, overwrite,
+                                                     copies=copies)
     if data_file is None:
         # The download said why; a configuration with no data file next to it is useless
         return "data file not downloaded", None
@@ -652,7 +682,8 @@ if __name__ == "__main__":
 
                 for task_idx, (t_file, o_name, is_per_run, run_list, overwrite) in enumerate(extractions):
                     print(f"\n--- Task {task_idx+1}/{len(extractions)}: Train {t_id} | Target File: {t_file} | Output Name: {o_name} | Per-Run: {is_per_run} | Run List: {run_list} ---")
-                    problem, not_merged = process_single_train(t_id, t_file, o_dir, o_name, is_per_run, run_list, overwrite)
+                    problem, not_merged = process_single_train(t_id, t_file, o_dir, o_name, is_per_run, run_list, overwrite,
+                                                            copies=args.jobs)
                     label = f"train {t_id} -> {o_name}"
                     if problem:
                         failures.append(f"{label}: {problem}")
@@ -693,7 +724,7 @@ if __name__ == "__main__":
 
         print(f"\n--- Single Task: Train {args.train_id} | Target File: {task.target_file} | Output Name: {task.output_name} | Per-Run: {task.per_run} | Run List: {task.run_list} ---")
         problem, not_merged = process_single_train(args.train_id, task.target_file, args.output_dir, task.output_name,
-                                                   task.per_run, task.run_list, task.overwrite)
+                                                   task.per_run, task.run_list, task.overwrite, copies=args.jobs)
         if not_merged:
             print(f"\nMade without the runs the train did not merge: {not_merged}")
         if problem:
