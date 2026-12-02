@@ -116,10 +116,27 @@ inline constexpr std::pair<std::string_view, PlotSeries::TrendKind> kTrendKinds[
 inline constexpr std::pair<std::string_view, IONames::SpectrumBinning> kBinnings[] = {
   {"analysis", IONames::SpectrumBinning::Analysis}, {"source", IONames::SpectrumBinning::Source}};
 inline constexpr const char* kDefaultBinning = "analysis";
-inline constexpr std::pair<std::string_view, IONames::CorrectionMap> kMaps[] = {
-  {"efficiency", IONames::CorrectionMap::Efficiency}, {"signal_loss", IONames::CorrectionMap::SignalLoss},
-  {"signal_loss_over_event_loss", IONames::CorrectionMap::SignalLossOverEventLoss},
-  {"window_efficiency", IONames::CorrectionMap::WindowEfficiency}};
+// A correction map is named by its title in words (IONames::CorrectionMapTitle) with '_' for the spaces: "efficiency",
+// "signal_loss", "signal_loss_over_event_loss", "window_efficiency".
+inline const std::vector<std::pair<std::string_view, IONames::CorrectionMap>>& Maps()
+{
+  static const std::vector<std::string> names = [] {
+    std::vector<std::string> all;
+    for (IONames::CorrectionMap map : IONames::kCorrectionMaps) {
+      std::string name(IONames::CorrectionMapTitle(map));
+      std::ranges::replace(name, ' ', '_');
+      all.push_back(std::move(name));
+    }
+    return all;
+  }();
+  static const std::vector<std::pair<std::string_view, IONames::CorrectionMap>> table = [] {
+    std::vector<std::pair<std::string_view, IONames::CorrectionMap>> all;
+    for (std::size_t i = 0; i < names.size(); ++i)
+      all.emplace_back(names[i], IONames::kCorrectionMaps[i]);
+    return all;
+  }();
+  return table;
+}
 inline constexpr std::string_view kDrawOptions[] = {"E1", "E", "P"};
 inline constexpr std::string_view kDivideOptions[] = {"", "B"};
 inline constexpr std::pair<std::string_view, PlotDesigns::Key::Shows> kShowsNames[] = {{"color", PlotDesigns::Key::Shows::Color},
@@ -333,10 +350,10 @@ inline const std::vector<SeriesForm>& SeriesForms()
      }},
     {"correction_map", FileKind::Corrections,
      "A correction map of a particle against pT, in one multiplicity class or in the union of the classes.",
-     {{kParticle, kStringSchema}, {kMap, std::format(R"({{"enum": [{}]}})", EnumList(kMaps | std::views::keys))}, Ref(kMult), Ref(kBinning)},
+     {{kParticle, kStringSchema}, {kMap, std::format(R"({{"enum": [{}]}})", EnumList(Maps() | std::views::keys))}, Ref(kMult), Ref(kBinning)},
      {kParticle, kMap, kMult},
      [](const rapidjson::Value& s, const std::string& file, const Where& where, std::optional<double>, std::optional<Interval> mult) {
-       return CorrectionMap(file, RequireString(s, kParticle, kCtx), Resolve(kMaps, RequireString(s, kMap, kCtx), kMap), *mult,
+       return CorrectionMap(file, RequireString(s, kParticle, kCtx), Resolve(Maps(), RequireString(s, kMap, kCtx), kMap), *mult,
                             ReadBinning(s), where.scheme);
      }},
   };

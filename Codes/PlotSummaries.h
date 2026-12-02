@@ -33,24 +33,6 @@ namespace PlotSummaries
 
 namespace Detail
 {
-// The title of a correction summary, as the canvases have always been titled.
-inline std::string CorrectionTitle(const std::string& particle, IONames::CorrectionMap map, IONames::SpectrumBinning binning)
-{
-  using IONames::CorrectionMap;
-  const bool source = binning == IONames::SpectrumBinning::Source;
-  switch (map) {
-    case CorrectionMap::Efficiency:
-      return source ? std::format("{} Efficiency (Source Binning)", particle) : std::format("{} Acceptance x Efficiency", particle);
-    case CorrectionMap::SignalLoss:
-      return std::format("{} Signal Loss{}", particle, source ? " (Source Binning)" : "");
-    case CorrectionMap::SignalLossOverEventLoss:
-      return std::format("{} Signal Loss / Event Loss{}", particle, source ? " (Source Binning)" : "");
-    case CorrectionMap::WindowEfficiency:
-      return std::format("{} n#sigma Window Efficiency (MC){}", particle, source ? " (Source Binning)" : "");
-  }
-  throw std::runtime_error("[FATAL] PlotSummaries: unknown correction map.");
-}
-
 // The series, or none when the file does not have it: for what a task writes only when asked.
 template <class Resolve>
 std::optional<PlotSeries::Series> TryRead(Resolve resolve)
@@ -67,6 +49,32 @@ std::optional<PlotSeries::Series> TryRead(Resolve resolve)
 enum class Presence { Required,
                       IfProduced,
                       EachOptional };
+
+// The summary of a correction map, one row per map: its title, as the canvases have always been titled (the source
+// binning's with " (Source Binning)"), and what the file must have at each binning. Efficiency and signal loss at the
+// analysis binning are required, at the source one there only with 'rebinning_pt'; the signal loss over event loss may
+// lack a class, or the union; the window efficiency is there only with 'nsigma_window' (the pion's), at the analysis
+// binning alone.
+struct CorrectionSummary {
+  std::string_view title, sourceTitle;
+  Presence analysis;
+  std::optional<Presence> source; // none: the map has no source binning
+};
+inline CorrectionSummary SummaryOf(IONames::CorrectionMap map)
+{
+  using IONames::CorrectionMap;
+  switch (map) {
+    case CorrectionMap::Efficiency:
+      return {"Acceptance x Efficiency", "Efficiency", Presence::Required, Presence::IfProduced};
+    case CorrectionMap::SignalLoss:
+      return {"Signal Loss", "Signal Loss", Presence::Required, Presence::IfProduced};
+    case CorrectionMap::SignalLossOverEventLoss:
+      return {"Signal Loss / Event Loss", "Signal Loss / Event Loss", Presence::EachOptional, Presence::EachOptional};
+    case CorrectionMap::WindowEfficiency:
+      return {"n#sigma Window Efficiency (MC)", "", Presence::IfProduced, std::nullopt};
+  }
+  throw std::runtime_error("[FATAL] PlotSummaries: unknown correction map.");
+}
 
 // One series per value (a multiplicity class, a |dy| limit) by 'resolve', in the colour 'colorOf' gives its index, as
 // 'presence' asks.
@@ -138,18 +146,13 @@ inline void Save(const CanvasManager& canvases, const std::string& fileName, con
   out->Close();
 }
 
-// The maps of one particle at one binning: one series per multiplicity class, then the union of the classes in
-// black. Efficiency and signal loss at the analysis binning are required; the source binning is there only with
-// 'rebinning_pt', the window efficiency only with 'nsigma_window' (the pion's, at the analysis binning); the signal loss
-// over event loss may lack a class, or the union.
+// The maps of one particle at one binning, as present as 'presence' asks (Detail::SummaryOf): one series per
+// multiplicity class, then the union of the classes in black.
 inline std::vector<PlotSeries::Series> CorrectionSeries(const std::string& fileName, const std::string& scheme, const std::string& particle,
-                                                        IONames::CorrectionMap map, IONames::SpectrumBinning binning)
+                                                        IONames::CorrectionMap map, IONames::SpectrumBinning binning,
+                                                        Detail::Presence presence)
 {
-  using Detail::Presence;
   auto resolve = [&](const PlotSeries::Interval& mult) { return PlotSeries::CorrectionMap(fileName, particle, map, mult, binning, scheme); };
-  const bool overEventLoss = map == IONames::CorrectionMap::SignalLossOverEventLoss;
-  const bool whenAsked = map == IONames::CorrectionMap::WindowEfficiency || binning == IONames::SpectrumBinning::Source;
-  const Presence presence = overEventLoss ? Presence::EachOptional : whenAsked ? Presence::IfProduced : Presence::Required;
   return Detail::ByClassAndUnion(fileName, scheme, resolve, presence);
 }
 
@@ -157,16 +160,20 @@ inline std::vector<PlotSeries::Series> CorrectionSeries(const std::string& fileN
 // one canvas.
 inline void Corrections(CanvasManager& canvases, const std::string& fileName, const std::string& scheme)
 {
-  using IONames::CorrectionMap;
   using IONames::SpectrumBinning;
   for (const std::string& particle : PlotSeries::CorrectionParticles(fileName, scheme))
-    for (CorrectionMap map : {CorrectionMap::Efficiency, CorrectionMap::SignalLoss, CorrectionMap::SignalLossOverEventLoss, CorrectionMap::WindowEfficiency})
-      for (SpectrumBinning binning : {SpectrumBinning::Analysis, SpectrumBinning::Source}) {
-        const std::vector<PlotSeries::Series> series = CorrectionSeries(fileName, scheme, particle, map, binning);
+    for (IONames::CorrectionMap map : IONames::kCorrectionMaps) {
+      const Detail::CorrectionSummary summary = Detail::SummaryOf(map);
+      auto draw = [&](SpectrumBinning binning, Detail::Presence presence, std::string title) {
+        const std::vector<PlotSeries::Series> series = CorrectionSeries(fileName, scheme, particle, map, binning, presence);
         if (!series.empty())
-          Detail::DrawSummary(canvases, IONames::CorrectionSummaryCanvas(particle, map, binning), Detail::CorrectionTitle(particle, map, binning),
+          Detail::DrawSummary(canvases, IONames::CorrectionSummaryCanvas(particle, map, binning), title,
                               IONames::CorrectionSummaryPath(scheme, map, binning), series);
-      }
+      };
+      draw(SpectrumBinning::Analysis, summary.analysis, std::format("{} {}", particle, summary.title));
+      if (summary.source)
+        draw(SpectrumBinning::Source, *summary.source, std::format("{} {} (Source Binning)", particle, summary.sourceTitle));
+    }
 }
 
 // The purity of one key at one binning: one series per multiplicity class, then the union of the classes in black. The

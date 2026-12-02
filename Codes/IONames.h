@@ -209,6 +209,10 @@ enum class CorrectionMap { Efficiency,
                            SignalLoss,
                            SignalLossOverEventLoss,
                            WindowEfficiency };
+// Every map, for whoever goes through all of them (the summaries, the names a plot specification gives them): a new
+// map goes here as well as into NamesOf.
+inline constexpr CorrectionMap kCorrectionMaps[] = {CorrectionMap::Efficiency, CorrectionMap::SignalLoss,
+                                                    CorrectionMap::SignalLossOverEventLoss, CorrectionMap::WindowEfficiency};
 namespace Detail
 {
 // One row per map, the only place its names are spelled: the directory of the map, the subdirectory of its objects,
