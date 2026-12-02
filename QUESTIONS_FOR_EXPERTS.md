@@ -307,3 +307,45 @@ on whether secondary Λ correlate with the φ like primary ones.
 
 **Meanwhile.** The Λ is measured without the correction (the owner, 23 November 2026), and the configuration refuses
 `feed_down` for it until it is implemented (`DESIGN_NOTES.md` section 13).
+
+---
+
+## The kinematics of the reconstructed side of the efficiency: generated for φ, V0s and cascades, reconstructed for π
+
+**Opened 2 December 2026.** `phiStrangeCorrelator.cxx` (the `McReco` tables), hence every efficiency map of `mc_task`
+and the WPDG closure.
+
+**Context.** The efficiency is reconstructed over generated, `h4<X>MCReco` / `h4<X>MCGenAssocReco`. The denominator is
+always in generated pT and y. The numerator is filled from the `McReco` tables of the producer, and there the
+convention depends on the species: for the φ, the V0s (K0S, Λ, anti-Λ) and the cascades (Ξ, Ω) the table holds the
+pT and y of the matched true particle (the mass is reconstructed); for the π it holds the track's reconstructed pT and
+y. It has been so since the tables exist (φ 20 January 2026, K0S and π 21 February, Ξ July, Λ and Ω September). The
+two are the two conventions of ALICE LF: `derivedlambdakzeroanalysis` analyses an associated V0 at its MC pT and y
+(`doMCAssociation`), `spectraTOF` fills the reconstructed tracks at their reconstructed pT. The data are in
+reconstructed pT and y for every species.
+
+- **Reconstructed pT in the numerator** (the π): the map corrects efficiency and bin migration together, a bin-by-bin
+  correction of data in reconstructed pT, exact if the MC spectrum shape is the data's.
+- **Generated pT in the numerator** (φ, V0s, cascades): the map is the efficiency at the true pT, and the migration of
+  the data across bins is not corrected. Small where the resolution is small against the bin width, which is the usual
+  argument for V0s.
+
+**Measured** (2 December 2026, local MC LHC24f4d through `O2Workflow/`, the π map with its numerator in reconstructed
+and in generated kinematics, the rest identical): the efficiency changes by -1.8 % at 0.2-0.3 GeV/c, -1.3 % at
+0.4-0.5, **+5.6 % at 0.5-0.6** and below 1 % from 0.6 to 3 GeV/c. The step is the TOF threshold of the pion
+selection (TPC alone below 0.5 GeV/c, TPC and TOF above), which acts on the reconstructed pT: in generated pT it is
+smeared, and pions selected without TOF fall into the bin above it. In generated kinematics 1051 pions of the sample
+fall below 0.2 GeV/c and 444 outside |y| < 0.5. For φ, V0s and cascades the size of the migration was not measured.
+
+**The question.** Is it right to keep two conventions in one analysis, the efficiency of the trigger and of the
+strange species at the true kinematics and that of the π at the reconstructed one, or should one follow the other?
+And if one: should φ, V0s and cascades move to the reconstructed kinematics (which the π measurement suggests for a
+selection sharp in reconstructed pT), or is the generated one the right choice for them, as in the LF V0 analyses?
+
+**What the answer would change.** The φ, V0 and cascade maps, the online weights read from them, and the WPDG closure,
+which today sees no resolution for those species and sees it for the π.
+
+**Meanwhile.** Both kept as they are (the π at reconstructed pT, as `spectraTOF`; the rest at generated, as
+`derivedlambdakzeroanalysis`). A measurement of the φ and the K0S in reconstructed kinematics, the same local test the
+other way round, would give the size of the difference for them.
+

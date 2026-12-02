@@ -765,6 +765,12 @@ both engines they may need to become configurable.
 particles, the correction silently absorbs secondaries from weak decays instead of
 subtracting them. Relevant especially for pions. Needs checking on the O2 side.
 
+**Two conventions for the kinematics of the efficiency's numerator (2 December 2026).** The `McReco` tables give the
+φ, the V0s and the cascades at their true pT and y, the π at its reconstructed ones, so the π map corrects the bin
+migration and the others do not. Measured for the π: the generated kinematics would move its efficiency by up to
+5.6 % at the TOF threshold. Whether to keep both, as the LF analyses each do, or align one with the other is in
+`QUESTIONS_FOR_EXPERTS.md`, *The kinematics of the reconstructed side of the efficiency*. Kept as they are meanwhile.
+
 **The extrapolation fit does not describe the data.** *Where it stands (2 December 2026):* the π default is the
 blast-wave over 0.2-3.0 GeV/c since 20 October (`DESIGN_HISTORY.md`, *A second fit for the high side, and the
 blast-wave for the π*), the K0S fit is good. Still open: whether the low-pT spread between the π fits (up to 1.8 % of
