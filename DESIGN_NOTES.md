@@ -142,7 +142,7 @@ chain, with a file of its own, was considered and set aside: a second file, a bl
 outlive their data when a producer is rerun alone.
 
 **Before the summaries move** (done on branch `plots`, 3 November): `MCTask` writes the signal loss over the event
-loss as a histogram (`SigLoss/OverEvLoss`, computed by `EfficiencyCalculator::DivideByEventLoss`; it existed only in a
+loss as a histogram (`SigLossOverEvLoss/MultBin`, computed by `EfficiencyCalculator::DivideByEventLoss`; it existed only in a
 canvas); the style left the written objects: it goes on the drawn copy, `CanvasManager::DrawStyledCopy`, and
 `EfficiencyCalculator` lost its `color` parameter. Not yet: the colours still live in `AnalysisSettings` and are chosen
 by `multBin % 10`, so two classes share one beyond ten; they move with the style component. The curves attached to the

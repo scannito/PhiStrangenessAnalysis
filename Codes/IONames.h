@@ -5,6 +5,7 @@
 #include "TDirectory.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <optional>
 #include <span>
@@ -88,9 +89,10 @@ inline std::vector<std::string> BinningPath(std::vector<std::string> path, Spect
 }
 // The directory, below the binning_name, of what PhiFitTask and PurityTask write for CorrelationTask to read
 // (declared with kPhiDataFile and kPurityFile above).
+inline const std::string kSummaryDir{"Summary"};
 inline std::vector<std::string> SummaryPath(const std::string& binningName, SpectrumBinning binning = SpectrumBinning::Analysis)
 {
-  return BinningPath({binningName, "Summary"}, binning);
+  return BinningPath({binningName, kSummaryDir}, binning);
 }
 
 // A species directory of a section is one that holds per-species results, which is what
@@ -106,7 +108,13 @@ inline bool IsSpeciesDir(TDirectory* dir)
 // "1.00" -> "1_00": the delta-y limit as it appears in a name.
 inline std::string DyTag(double dyLimit)
 {
+  // Two decimals are all a name holds: a limit they cannot say would take its neighbour's name (0.504 would write the
+  // objects of 0.50), so it stops here, for every caller.
   std::string tag = BinningUtils::FormatDeltaY(dyLimit);
+  if (std::abs(dyLimit - std::stod(tag)) > BinningUtils::kEdgeTolerance)
+    throw std::runtime_error(std::format("[FATAL] IONames: the |dy| limit {} has more than two decimals, which the object names "
+                                         "cannot hold; use a limit like {}.",
+                                         dyLimit, tag));
   std::replace(tag.begin(), tag.end(), '.', '_');
   return tag;
 }
@@ -167,7 +175,8 @@ enum class CorrectionMap { Efficiency,
 namespace Detail
 {
 // One row per map, the only place its names are spelled: the directory of the map, the subdirectory of its objects,
-// the object's name and its summary canvas's.
+// the object's name and its summary canvas's. Each map has a directory of its own, so that its summary is that
+// directory's Summary and needs no rule of its own.
 struct CorrectionMapNames {
   std::string_view dir, objectsDir, object, canvas;
 };
@@ -179,7 +188,7 @@ inline CorrectionMapNames NamesOf(CorrectionMap map)
     case CorrectionMap::SignalLoss:
       return {"SigLoss", "MultBin", "SigLoss", "SignalLoss"};
     case CorrectionMap::SignalLossOverEventLoss:
-      return {"SigLoss", "OverEvLoss", "SigLossOverEvLoss", "SignalLossOverEventLoss"};
+      return {"SigLossOverEvLoss", "MultBin", "SigLossOverEvLoss", "SignalLossOverEventLoss"};
     case CorrectionMap::WindowEfficiency:
       return {"WinEff", "MultBin", "WindowEfficiency", "WindowEfficiency"};
   }
@@ -275,10 +284,7 @@ inline std::string CorrectionSummaryCanvas(std::string_view particle, Correction
 inline std::vector<std::string> CorrectionSummaryPath(const std::string& binningName, CorrectionMap map,
                                                       SpectrumBinning binning = SpectrumBinning::Analysis)
 {
-  std::vector<std::string> path{binningName, std::string(Detail::NamesOf(map).dir), "Summary"};
-  if (map == CorrectionMap::SignalLossOverEventLoss)
-    path.emplace_back("OverEvLoss");
-  return BinningPath(std::move(path), binning);
+  return BinningPath({binningName, std::string(Detail::NamesOf(map).dir), kSummaryDir}, binning);
 }
 
 // The purity of a purity_key, one curve per multiplicity class and one for their union, in SummaryPath (PurityTask).

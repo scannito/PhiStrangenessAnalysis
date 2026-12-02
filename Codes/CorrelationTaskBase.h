@@ -472,6 +472,9 @@ class CorrelationTaskBase : public IAnalysisTask
                                                "delta_y_limits", GetName());
     if (deltaYLimits.empty())
       throw std::runtime_error(std::format("[FATAL] {}: 'delta_y_limits' is empty: no spectrum would be built.", GetName()));
+    // A limit the object names cannot hold stops here, before the projections, and not at the first name written
+    for (double dyLimit : deltaYLimits)
+      (void)IONames::DyTag(dyLimit);
   }
 
   // -------------------------------------------------------------------------
