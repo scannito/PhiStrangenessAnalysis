@@ -320,9 +320,78 @@ always in generated pT and y. The numerator is filled from the `McReco` tables o
 convention depends on the species: for the φ, the V0s (K0S, Λ, anti-Λ) and the cascades (Ξ, Ω) the table holds the
 pT and y of the matched true particle (the mass is reconstructed); for the π it holds the track's reconstructed pT and
 y. It has been so since the tables exist (φ 20 January 2026, K0S and π 21 February, Ξ July, Λ and Ω September). The
-two are the two conventions of ALICE LF: `derivedlambdakzeroanalysis` analyses an associated V0 at its MC pT and y
-(`doMCAssociation`), `spectraTOF` fills the reconstructed tracks at their reconstructed pT. The data are in
-reconstructed pT and y for every species.
+two are the two conventions of ALICE LF, and the LF tasks themselves do not agree on the rapidity. What each does,
+read in O2Physics `master` on 2 December 2026 (line numbers of that day):
+
+- **`PWGLF/Tasks/Nuspex/spectraTOF.cxx`**, the spectra of identified π, K and p (tracks). The numerator of the
+  efficiency, the reconstructed primaries (`hpt_num_prm`, and `hpt_numtof_prm` with a TOF match, lines 2242-2247 and
+  2474-2479), is filled at the reconstructed pT of the track, `track.pt()`; the denominator, the generated primaries
+  (`hpt_den_prm`, lines 2547-2549), at the generated pT, `mcParticle.pt()`. The efficiency so corrects the bin
+  migration too.
+- **`PWGLF/Tasks/Strangeness/derivedlambdakzeroanalysis.cxx`**, K0S, Λ and anti-Λ. With `doMCAssociation` on, a
+  reconstructed V0 matched to a true one is analysed at the true kinematics (lines 3031-3049): its pT is replaced by
+  the transverse momentum of the sum of the daughters' true momenta (`pxPosMC() + pxNegMC()`, ...), its rapidities
+  `yK0Short`, `yLambda` by those of the same true momentum. Everything after uses those: the reconstruction bitmap,
+  where the rapidity cut is made (`computeReconstructionBitmap`), and the histograms filled in `analyseCandidate`. The
+  selections on the V0's own quantities (radius, DCA, cosine of the pointing angle, ...) stay on the reconstructed V0.
+  The generated V0s are counted at `ptMC()` and `rapidityMC()`.
+- **`PWGLF/Tasks/Strangeness/derivedcascadeanalysis.cxx`**, Ξ and Ω. The reconstructed cascade passes the selection on
+  its reconstructed quantities, the rapidity included (`|casc.yXi()|` or `|casc.yOmega()|` against `rapCut`, lines
+  983-998) and the pT-dependent cuts at the reconstructed `casc.pt()` (pointing angle, radii, DCA of the daughters,
+  the TOF requirement above `ptthrtof`); the histograms of the efficiency's numerator
+  (`h{Positive,Negative}CascadePtForEfficiency`, lines 1654-1669) are filled at the true pT of the matched cascade,
+  `ptmc = sqrt(pxMC² + pyMC²)` (line 1333). The mass-versus-pT histograms of the data-like analysis use the
+  reconstructed pT (`recoPt`). The generated cascades are cut on their true rapidity (lines 1708-1718) and counted at
+  their true pT.
+- **`PWGLF/Tasks/Strangeness/cascadeAnalysisLightIonsDerivedData.cxx`**, Ξ and Ω in light-ion collisions: as
+  `derivedcascadeanalysis`. The selection (`passedXiSelection`, `passedOmegaSelection`) cuts the reconstructed rapidity
+  (`casc.yXi()`, line 439; `casc.yOmega()`, line 547); the numerator `h*Selected_truerec` (lines 1140-1181) is filled at
+  the true pT, `ptmc` (line 1123); the generated cascades are cut on `rapidityMC` and counted at their true pT (lines
+  1246-1279).
+- **This analysis, φ, V0s and cascades** (`PWGLF/TableProducer/Strangeness/phiStrangeCorrelator.cxx`, the `McReco`
+  tables). The candidate is selected in the producer on its reconstructed quantities, the rapidity included: φ
+  `|recPhi.Rapidity()|` (line 278), V0s `|v0.rapidity(v0Type)|` (line 596), cascades `|cascade.rapidity(cascadeType)|`
+  (line 921), against `cfgYAcceptance` / `yAcceptance` (0.5), with the topological cuts and the daughters' PID. The
+  matched candidate is then written with its reconstructed mass and the true pT, y and φ angle of the matched
+  particle (lines 316, 679, 974), and `processParticleEfficiency` of the correlation task fills `h4<X>MCReco` with
+  those. So the numerator is at the true pT with the cut on the reconstructed rapidity, as `derivedcascadeanalysis`.
+  The true y is what lands on the y axis of `h4<X>MCReco`, which spans only |y| < 0.5: a candidate kept by the
+  reconstructed cut with |y_true| > 0.5 (a K0S at y_rec 0.49, y_true 0.51) goes to the axis's overflow, and the
+  framework, projecting inside the axis, leaves it out. So a candidate enters the numerator only if both rapidities
+  are inside 0.5: the reconstructed one by the explicit cut in the producer, the true one by the histogram's range.
+  None of the LF tasks above cuts both. How many candidates the second, implicit cut removes was not measured for
+  these species (for the π, had it been written at the true y, it would have been 444 of the local sample).
+- **This analysis, π** (`pionTracksMcReco`, line 1410). The track is selected on its reconstructed rapidity
+  (`|track.rapidity(MassPi)|`, line 1234) and written at its reconstructed pT, y and φ angle, so the numerator and the
+  rapidity cut both use the reconstructed kinematics, as `spectraTOF`.
+
+In summary:
+
+| | numerator pT | rapidity cut of the numerator |
+|---|---|---|
+| `spectraTOF` (tracks) | reconstructed | reconstructed |
+| `derivedlambdakzeroanalysis` (V0s) | true | true |
+| `derivedcascadeanalysis`, `cascadeAnalysisLightIonsDerivedData` (cascades) | true | reconstructed |
+| this analysis, φ, V0s, cascades | true | both: reconstructed (explicit, in the producer) and true (implicit, the histogram's y range) |
+| this analysis, π | reconstructed | reconstructed |
+
+In every task the selections that depend on pT act on the reconstructed quantities. The data are in reconstructed pT
+and y for every species.
+
+**What the LF derived data keep.** The MC builders of the derived data (`lambdakzeromcbuilder.cxx`,
+`cascademcbuilder.cxx`, tables in `PWGLF/DataModel/LFStrangenessTables.h`) store both kinematics and leave the choice to
+the analysis: the reconstructed candidate tables (`V0Cores`, `CascCores`) keep the reconstructed momenta, the associated
+MC tables (`V0MCCores`, `CascMCCores`) the true momenta of the mother and of every daughter (`pxMC`, `pxPosMC`,
+`pxNegMC`, `pxBachMC`, ...), with `ptMC()` and `rapidityMC()` derived from them. That is why each analysis task above
+can choose differently. The generated candidates not reconstructed are stored only inside `rapidityWindow` (0.5) of
+the true rapidity. Neither the builders nor the tasks have a comment, an option or a histogram about the resolution or
+the bin migration (no response matrix, reconstructed against true pT): the choice of convention is not argued anywhere
+in the code.
+
+**A way to measure it in the trains.** The `McReco` tables of this analysis keep one kinematics per species. Keeping
+both, as the derived data do (two more columns), would give from one MC train the efficiency in both conventions and a
+response matrix (reconstructed against true pT and y) per species, with an extra 2D histogram in the task: the number
+this question needs, measured for every species rather than for the π alone on a local sample. An O2Physics change.
 
 - **Reconstructed pT in the numerator** (the π): the map corrects efficiency and bin migration together, a bin-by-bin
   correction of data in reconstructed pT, exact if the MC spectrum shape is the data's.
