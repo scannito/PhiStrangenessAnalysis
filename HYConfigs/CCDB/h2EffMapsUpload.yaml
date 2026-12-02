@@ -7,6 +7,11 @@
 # from the first run of LHC26ad to the last of LHC26ai. LHC26ah falls inside that range and is not analysed: a train on
 # it with this path would get the LowIR map with no warning.
 #
+# A path, once uploaded, is never uploaded again: new maps go to a new path (the strangeness-injected ones to
+# Users/s/scannito/EffMaps/pp26_perIR_strinj/h2EffMap, a newer MC to a path of its own). A train record holds the path it
+# read, not the object, and a job reads the newest object valid for its run when it starts: an upload on a path a train
+# reads mixes two maps in one output, and a path that changes content no longer says which maps a past train used.
+#
 # The maps uploaded before, by uploadToCCDB.C, are under Users/s/scannito/Efficiencies/, all counted with the window;
 # the targets that uploaded them are in the history of this file.
 
