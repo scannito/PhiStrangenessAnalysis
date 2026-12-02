@@ -348,6 +348,29 @@ read in O2Physics `master` on 2 December 2026 (line numbers of that day):
   (`casc.yXi()`, line 439; `casc.yOmega()`, line 547); the numerator `h*Selected_truerec` (lines 1140-1181) is filled at
   the true pT, `ptmc` (line 1123); the generated cascades are cut on `rapidityMC` and counted at their true pT (lines
   1246-1279).
+- **`PWGLF/Tasks/Strangeness/hStrangeCorrelation.cxx`**, the h-strangeness correlation, the analysis closest to this
+  one. The task applies efficiency maps it reads from CCDB as a `TList` (`initEfficiencyFromCCDB`, line 936:
+  `hEfficiencyTrigger`, `hEfficiencyK0Short`, `hEfficiencyXiMinus`, ..., in pT and η, or in pT, η, φ angle and
+  multiplicity), per candidate at its reconstructed kinematics (`ptassoc = assoc.pt()`, `assoc.eta()`, lines 1465 and
+  1531). The maps are built outside the code from histograms the task fills on MC:
+  - the denominator in `processMCGenerated` (line 4407): `Generated/h<particle>` at the true `mcParticle.pt()`,
+    `mcParticle.eta()` (and φ angle);
+  - the numerator in the same-event processes run on MC with `doMCassociation`: the reconstructed V0s
+    (`h<V0>EtaVsPtVsPhi`, line 3856) and cascades (`h<cascade>EtaVsPtVsPhi`, line 4065) matched to a true one
+    (`mcTrue`), primary if asked, at their **reconstructed** `pt()`, `eta()`, `phi()`; the triggers
+    (`hTriggerPrimaryEtaVsPt`, lines 3724 and 3893) at the reconstructed `track.pt()`, `track.eta()`.
+  So the convention of the tracks for every species, V0s and cascades included, and in pseudorapidity η, not
+  rapidity: its acceptance does not depend on pT and mass, which is why that analysis works in Δη.
+  **Efficiencies in the mass regions.** The numerator of a V0 or a cascade is filled per region of its invariant mass,
+  in units of the fitted width: the peak, |nσ| < `maxPeakNSigma` (5 by default), into `h<particle>EtaVsPtVsPhi`, and
+  the sidebands, `minBgNSigma` < |nσ| < `maxBgNSigma` (5 to 10) on either side, into `h<particle>EtaVsPtVsPhiBg`. With
+  the MC association both count true particles only: the peak's is the efficiency inside the mass window, which so
+  includes the loss of the window itself, and the sidebands' counts the true signal that falls into the sidebands. The
+  correlations are filled in the three regions (peak, left and right sideband, lines 1560-1562) with the same map: the
+  `TList` holds one map per species (`hEfficiency<particle>`, no sideband map), so a single efficiency, whichever region
+  it was built from outside the code, weights the candidates of every region. The trigger also has a resolution
+  histogram, reconstructed pT against `mcOriginalPt()` (`hTriggerPtResolution`, line 3722), the only response matrix in
+  any of these tasks.
 - **This analysis, φ, V0s and cascades** (`PWGLF/TableProducer/Strangeness/phiStrangeCorrelator.cxx`, the `McReco`
   tables). The candidate is selected in the producer on its reconstructed quantities, the rapidity included: φ
   `|recPhi.Rapidity()|` (line 278), V0s `|v0.rapidity(v0Type)|` (line 596), cascades `|cascade.rapidity(cascadeType)|`
@@ -372,6 +395,7 @@ In summary:
 | `spectraTOF` (tracks) | reconstructed | reconstructed |
 | `derivedlambdakzeroanalysis` (V0s) | true | true |
 | `derivedcascadeanalysis`, `cascadeAnalysisLightIonsDerivedData` (cascades) | true | reconstructed |
+| `hStrangeCorrelation` (trigger, V0s, cascades), per mass region | reconstructed | reconstructed, in η |
 | this analysis, φ, V0s, cascades | true | both: reconstructed (explicit, in the producer) and true (implicit, the histogram's y range) |
 | this analysis, π | reconstructed | reconstructed |
 
@@ -384,9 +408,9 @@ the analysis: the reconstructed candidate tables (`V0Cores`, `CascCores`) keep t
 MC tables (`V0MCCores`, `CascMCCores`) the true momenta of the mother and of every daughter (`pxMC`, `pxPosMC`,
 `pxNegMC`, `pxBachMC`, ...), with `ptMC()` and `rapidityMC()` derived from them. That is why each analysis task above
 can choose differently. The generated candidates not reconstructed are stored only inside `rapidityWindow` (0.5) of
-the true rapidity. Neither the builders nor the tasks have a comment, an option or a histogram about the resolution or
-the bin migration (no response matrix, reconstructed against true pT): the choice of convention is not argued anywhere
-in the code.
+the true rapidity. Neither the builders nor the spectra tasks have a comment, an option or a histogram about the
+resolution or the bin migration (the only response matrix is the trigger's in `hStrangeCorrelation`): the choice of
+convention is not argued anywhere in the code.
 
 **A way to measure it in the trains.** The `McReco` tables of this analysis keep one kinematics per species. Keeping
 both, as the derived data do (two more columns), would give from one MC train the efficiency in both conventions and a
