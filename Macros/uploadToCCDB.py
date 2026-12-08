@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Uploads the efficiency maps made by mc_task to the CCDB, as a YAML file declares, each with metadata saying where
-it comes from: the MC train it was made from, the framework commit, when and how it was made.
+"""Uploads the efficiency maps made by mc_correction_task to the CCDB, as a YAML file declares, each with metadata
+saying where it comes from: the MC train it was made from, the framework commit, when and how it was made.
 
 Dry run by default: it checks everything, then prints what it would upload and every object the CCDB holds at each
 path now. Nothing is sent without --upload.
@@ -22,7 +22,7 @@ The YAML file:
   targets:
     - ccdb_efficiency_path: Users/s/scannito/EffMaps/pp26_perIR/h2EffMap   # under EFFICIENCY_ROOT
       maps:
-        - source: 2026_HighIR_epswin_       # mc_task's output_prefix, under maps_dir: + h2EffMap<Particle>.root
+        - source: 2026_HighIR_epswin_       # mc_correction_task's output_prefix, in maps_dir: + h2EffMap<Particle>.root
           validity: HighIR                  # the name of a run range, or full
         - source: 2026_LowIR_epswin_
           validity: LowIR
@@ -69,18 +69,19 @@ MAX_METADATA_LENGTH = 200
 
 # Second copies of rules of the framework, each from where it is written. A rename there breaks this script:
 MAP_KIND = "h2EffMap"
-MAP_FILE = "{}" + MAP_KIND + "{}.root"      # outputDir/<binning_name>/<output_prefix>h2EffMap<Particle>.root, MCTask
+MAP_FILE = "{}" + MAP_KIND + "{}.root"      # outputDir/<binning_name>/<output_prefix>h2EffMap<Particle>.root,
+                                            # MCCorrectionTask
 CCDB_OBJECT = "ccdb_object"                 # RootIO::WriteCcdbFile (Codes/RootIOHelpers.h)
 PROVENANCE_DIR = "Provenance"               # RootIO::Detail::kProvenanceDir, written next to it by WriteCcdbFile
 PROVENANCE_KEYS = ("config_block", "git_commit", "produced_at", "sources_fingerprint")  # RootIO::StartProvenance,
                                                                                          # RunEnvironment::Facts
-CORRECTION_MODE_KEY = "particle_correction_mode"    # required by MCTask::Init, in config_block
-TRAIN_CONFIG_KEY = "train_config_mc_{}"     # TrainConfig::ProvenanceKey("mc_<particle>") in MCTask::Init
+CORRECTION_MODE_KEY = "particle_correction_mode"    # required by MCCorrectionTask::Init, in config_block
+TRAIN_CONFIG_KEY = "train_config_mc_{}"     # TrainConfig::ProvenanceKey("mc_<particle>") in MCCorrectionTask::Init
 NO_TRAIN_CONFIG = "none"                    # TrainConfig::Describe without a record; with one, a list of
                                             # {"hyperloop": {"dataset", "train_id", ...}, "wagon", ...}
 EFFICIENCY_ROOT = "Users/s/scannito/EffMaps/"   # TrainConfig::kCcdbRootOfMapsWithoutPionWindow
 PION = "Pi"
-PION_SELECTION_DIR = "PionSelection"        # IONames::kCcdbPionSelectionDir, written by MCTask in the pion's files
+PION_SELECTION_DIR = "PionSelection"        # IONames::kCcdbPionSelectionDir, by MCCorrectionTask in the pion's files
 PION_WINDOW_FACT = "NSigmaWindow"           # TrainConfig::kStampPionNSigmaWindow, a TParameter<bool>
 
 TOP_KEYS = {"ccdb_host", "maps_dir", "particles", "run_ranges", "targets"}
@@ -89,8 +90,8 @@ MAP_KEYS = {"source", "validity"}
 
 
 def parse_arguments():
-    parser = argparse.ArgumentParser(description="Upload the efficiency maps of mc_task to the CCDB, as a YAML file "
-                                                 "declares. Dry run unless --upload.")
+    parser = argparse.ArgumentParser(description="Upload the efficiency maps of mc_correction_task to the CCDB, "
+                                                 "as a YAML file declares. Dry run unless --upload.")
     parser.add_argument("config", help="the YAML file of the uploads")
     parser.add_argument("--upload", action="store_true", help="upload, after every check has passed")
     return parser.parse_args()
@@ -191,12 +192,12 @@ def content_hash(hist):
 
 
 def pion_window_problem(f):
-    """Why the pion map of an open file cannot be uploaded, or None: it must say, in the selection MCTask stamps next to
-    it, that it was counted without the n sigma window."""
+    """Why the pion map of an open file cannot be uploaded, or None: it must say, in the selection MCCorrectionTask stamps
+    next to it, that it was counted without the n sigma window."""
     stamp = f.Get(f"{PION_SELECTION_DIR}/{PION_WINDOW_FACT}")
     if not stamp:
         return (f"has no '{PION_SELECTION_DIR}/{PION_WINDOW_FACT}': nothing says whether the pion map was counted with "
-                f"the n sigma window. Run its mc_task block again, on an MC with a train record")
+                f"the n sigma window. Run its mc_correction_task block again, on an MC with a train record")
     if stamp.ClassName() != "TParameter<bool>":
         return f"'{PION_SELECTION_DIR}/{PION_WINDOW_FACT}' is a {stamp.ClassName()}, not a TParameter<bool>"
     if stamp.GetVal():
@@ -217,7 +218,7 @@ def read_map(ROOT, path, particle):
         names = {k.GetName() for k in f.GetListOfKeys()}
         if PROVENANCE_DIR not in names:
             return None, (f"has no '{PROVENANCE_DIR}': written before the provenance was stored with the maps, run its "
-                          f"mc_task block again")
+                          f"mc_correction_task block again")
         if particle == PION and (problem := pion_window_problem(f)):
             return None, problem
         expected = {CCDB_OBJECT, PROVENANCE_DIR} | ({PION_SELECTION_DIR} if particle == PION else set())
@@ -250,7 +251,7 @@ def metadata_of(info, particle, source, validity, runs, upload_id):
         return None, f"its provenance has no {missing}"
     if provenance[train_key] == NO_TRAIN_CONFIG:
         return None, ("its MC input had no train record when the map was made: download it "
-                      "(Macros/downloadHYOutput.py) and run the mc_task block again")
+                      "(Macros/downloadHYOutput.py) and run the mc_correction_task block again")
     block = json.loads(provenance["config_block"])
     devices = json.loads(provenance[train_key])
 

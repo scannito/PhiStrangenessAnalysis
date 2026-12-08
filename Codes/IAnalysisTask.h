@@ -12,7 +12,7 @@ class IAnalysisTask
   // Virtual destructor is mandatory for proper memory cleanup of derived classes
   virtual ~IAnalysisTask() = default;
 
-  // Returns the exact name of the JSON node this task expects (e.g., "purity_task")
+  // Returns the exact name of the JSON node this task expects (e.g., "data_correction_task")
   virtual std::string GetName() const = 0;
 
   // Initializes the task with global settings AND its specific JSON branch in memory

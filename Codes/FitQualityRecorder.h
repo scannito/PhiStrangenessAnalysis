@@ -20,8 +20,8 @@
 #include <vector>
 
 // The quality of every fit a task runs, one row per fit in a TTree written at {binning_name}/FitQuality of the
-// task's output file (PhiFitTask, PurityTask). A table and not a TNamed per fact: the rows all have the same typed
-// columns, the analyst asks it questions (FitQuality->Scan("section:ptLow:covQual", "covQual<3")), and a missing
+// task's output file (PhiFitTask, DataCorrectionTask). A table and not a TNamed per fact: the rows all have the same
+// typed columns, the analyst asks it questions (FitQuality->Scan("section:ptLow:covQual", "covQual<3")), and a missing
 // column is an error instead of a key absent from one row. Raw facts only, no verdict: what counts as a bad fit is
 // Reasons below, one public function, used by the warnings now and by any reader that excludes cells later.
 //
@@ -39,7 +39,7 @@ class FitQualityRecorder
 {
  public:
   static inline const std::string kTreeName{"FitQuality"};
-  // The two binnings a fit can be at: PurityTask fits both when rebinning_pt merges bins.
+  // The two binnings a fit can be at: DataCorrectionTask fits both when rebinning_pt merges bins.
   static inline const std::string kAnalysisBinning{"analysis"};
   static inline const std::string kSourceBinning{"source"};
 

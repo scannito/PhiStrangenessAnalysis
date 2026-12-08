@@ -35,7 +35,9 @@
 class PhiFitTask : public IAnalysisTask
 {
  public:
-  std::string GetName() const override { return "phi_fit_task"; }
+  // The task's name, spelled once: GetName() and its prefix in the registry (WorkflowManager)
+  inline static const std::string kName{"phi_fit_task"};
+  std::string GetName() const override { return kName; }
 
   void Init(const rapidjson::Value& taskConfig, const AnalysisSettings& globalSettings) override
   {
@@ -225,7 +227,7 @@ class PhiFitTask : public IAnalysisTask
   std::unique_ptr<TH2D> h2SidebandWindowLow, h2SidebandWindowHigh;
 
   // The section of the fit configuration this task fits with. A name fixed by what the
-  // task is, unlike PurityTask's, which comes from each particle's 'purity_key'.
+  // task is, unlike DataCorrectionTask's, which comes from each particle's 'purity_key'.
   static constexpr const char* kFitSection = "phi";
 
   std::unique_ptr<FitConfigManager> fitConfigManager;

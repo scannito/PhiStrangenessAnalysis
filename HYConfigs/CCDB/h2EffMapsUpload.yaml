@@ -1,11 +1,11 @@
 # The efficiency maps uploaded to the CCDB (Macros/uploadToCCDB.py, which describes the format).
 #
-# The maps of the general-purpose 2026 MC of 2 December 2026 (trains 818909/818910), made by the mc_task _epswin blocks:
-# the pion map without the n sigma window, which the correlation tasks correct with the window efficiency
-# (DESIGN_NOTES.md section 13, "The ε_win design"). One path with a map per interaction-rate class, by run range, read by
-# the online subwagons with perPeriodEfficiency on (section 13, "ε_win and the data trains"): HighIR over LHC26ac, LowIR
-# from the first run of LHC26ad to the last of LHC26ai. LHC26ah falls inside that range and is not analysed: a train on
-# it with this path would get the LowIR map with no warning.
+# The maps of the general-purpose 2026 MC of 2 December 2026 (trains 818909/818910), made by the mc_correction_task
+# _epswin blocks: the pion map without the n sigma window, which the correlation tasks correct with the window
+# efficiency (DESIGN_NOTES.md section 13, "The ε_win design"). One path with a map per interaction-rate class, by run
+# range, read by the online subwagons with perPeriodEfficiency on (section 13, "ε_win and the data trains"): HighIR over
+# LHC26ac, LowIR from the first run of LHC26ad to the last of LHC26ai. LHC26ah falls inside that range and is not
+# analysed: a train on it with this path would get the LowIR map with no warning.
 #
 # A path, once uploaded, is never uploaded again: new maps go to a new path (the strangeness-injected ones to
 # Users/s/scannito/EffMaps/pp26_perIR_strinj/h2EffMap, a newer MC to a path of its own). A train record holds the path it

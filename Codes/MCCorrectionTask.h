@@ -31,7 +31,7 @@
 #include <string>
 #include <vector>
 
-class MCTask : public IAnalysisTask
+class MCCorrectionTask : public IAnalysisTask
 {
  public:
   // The mode is defined by EfficiencyCalculator, which is what switches on it;
@@ -39,7 +39,9 @@ class MCTask : public IAnalysisTask
   using CorrectionMode = EfficiencyCalculator::ParticleCorrectionMode;
 
   // Tells the WorkflowManager which JSON node to pass to this task
-  std::string GetName() const override { return "mc_task"; }
+  // The task's name, spelled once: GetName() and its prefix in the registry (WorkflowManager)
+  inline static const std::string kName{"mc_correction_task"};
+  std::string GetName() const override { return kName; }
 
   void Init(const rapidjson::Value& taskConfig, const AnalysisSettings& globalSettings) override
   {

@@ -84,7 +84,8 @@ inline std::vector<double> Whole(std::span<const double> edges)
 // union already.
 inline bool HasMultUnion(std::span<const double> multBinning) { return NBins(multBinning) > 1; }
 // The multiplicity binnings a task that also treats the union goes through: the classes, then their union as a
-// binning of one class (Whole) if it is not one of them. For the fit cells PurityTask declares and the fit-model dump.
+// binning of one class (Whole) if it is not one of them. For the fit cells DataCorrectionTask declares and the
+// fit-model dump.
 inline std::vector<std::vector<double>> ClassesAndUnion(std::span<const double> multBinning)
 {
   std::vector<std::vector<double>> binnings{{multBinning.begin(), multBinning.end()}};

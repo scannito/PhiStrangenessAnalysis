@@ -462,9 +462,9 @@ class EfficiencyCalculator
     // With TOF: where the producer uses the TOF in the PID, a property of the pT bin, the TOF window applies and a pion
     // beyond the nσ_TOF axis is out of the denominator, as one beyond nσ_TPC's; below the threshold the TOF is no part
     // of the selection and the pion is counted whatever its nσ_TOF, as the fit of nσ_TPC alone sees it in the data
-    // (purity_task's pi_tpc). The rule is asked of every pT bin a pion is counted in: a threshold inside one stops the
-    // run. The cells of the under- and overflow of the nσ axes are among those visited (a THnSparse stores them, at
-    // coordinate 0 or N + 1).
+    // (data_correction_task's pi_tpc). The rule is asked of every pT bin a pion is counted in: a threshold inside one
+    // stops the run. The cells of the under- and overflow of the nσ axes are among those visited (a THnSparse stores
+    // them, at coordinate 0 or N + 1).
     std::array<int, Inputs::kDimensions> idx{};
     for (Long64_t i = 0; i < h4->GetNbins(); ++i) {
       const double w = h4->GetBinContent(i, idx.data());

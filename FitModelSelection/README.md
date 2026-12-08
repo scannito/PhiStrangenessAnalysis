@@ -31,7 +31,7 @@ The period's purity block and three φ blocks must exist in `JSONConfigs/`. From
 environment:
 
 ```bash
-FitModelSelection/run.sh 2026_LowIRag purity_task_2026_lowIRag_updated \
+FitModelSelection/run.sh 2026_LowIRag data_correction_task_2026_lowIRag_updated \
   phi_fit_task_offline_efficiency_2026_lowIRag_updated phi_fit_task_online_efficiency_2026_lowIRag_updated \
   phi_fit_task_online_efficiency_2026_strange_injected_lowIRag_updated JSONConfigs/fitConfig_2026_HighIRac.json
 ```

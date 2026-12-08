@@ -17,7 +17,9 @@
 class CorrelationWPDGTask : public CorrelationTaskBase
 {
  public:
-  std::string GetName() const override { return "correlation_wpdg_task"; }
+  // The task's name, spelled once: GetName() and its prefix in the registry (WorkflowManager)
+  inline static const std::string kName{"correlation_wpdg_task"};
+  std::string GetName() const override { return kName; }
 
   void Init(const rapidjson::Value& taskConfig, const AnalysisSettings& globalSettings) override
   {

@@ -80,9 +80,9 @@ only during the run.
 | Task | Canvases | In one run | Kind | Derivable from the files |
 |---|---|---|---|---|
 | `PhiFitTask` | `cFit_Phi_<cell>`: mass fit, model, pulls | 70 | diagnostic | no: the RooFit model and the fitted parameters are not saved (`FitQuality` records the fit's status, not its parameters) |
-| `PurityTask` | `cFit_<key>_<cell>[_sourceBinning]` | 2020 | diagnostic | no, as above |
+| `DataCorrectionTask` | `cFit_<key>_<cell>[_sourceBinning]` | 2020 | diagnostic | no, as above |
 | | `canvas<key>Purity[_sourceBinning]`, purity per multiplicity class | 10 | summary | yes |
-| `MCTask` | `c_<particle>_{Efficiency,SignalLoss}[_sourceBinning]` | ~20 | summary | yes |
+| `MCCorrectionTask` | `c_<particle>_{Efficiency,SignalLoss}[_sourceBinning]` | ~20 | summary | yes |
 | | `c_<particle>_SignalLossOverEventLoss[...]` | ~10 | summary | yes: the ratio is written since 10 November (`SigLossOverEvLoss/MultBin` since 2 December) |
 | | `c_Pi_WindowEfficiency`, with `nsigma_window` (since 1 December) | 1 | summary | yes |
 | `CorrelationTask`, `CorrelationWPDGTask` | `cSpectra_<p>_dy<dy>` | 12 | summary | yes |
@@ -101,7 +101,7 @@ What they weigh, on disk: `Purity.root` 15.0 MB of canvases against 0.2 MB of ev
   a fit leaves a record of its parameters (Part II, II.2.4), a separate piece of work.
 - **The summaries couple each task internally**: a canvas is created in one place (`Init`, `SetupTrendHistograms`)
   and found again by name to be drawn on (`RequireCanvas`, `GetCanvas`), in six families of `CorrelationTaskBase`,
-  three of `MCTask` and one of `PurityTask`. Task B of this section would hold most of them.
+  three of `MCCorrectionTask` and one of `DataCorrectionTask`. Task B of this section would hold most of them.
 
 ### Plots: deterministic components, composed (decided 3 November 2026)
 
@@ -147,7 +147,7 @@ data, and a TBrowser reader sees no change; redrawing an old file in a new style
 chain, with a file of its own, was considered and set aside: a second file, a block in every chain, and plots that
 outlive their data when a producer is rerun alone.
 
-**Before the summaries move** (done on 3 November, in main since 10 November): `MCTask` writes the signal loss over the event
+**Before the summaries move** (done on 3 November, in main since 10 November): `MCCorrectionTask` writes the signal loss over the event
 loss as a histogram (`SigLossOverEvLoss/MultBin`, computed by `EfficiencyCalculator::DivideByEventLoss`; it existed only in a
 canvas); the style left the written objects: it goes on the drawn copy, `CanvasManager::DrawStyledCopy`, and
 `EfficiencyCalculator` lost its `color` parameter. Not yet: the colours still live in `AnalysisSettings` and are chosen
@@ -157,10 +157,10 @@ that family decides it. The summaries then move one family at a time,
 each step checked for identical data and, since `CompareRootFiles` skips canvases, for identical histograms inside
 the old and the new canvases.
 
-**What stays as it is:** the mass-fit canvases (`PhiFitTask`, `PurityTask`), drawn from the model as it was fitted.
-They can leave only once a fit leaves a record from which its model is rebuilt by the same function that built it
-(Part II, II.2.4); rebuilding it from `fitConfig.json` could draw a curve other than the one fitted, with
-no error. If the 15 MB of `Purity.root` matter before then, a key switches them off.
+**What stays as it is:** the mass-fit canvases (`PhiFitTask`, `DataCorrectionTask`), drawn from the model as it was
+fitted. They can leave only once a fit leaves a record from which its model is rebuilt by the same function that built
+it (Part II, II.2.4); rebuilding it from `fitConfig.json` could draw a curve other than the one fitted, with no error.
+If the 15 MB of `Purity.root` matter before then, a key switches them off.
 
 **`phiplot`** (branch `plot-on-demand`, deleted on 4 November without being merged) was not taken further: its
 catalog parsed names back (written when they carried an index). The thin specification over the components that this
@@ -196,7 +196,7 @@ responsibility to a class that already has too much.
 
 ## 3. DynamicRooFitter: what it does not do yet
 
-`DynamicRooFitter` is the only fitter, used by both `PhiFitTask` and `PurityTask`;
+`DynamicRooFitter` is the only fitter, used by both `PhiFitTask` and `DataCorrectionTask`;
 how the TF1-based `FitPhiSignalAndBkg` came to be retired is in `DESIGN_HISTORY.md`.
 What follows is what the engine still lacks.
 
@@ -299,7 +299,7 @@ $$\text{Model} = N_{\text{sig}} \cdot \text{sigPdf} + N_{\text{bkg}} \cdot \text
 
 ### Future direction: RooWorkspace persistence (Decoupling Fit from Extraction & Systematics)
 
-Currently, `PhiFitTask` and `PurityTask` execute the MINUIT fitting (`DoFit()`) and the yield/purity
+Currently, `PhiFitTask` and `DataCorrectionTask` execute the MINUIT fitting (`DoFit()`) and the yield/purity
 extraction (`ExtractYieldsAndPurity()`) in a single pass in memory. If an analyst wants to vary the
 integration window ($N\sigma$ vs fixed range, sideband boundaries) or perform systematic variation
 studies on the signal extraction, the entire compute-intensive fitting loop over hundreds of $(p_T, \text{mult})$
@@ -322,7 +322,7 @@ bins must be re-executed from scratch.
 ### Future direction: Fit quality monitoring, convergence diagnostics, and evaluation error handling
 
 Currently, `DynamicRooFitter::DoFit()` returns `fitResult->status()`, but downstream tasks (`PhiFitTask`,
-`PurityTask`) do not systematically track convergence codes, covariance matrix quality, or parameter
+`DataCorrectionTask`) do not systematically track convergence codes, covariance matrix quality, or parameter
 boundary behavior across batch fits.
 
 A baseline from the measurement in `DESIGN_HISTORY.md` (*The fitter is built once per
@@ -332,14 +332,14 @@ fitted, `status` is 0 for 28 of 340 (`k0s`), 126 of 260 (`xi`) and 16 of 360 (`p
 it is **3** for 310, 134 and 338 of them, and 304, 303 or 1 for a handful (3 in total per
 cell would mean, in MINUIT's codes, an estimated distance to the minimum above the
 tolerance). Nothing reads these values today. **Caution before drawing a conclusion:**
-those fits are per *source* bin, not the merged analysis bins `PurityTask` fits, and the
+those fits are per *source* bin, not the merged analysis bins `DataCorrectionTask` fits, and the
 per-bin overrides in `fitConfig.json` are keyed by the analysis index, so some cells used a
 different override than the real run would; and it was not checked whether status 3 means a
 bad fit here or the usual outcome of this setup. The number says only that the status
 cannot be left unread: if it is the usual outcome, the audit described below has to be
 tuned so that it does not flag 90% of the fits.
 
-**Recorded since 21 October 2026.** Every fit of `PhiFitTask` and `PurityTask` now leaves a row in
+**Recorded since 21 October 2026.** Every fit of `PhiFitTask` and `DataCorrectionTask` now leaves a row in
 `{binning_name}/FitQuality` (README, *Fit quality*): the raw status, covQual, edm, minNll, invalid evaluations and
 parameters at a limit, and one warning per section and binning with what is flagged. Nothing reads it yet to decide
 anything; what follows is still open, and the first run says how much there is. Purity 2024, analysis binning:
@@ -495,8 +495,8 @@ but a ROOT message that matters would pass the same way. A `SetErrorHandler` tha
 `HYConfigs/CCDB/h2EffMapsUpload.yaml`; why it is built as it is, in `DESIGN_HISTORY.md`, *The CCDB uploader*. It
 replaces `Macros/uploadToCCDB.C`, whose defects (two datasets on one path, nothing checked, everything hard-coded) were
 listed here on 21 October. Each object carries metadata saying where it comes from (MC train and wagon, framework
-commit, when it was made, correction mode, a hash of its content), read from the provenance `mc_task` now writes into
-every file for the CCDB next to `ccdb_object` (`RootIO::WriteCcdbFile`). Open:
+commit, when it was made, correction mode, a hash of its content), read from the provenance `mc_correction_task` now
+writes into every file for the CCDB next to `ccdb_object` (`RootIO::WriteCcdbFile`). Open:
 
 - **The first real upload was made on 2 December 2026** (upload id `f1564b77fcb3`): the 14 maps of the `_epswin` blocks
   (2026 general-purpose MC of 2 December, seven particles, HighIR and LowIR by run range) to
@@ -508,8 +508,8 @@ every file for the CCDB next to `ccdb_object` (`RootIO::WriteCcdbFile`). Open:
   by run range, read with `perPeriodEfficiency` (section 13), covers every period, LHC26ah included, which falls
   inside the LowIR range and is not analysed. The macro's other targets (`pp26_updated`, `pp26/perIR_Updated`) are
   not carried over.
-- **Not uploaded:** the 3D maps (`h3EffMap`) and the purity maps (`h2PurityMap*`), which `purity_task` also writes as
-  files for the CCDB, with their provenance since the same day.
+- **Not uploaded:** the 3D maps (`h3EffMap`) and the purity maps (`h2PurityMap*`), which `data_correction_task` also
+  writes as files for the CCDB, with their provenance since the same day.
 - **The other half of the trace:** from a data train to the object it read. The train record has the path
   (`ccdbEfficiencyPath`), not the object; `ccdb->get` returns the newest object valid when the job ran. A lookup of
   the path as it was when the train ran, written into the train record by `downloadHYOutput.py`, would close it;
@@ -548,9 +548,9 @@ leave "not extrapolated" to `warnIfEmpty`; as it stands it tells the reader to t
 
 **The `WTrigger` corrections are the minimum-bias ones** (27 November 2026). The data blocks
 `correlation_task_online_efficiency_no_phi_*` correct the associated yields of φ-triggered events with the event loss
-and the signal loss / event loss of `*_WTrigger_*_Corrections.root`, made by `mc_task` from the `WTrigger` MC trains
-(`eventSelectionType` 1, `processMCRecoWPhi`, `processMCGenWPhi`): both are meant to be measured in events with a φ.
-No `WTrigger` train applied the φ condition, on either side. Measured on all 34 `WTrigger` outputs downloaded through
+and the signal loss / event loss of `*_WTrigger_*_Corrections.root`, made by `mc_correction_task` from the `WTrigger` MC
+trains (`eventSelectionType` 1, `processMCRecoWPhi`, `processMCGenWPhi`): both are meant to be measured in events with a
+φ. No `WTrigger` train applied the φ condition, on either side. Measured on all 34 `WTrigger` outputs downloaded through
 `effBatchDownload.yaml` (20 July to 23 November, pp and pp_ref): in every one of the 22 that have a no-trigger twin the
 event loss and the ratio match the twin to the third or fourth digit (2026 HighIRac, 22 October: 0.6631 and 1.149 for
 the K0S, against 0.6634 and 1.149), and the task counts all the selected reconstructed events (1.17·10⁹) while the
@@ -591,7 +591,7 @@ multiplicity than the φ (not measured), so the two classes would differ in mult
 and event loss depend on. A train with more statistics can show whether the difference is visible.
 
 What follows, in order: the `WTrigger` MC trains are rerun with the merged code (`36fded884`) and `trueGenPhi` 0 (done:
-train 818910 of 2 December, general-purpose 2026 only, read by the `_epswin` blocks, whose φ trigger works); `mc_task`
+train 818910 of 2 December, general-purpose 2026 only, read by the `_epswin` blocks, whose φ trigger works); `mc_correction_task`
 is rerun on the `WTrigger` blocks (done for `_epswin`) and the `no_phi` blocks after it (with the data trains of
 December). The `_updated` `WTrigger` blocks still read the trains of 22 October. The data trains do not change: every data consumer of the correlation, `OnlineEfficiencyNoPhi`
 included, runs with `eventSelectionType` 0, the sideband subtraction; 1 is only for the `WTrigger` MC trains, whose
@@ -1275,8 +1275,8 @@ without extrapolation next to one with it, including a ratio of an extrapolated 
 a plain denominator (`numHasExtrap` / `denHasExtrap`). That is a real feature and should
 survive. Today it is not exercised: `associated_particles` is `[K0S, Xi, Omega, Pi]` (`_updated`) and
 `extrapConfig.json` has exactly those four sections, so nothing is skipped. The Λ, an associated species of
-`mc_task` since 23 November, has no section: the day it enters `associated_particles` it would not be extrapolated,
-with one `[INFO]` line, unless a section is added.
+`mc_correction_task` since 23 November, has no section: the day it enters `associated_particles` it would not be
+extrapolated, with one `[INFO]` line, unless a section is added.
 
 The cost of the implicit model is the case this framework is built against: a typo in
 `extrapConfig.json` (`K0s` for `K0S`) switches extrapolation off for that particle with one
@@ -1323,7 +1323,7 @@ identical. Proposed on 21 October 2026, left for later by the owner.
 
 **Purely static classes that would read better as namespaces.** `EfficiencyCalculator`
 is ten `static` functions, no data member, nothing private, and a deleted constructor
-(commented "Purely static class"); only `MCTask` uses it. A class used that way is a
+(commented "Purely static class"); only `MCCorrectionTask` uses it. A class used that way is a
 namespace in a more elaborate form: it gives no encapsulation because there is no state
 and no private part, and it is out of step with the other stateless utilities
 (`AnalysisConstants`, `BinningUtils`, `HistogramUtils`, `RootIO`, `RunEnvironment`,
@@ -1456,8 +1456,8 @@ is nothing more than `gDirectory->WriteTObject(this, name, "OverWrite", bufsize)
 key without touching the global state, and leaves `gDirectory` where the caller had it: the same reason that
 makes canvas names unique and every `TF1` owned (CLAUDE.md). `RootIO::WriteCcdbFile` is the first place that
 does it, by the owner's choice; the other writes are worth moving the same way where they are touched for another
-reason (about 40 `Write` calls, in `CorrelationCalculator`, `CorrelationTaskBase`, `PhiFitTask`, `MCTask`,
-`PurityTask`, `CanvasManager`, `FitQualityRecorder`; not every `cd()` is a write). The thing to
+reason (about 40 `Write` calls, in `CorrelationCalculator`, `CorrelationTaskBase`, `PhiFitTask`, `MCCorrectionTask`,
+`DataCorrectionTask`, `CanvasManager`, `FitQualityRecorder`; not every `cd()` is a write). The thing to
 check at each: a `TCanvas` or a `TTree` writes differently from a histogram, and the output must stay identical
 (`CompareRootFiles`).
 
@@ -1556,7 +1556,7 @@ warning too (`TrainConfig::MapErrorAddedPerEntry`), **temporary**: it goes once 
 the O2Physics task without the per-entry map error (its commit 15646e3d1, not merged upstream yet). Next steps:
 the online windows against the offline ones (done, below, for the associated species and the phi),
 which map version a train read (the record has only `ccdbEfficiencyPath`), and a stamp for the MC maps. *Since 16
-November 2026* `mc_task` records the production of its MC input (`train_config_mc_<particle>`, `train_config_mc_event_loss`
+November 2026* `mc_correction_task` records the production of its MC input (`train_config_mc_<particle>`, `train_config_mc_event_loss`
 in the provenance of `Corrections.root`, or "none"); nothing in it is compared yet. The per-particle files uploaded to
 CCDB (`h2EffMap*.root`) carry the same provenance since 16 November, and the uploader puts the facts that identify
 them into each object's CCDB metadata (`Macros/uploadToCCDB.py`); which object a train read is still open. Summed
@@ -1570,9 +1570,9 @@ objects.
 The windows to compare (the owner, 14 November 2026): the mass window of the **correlation** device
 (`rangeMK0sSignal`, `rangeMXiSignal`, `rangeMOmegaSignal` in `phiStrangeCorrelation`, applied by `isAssocValid` when
 `select{K0S,Xi,Omega}InSigRegion` is on, in the ΔY-vs-Δφ mode) against the integration window of the purity fit of
-`purity_task` for the same species. The purity divides the counted sample only if the two are the same. The
+`data_correction_task` for the same species. The purity divides the counted sample only if the two are the same. The
 producers' own `rangeMK0sSignal` and `rangeMLambdaSignal` (`phiStrangeCorrelator.cxx`) are declared and never
-used: not the window to compare. *Since 15 November 2026* this is checked: `purity_task` writes, next to each
+used: not the window to compare. *Since 15 November 2026* this is checked: `data_correction_task` writes, next to each
 purity, the window each of its bins was integrated in (`h1<key>PurityWindow{Low,High}_<class>`, one `TH1D` per edge
 on the purity's axis, error 0; `FitResults::signalWindow`), and the correlation task compares it, cell by cell, with
 the online window of the species (`CheckPurityWindow`), equal within the edge tolerance or the run stops naming
@@ -1607,7 +1607,7 @@ online signal window (`onlinePhiMassWindows`, already read for this task). Point
 - **The efficiency and the mass window** (the owner, 15 November 2026: to be thought through). *Since 1 December
   2026, for the π:* the map is counted without the n σ window and the spectrum divided by its window efficiency
   ε_win (section 13, *The ε_win design*). *For the strange species and the φ:* still open, as below. The pairs are counted in the online mass window of the associated species, and the purity describes
-  that window; the efficiency maps of `mc_task` come from the default wagon (`mc_base_path`
+  that window; the efficiency maps of `mc_correction_task` come from the default wagon (`mc_base_path`
   `phi-strange-correlation/`), with no window. What was found:
   - In O2Physics `processParticleEfficiency` passes the reconstructed K0S, Λ, Ξ, Ω through `isAssocValid`, the
     function of the pairs: with ΔY-vs-Δφ and `select...InSigRegion` on, `h4...MCReco` is filled only in the window
@@ -1712,7 +1712,7 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
 
 ### Where the two sides touch
 
-1. **The efficiency maps.** `MCTask` produces them, `uploadToCCDB` puts them in CCDB, the O2Physics task reads
+1. **The efficiency maps.** `MCCorrectionTask` produces them, `uploadToCCDB` puts them in CCDB, the O2Physics task reads
    them. The axis order must agree: 3D = (multiplicity, pT, y), 2D = (pT, y), as `BoundEfficiencyMap` reads
    them. Nothing checks it. The bin errors matter too: the online propagation uses them.
 2. **Where a correction is applied.** The efficiency of a particle is applied online (`applyEfficiency`,
@@ -2055,7 +2055,7 @@ nσ and had no PID in its efficiency.
 
 **What the framework has to do.** *Done (1 December 2026):* item 3 and the first check of item 5 (the map against
 the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, and the checks that wait for item 1.
-1. **Purity of the counted sample** (`purity_task`, new `hist_name` keys):
+1. **Purity of the counted sample** (`data_correction_task`, new `hist_name` keys):
    - below the threshold, the TPC fit over all the tracks: `NoTOF` plus the TPC projection of the 2D, which is what
      `pi_tpc` does today on the old histogram;
    - above the threshold, the 2D: the band $|n\sigma_{TOF}| <$ `pidTOFMax` projected and nσ_TPC fitted over the whole
@@ -2072,7 +2072,7 @@ the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, a
    fallback and as the comparison: data/MC is the window's systematic). It is legitimate because the window's efficiency is a property of the track (TPC and
    TOF response), not of the pair. It may depend on multiplicity (TOF mismatch grows with occupancy); the
    histograms have the multiplicity axis.
-3. **`mc_task`**:
+3. **`mc_correction_task`**:
    - the π map from `h4PiMCReco` of a wagon with `selectPionInSigRegion` off;
    - the selection the map was counted with, stamped next to it (the check of item 5);
    - $\varepsilon^{MC}_{win}$, written next to the map as a histogram with real edges, for the fallback and the comparison.
@@ -2098,12 +2098,12 @@ the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, a
          old rule when the record has `tofPIDThreshold`). The producer's own `pidTPCMax`/`pidTOFMax` are arrays of
          the K/p rejection, not the window.
      - **Both sides call it.** The correlation tasks on their data devices, inside `CheckOnlineMassWindows`, through
-       `SameOnAllDevices`; that also requires the threshold to be the same on every data device. `mc_task` on the
-       device of its MC input, writing the facts as `TParameter`s next to the π maps of `Corrections.root`, per
+       `SameOnAllDevices`; that also requires the threshold to be the same on every data device. `mc_correction_task` on
+       the device of its MC input, writing the facts as `TParameter`s next to the π maps of `Corrections.root`, per
        particle (`input_mc_file` may differ per particle).
-     - **`mc_task` records, the correlation task decides.** What the map must hold depends on whether ε_win is
-       applied, a setting of the correlation block: a key in the mc block would be a second copy of it, and could
-       not prove that the `Corrections.root` read came from that run.
+     - **`mc_correction_task` records, the correlation task decides.** What the map must hold depends on whether ε_win
+       is applied, a setting of the correlation block: a key in the mc block would be a second copy of it, and could not
+       prove that the `Corrections.root` read came from that run.
      - **The rule.** The producer facts are always equal between MC and data: the map's selection is the pairs'.
        The window facts are equal while no ε_win is applied; after the switch the rule becomes "the map has no
        window, and ε_win's window is the pairs'". The same stamps serve both.
@@ -2127,10 +2127,10 @@ the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, a
 6. **Online efficiency.** If the π efficiency is ever applied online (`applyEfficiency`), the map uploaded must be
    the one without the window, and ε_win is applied here; the pair weight still factorises.
 
-**The order of the switch.** Planned as framework first, then the switch: `mc_task` reads the π map from the default
-wagon and applies no ε_win, which is right only while that wagon has `selectPionInSigRegion` on, and the other order
-lowers the π yields by the window's efficiency (about 3 % below 0.5 GeV/c, 8-10 % above). The owner turned the switch
-first (30 November 2026), for the MC trains of the efficiency maps that run now, on no data:
+**The order of the switch.** Planned as framework first, then the switch: `mc_correction_task` reads the π map from the
+default wagon and applies no ε_win, which is right only while that wagon has `selectPionInSigRegion` on, and the other
+order lowers the π yields by the window's efficiency (about 3 % below 0.5 GeV/c, 8-10 % above). The owner turned the
+switch first (30 November 2026), for the MC trains of the efficiency maps that run now, on no data:
 1. the default MC wagon (`CorrelationEff`, pp and pp_ref) has `selectPionInSigRegion` = 0; `_TightAssoc` stays on,
    and its π is counted as before (it differs from the default only in the windows of the strange species).
    `h4PiMCReco` there divided by the default's is the MC window counted on the pairs' own selection, a closure of
@@ -2140,9 +2140,9 @@ first (30 November 2026), for the MC trains of the efficiency maps that run now,
 3. online nothing checks it (item 5, "when it fires"). With ε_win applied here (*ε_win and the data trains* below)
    the online π map is the one without the window, and what has to be guaranteed is that ε_win (from data, or
    $\varepsilon^{MC}_{win}$ as the fallback) is applied to every π corrected online; a map with the window, from `_TightAssoc`
-   (which needs a π map read from another subwagon than the other particles', `mc_base_path` being one per `mc_task`
-   block), is the alternative only for an online correction with no ε_win here (no longer an alternative now: *The
-   ε_win design* below);
+   (which needs a π map read from another subwagon than the other particles', `mc_base_path` being one per
+   `mc_correction_task` block), is the alternative only for an online correction with no ε_win here (no longer an
+   alternative now: *The ε_win design* below);
 4. the data wagons keep the switch on: the pairs are counted in the window, only the efficiency changes.
 
 **ε_win and the data trains** (30 November 2026, decided with the owner). *Done on 2 December:* the maps per
@@ -2202,15 +2202,15 @@ before the long one (one period's ε_win for all of them); and splitting the wag
 
 **The ε_win design** (1 December 2026, put to both review agents with a neutral brief and decided with the owner).
 *Done:* the MC side, steps 1-4 (`4e29260`, `5d6a6a7`, `ba16dfd`). *Done (8 December):* ε_win from data in
-`purity_task` (`pion_window`, *How purity_task measures it* below) and the correlation side (`"source": "data"`). It
-replaces, where they differ, item 5's *When it fires* and *The purity against the window*, and item 3
-of *The order of the switch*.
+`data_correction_task` (`pion_window`, *How data_correction_task measures it* below) and the correlation side
+(`"source": "data"`). It replaces, where they differ, item 5's *When it fires* and *The purity against the window*, and
+item 3 of *The order of the switch*.
 
 - **Where ε_win comes from.**
-  - **Data: `purity_task`**, from the same fits as the π purity (item 1), written into `Purity.root` under
+  - **Data: `data_correction_task`**, from the same fits as the π purity (item 1), written into `Purity.root` under
     `{binning_name}` as a histogram with real edges next to the purity. Not a new task (it would redo the same fits),
     not the correlation task (every consumer of a period would repeat them, and RooFit would enter it).
-  - **MC: `mc_task`**, $\varepsilon^{MC}_{win}$ counted on the producer's `RecMC` histograms (item 3 above: `NoTOF` plus the
+  - **MC: `mc_correction_task`**, $\varepsilon^{MC}_{win}$ counted on the producer's `RecMC` histograms (item 3 above: `NoTOF` plus the
     2D, inside the window), written next to the π map so that both come from one MC production. A count, no fit:
     the MC knows which tracks are π. Its error is binomial (`"B"`), the numerator being a subset of the denominator.
 - **Where it is applied: on the spectrum, cell by cell, as the purity** (`h1Spectrum->Divide`, next to the
@@ -2219,8 +2219,8 @@ of *The order of the switch*.
   lost. In the base class, because the WPDG closures need $\varepsilon^{MC}_{win}$ too.
 - **The configuration.** One key in `corrections.particles.Pi` choosing the source, `"data"` or `"mc"`, accepted for Pi
   only, recorded in the provenance. Written (1 December, with the owner) as `"window_efficiency": {"source": "mc",
-  "mult": "binned"}`: `mult` because mc_task writes $\varepsilon^{MC}_{win}$ per class and for the union, and the choice changes
-  a number; `"data"` is accepted as a value and refused until purity_task writes ε_win. It counts as a correction in the "no correction"
+  "mult": "binned"}`: `mult` because mc_correction_task writes $\varepsilon^{MC}_{win}$ per class and for the union, and the choice changes
+  a number; `"data"` is accepted as a value and refused until data_correction_task writes ε_win. It counts as a correction in the "no correction"
   test and not as an efficiency, or every π corrected online would read as corrected twice. A block whose π is
   corrected online (today `"corrections": null`) gets a `corrections` block holding that key alone.
 - **The window $\varepsilon^{MC}_{win}$ is counted in: an explicit key in the `mc` block**, written as a stamp next to
@@ -2228,11 +2228,11 @@ of *The order of the switch*.
   `pidTOFMax`: with `selectPionInSigRegion` 0 those options act on nothing, and nobody has a reason to keep an inert
   option aligned with the data. Not the "configuration key checked by each side" rejected in item 5: one side writes
   it, stamped, and the other compares the stamp.
-- **The window of the purity and of ε_win from data: one scalar stamp, `PionSelection`**, which `purity_task` takes
-  from the train record of its input (one function of `TrainConfig`, item 5) and the correlation task compares with
-  its pairs'. Not per-cell windows copied into `fitConfig`: the π window is one number per production, and a wrong
-  `integration_range` would integrate in the wrong window with no error. `PionSelection` is split in two, the
-  producer's facts (TOF rule, threshold, `cfgIsTOFChecked`) and the window.
+- **The window of the purity and of ε_win from data: one scalar stamp, `PionSelection`**, which `data_correction_task`
+  takes from the train record of its input (one function of `TrainConfig`, item 5) and the correlation task compares
+  with its pairs'. Not per-cell windows copied into `fitConfig`: the π window is one number per production, and a wrong
+  `integration_range` would integrate in the wrong window with no error. `PionSelection` is split in two, the producer's
+  facts (TOF rule, threshold, `cfgIsTOFChecked`) and the window.
 - **The rule: the window is corrected exactly once.** It replaces `CheckPionMapSelection`. When the pairs are counted
   in the window, exactly one of {the π map has the window, ε_win is applied} holds, and ε_win's window is the pairs';
   when they are not, neither holds. The π map is the offline one (its stamp) or the online one (no window, guaranteed
@@ -2256,13 +2256,13 @@ of *The order of the switch*.
     counted in |nσ_TPC| < 3, |nσ_TOF| < 3 (every record, 456 of them). Three ways: under that root the online π map
     holds that window, compared with the pairs'; under `Users/s/scannito/EffMaps/` (the owner's choice), where only
     `uploadToCCDB.py` writes, it is without the window, the script refusing any target elsewhere as well as a π map
-    with the window or without the stamp (`PionSelection` in the π's `h2EffMap` file, written by `mc_task`); any
-    other path stops the run, as not known. Roots and not lists of paths: a path missing from a list would be read as
-    what it is not. The producer's TOF rule of the online map cannot be compared with the pairs' (a warning).
+    with the window or without the stamp (`PionSelection` in the π's `h2EffMap` file, written by `mc_correction_task`);
+    any other path stops the run, as not known. Roots and not lists of paths: a path missing from a list would be read
+    as what it is not. The producer's TOF rule of the online map cannot be compared with the pairs' (a warning).
     Rejected: a key in the correlation block saying what the online map holds (an assertion nothing checks); the task
     writing the CCDB metadata of the map it read into its output (the only real link between a train and a map, an
-    O2Physics change, possible later). Left: an upload by hand under the new root (`uploadToCCDB.C`, which would
-    have put maps without the window under the old root, was deleted after the script's first real upload, 2 December).
+    O2Physics change, possible later). Left: an upload by hand under the new root (`uploadToCCDB.C`, which would have
+    put maps without the window under the old root, was deleted after the script's first real upload, 2 December).
 - **The period of `Purity.root`: a stamp of the production's identity** (from the train record of its input),
   compared by the correlation task with its own input's. ε_win is per period, and nothing says today that
   `Purity.root` is the period's; the purity has the same hole, and this closes both.
@@ -2281,17 +2281,17 @@ of *The order of the switch*.
     (`PionWindowInputs::DenominatorBins`); in MC the TOF overflow is cut only where the TOF is in the PID. On LowIRae
     $\varepsilon^{MC}_{win}$ moved by +0.8 % (+1.9 % in 70-100 %).
 - **`pi_tof` as it is today** (TOF over every track) goes, as item 1 says.
-- **How purity_task measures it: `pion_window`** (5 December 2026). The selection (window, TOF rule) is the pairs',
-  the same on every `phi-strange-correlation` device of the input's train record, and must have the TOF required and
-  in the PID from one threshold (`minPtTOFInPID`): those are the two samples the fits describe. Three purities are
+- **How data_correction_task measures it: `pion_window`** (5 December 2026). The selection (window, TOF rule) is the
+  pairs', the same on every `phi-strange-correlation` device of the input's train record, and must have the TOF required
+  and in the PID from one threshold (`minPtTOFInPID`): those are the two samples the fits describe. Three purities are
   fitted from the producer's `h4PionTPCTOFnSigma` and `h3PionTPCnSigmaNoTOF`, each at every pT bin, so that one
-  fitConfig section holds for all of them: `pi_tpc` (nσ_TPC of every pion), `pi_tof_in_tpc` (nσ_TOF of those with TOF
-  in the TPC window), `pi_tpc_in_tof` (nσ_TPC of those in the TOF window). Each must fit the producer's whole nσ axis
-  and integrate the pairs' window as a fixed range, checked in Init on every cell. What is written is the π as
-  counted, bin by bin on its side of the threshold: purity `pi` next to the others, ε_win where `mc_task` writes
+  fitConfig section holds for all of them: `pi_tpc` (nσ_TPC of every pion), `pi_tof_in_tpc` (nσ_TOF of those with TOF in
+  the TPC window), `pi_tpc_in_tof` (nσ_TPC of those in the TOF window). Each must fit the producer's whole nσ axis and
+  integrate the pairs' window as a fixed range, checked in Init on every cell. What is written is the π as counted, bin
+  by bin on its side of the threshold: purity `pi` next to the others, ε_win where `mc_correction_task` writes
   $\varepsilon^{MC}_{win}$ and under its names, and the selection as the `PionSelection` stamp; no window edges for `pi`
-  (the window is 2D above the threshold, and the stamp records it) and no CCDB map for the three fits. Required in
-  every purity block, `null` for none. `purity_base_settings_epswin` copies the strange entries of its parent, an
+  (the window is 2D above the threshold, and the stamp records it) and no CCDB map for the three fits. Required in every
+  purity block, `null` for none. `data_correction_base_settings_epswin` copies the strange entries of its parent, an
   array being replaced whole: transitional, until `pi_tof` goes and `pion_window` moves into the parent.
 
 **Still outside: the K/p rejection.** It acts before every histogram of the producer, the new ones included, so
@@ -2376,11 +2376,11 @@ These are **opinions, not decisions**: nothing here is agreed, planned or starte
 entry of Part I, the entry is named; Part I stays the place for what has been decided. Numbers in this part
 (2.4, 3.6) are its own sections, II.2.4 and II.3.6.
 
-**What the opinions rest on.** I know well the fitter (`DynamicRooFitter`), the purity step (`PurityTask`),
+**What the opinions rest on.** I know well the fitter (`DynamicRooFitter`), the purity step (`DataCorrectionTask`),
 the configuration layer (`JsonConfigHelpers`, the config managers, the global configs), the logger and the
 binning checks; I studied them closely during the RooFit research (`RooFitKnowledge/`). I know
-`CorrelationTaskBase`, `SpectrumExtrapolator`, `MCTask` and `ComparisonTask` (retired since) much less: on those, the
-remarks below are about structure, not about what the code computes.
+`CorrelationTaskBase`, `SpectrumExtrapolator`, `MCCorrectionTask` and `ComparisonTask` (retired since) much less: on
+those, the remarks below are about structure, not about what the code computes.
 
 **What I would not do: rewrite it.** The framework works and reproduces its results bit for bit (the purity
 step reproduces the archived files exactly, `RooFitKnowledge/11-...`). Everything below can be introduced
@@ -2528,7 +2528,7 @@ from inside the tasks.
 No raw `TFile*` (there is one in `ParticleTask`): a writer object that closes its file when it goes out of
 scope. `TH1::AddDirectory(false)` set once at start-up, so that no object lands in `gDirectory` by accident —
 the same mechanism behind the xRooFit bug found on 15 October (`RooFitKnowledge/11-...`: `xRooFit::minimize`
-caches fits in `gDirectory`, which inside `PurityTask` is the output file).
+caches fits in `gDirectory`, which inside `DataCorrectionTask` is the output file).
 
 ---
 
@@ -2732,7 +2732,7 @@ cells of 70, off precisely at low pT; `AsymptoticError(true)` gives x7.0, x6.5, 
 it is not meant for binned data. To choose: one of the two, or fit the unweighted counts and apply the efficiency after,
 as the offline wagon does. It matters for the online-efficiency consumers, which the data trains of December include.
 
-**B4. Regenerate the purities in the repository** (was 4.1): the per-period purities are made by the chain (`purity_task`
+**B4. Regenerate the purities in the repository** (was 4.1): the per-period purities are made by the chain (`data_correction_task`
 blocks `_updated`, union of the classes included) in the sandboxes; the repository's `DataFile/pp/DeltaY/Purities/` holds
 only the files of August (checked 2 December). To compare cell by cell with the archive (the harness of note 11 does it).
 

@@ -20,7 +20,7 @@ For the project owner. These supersede item 3 below where they disagree.
 
 ## FINAL CONCLUSIONS (final pass, 15 October 2026 evening; section 7; scratch `S2=/Users/scannito/alice/Analysis/RooFitKnowledge/scratch/study-final-12-11/`)
 
-1. **Project bug, confirmed and fixed in a scratch copy only.** `Codes/CorrelationTaskBase.h:578` reads every efficiency histogram with `RootIO::GetUniqueOrThrow<TH1F>`, but the current `Corrections/*_Corrections.root` written by MCTask hold TH1D. With efficiency on, the unmodified code stops at the first task: `Missing object 'h1PhiEfficiency_multIntegrated' in '../DataFile/pp/DeltaY/Corrections/2024_Corrections.root', or it is not a TH1F` [verified, `log-corr-orig.txt`]. Reading the object as `TH1` and converting a TH1D to TH1F bin by bin (22-line diff, `corr/fix.diff`) makes the whole Data chain run with "No warnings" [verified]. The owner should make reader and writer agree (read `TH1`, or have MCTask write TH1F) [inferred].
+1. **Project bug, confirmed and fixed in a scratch copy only.** `Codes/CorrelationTaskBase.h:578` reads every efficiency histogram with `RootIO::GetUniqueOrThrow<TH1F>`, but the current `Corrections/*_Corrections.root` written by MCCorrectionTask hold TH1D. With efficiency on, the unmodified code stops at the first task: `Missing object 'h1PhiEfficiency_multIntegrated' in '../DataFile/pp/DeltaY/Corrections/2024_Corrections.root', or it is not a TH1F` [verified, `log-corr-orig.txt`]. Reading the object as `TH1` and converting a TH1D to TH1F bin by bin (22-line diff, `corr/fix.diff`) makes the whole Data chain run with "No warnings" [verified]. The owner should make reader and writer agree (read `TH1`, or have MCCorrectionTask write TH1F) [inferred].
 2. **Downstream with efficiency ON, recommended procedure vs baseline purities** [verified, `res-cmpfinal-effon.txt`]. The spectra change exactly as before (P_new/P_old; K0S max 20.6%). The final quantities move less than with efficiency off:
 
    | quantity | efficiency off (section 5.1) max | efficiency on max | efficiency on p90 |
@@ -38,7 +38,7 @@ For the project owner. These supersede item 3 below where they disagree.
 
 1. **Baseline.** The project's unmodified purity step reproduces the archived `Purities/Data_2024_*`, `Data_2026_*` files and CCDB maps **bit for bit** for K0S, pi_tpc and pi_tof. Xi differs, as already known. [verified]
 2. **Why the escalation first disagreed with the harness.** `xRooFit::minimize` keeps a **fit cache in `gDirectory`**. That cache is keyed on the NLL name (`nll_model`), the parameter names and the constant parameters only, never on the data.
-   Inside PurityTask, `gDirectory` is the writable output file. Every escalated cell with the same model therefore got back the cached fit of an EARLIER cell, and the cache (`nll_model/...`) was written into the purity files.
+   Inside DataCorrectionTask, `gDirectory` is the writable output file. Every escalated cell with the same model therefore got back the cached fit of an EARLIER cell, and the cache (`nll_model/...`) was written into the purity files.
    The fix is `TDirectory::TContext noFitCache{nullptr}` around the xRooFit call. After it, all 353 escalated cells match the harness's `xrf` NLL (relative 1e-9) and the harness's choice. [verified]
    Flagged cells: **35 analysis / 85 source** (note 09 predicted 33/734 and 81; the difference is the 3 analysis cells that 09 excluded as S=0) [verified + inferred].
 3. **Purity changes, new procedure against the project's.** Analysis cells: |dP|>0.001 in 151 of 737, >0.01 in 71, >0.05 in 8. The new purity equals the harness's prediction (P7) in **every** non-NaN cell (|d|<1e-6). The shifts match 09's base-to-best prediction in cell and sign: of the 119 analysis cells that move by >0.001 in both, the sign agrees in 118. [verified]
@@ -54,16 +54,16 @@ For the project owner. These supersede item 3 below where they disagree.
 
 ---------------------------------------------------------------------------------------------------------------------------------
 
-## 1. What the purity step writes and who consumes it [source: PurityTask.h, WorkflowManager.h, CorrelationTask.h, CorrelationTaskBase.h, globalConfig*pp.json]
+## 1. What the purity step writes and who consumes it [source: DataCorrectionTask.h, WorkflowManager.h, CorrelationTask.h, CorrelationTaskBase.h, globalConfig*pp.json]
 
 Updated on 23 October 2026 to the chain as it is; the study in the sections below ran on the state of mid-October
 (one purity file per `output_file_suffix`, objects named by bin index, nothing of the fit stored), and its file and
 object names are those of that state.
 
-- **Tasks.** `globalConfigPuritypp.json` runs `purity_task_2026_highIR_updated` (input
-  `AnalysisResults_136_2026_HighIRac_PtMod_22ottobre.root`); `purity_task_2024` and `purity_task_2026` are in
-  `inactive_tasks`. Particles: k0s, xi, omega, pi_tpc, pi_tof. Each cell runs `DynamicRooFitter(...).DoFit()` and then
-  `ExtractYieldsAndPurity()`; `purityAndError` is the spectrum, and the status, covQual, EDM, NLL, counts and the
+- **Tasks.** `globalConfigPuritypp.json` runs `data_correction_task_2026_highIR_updated` (input
+  `AnalysisResults_136_2026_HighIRac_PtMod_22ottobre.root`); `data_correction_task_2024` and `data_correction_task_2026`
+  are in `inactive_tasks`. Particles: k0s, xi, omega, pi_tpc, pi_tof. Each cell runs `DynamicRooFitter(...).DoFit()` and
+  then `ExtractYieldsAndPurity()`; `purityAndError` is the spectrum, and the status, covQual, EDM, NLL, counts and the
   parameters at a limit of every fit are in the `FitQuality` tree (`FitQualityRecorder`, README *Fit quality*).
 - **Outputs** (`output_dir ../DataFile/pp/DeltaY/Purities/`):
   - `<prefix>Purity.root`, one file for every particle of the block (`IONames::kPurityFile`), containing:
@@ -77,7 +77,7 @@ object names are those of that state.
   `purity_sources` (k0s, xi, omega, pi_tpc). pi_tof is never read.
   `CorrelationTaskBase::GenerateSpectraAndTrends` then does `h1Spectrum->Multiply(hPurity)`: after the 1/N_trig and 1/(2 dy) normalisation, before the extrapolation, the trends and the ratios.
   This happens only if `apply_purity` is true. It is false in `correlation_base_settings` (`globalConfigBasepp.json`), and no configuration sets it true since the older `globalConfigDatapp_OnlineEffonly.json`, the only one that did, was deleted (22 October 2026).
-- **Consumer outside:** the CCDB maps are meant for O2 (comment in PurityTask: "O2 applies it to single candidates"). Section 5 shows that no O2Physics code reads them.
+- **Consumer outside:** the CCDB maps are meant for O2 (comment in DataCorrectionTask: "O2 applies it to single candidates"). Section 5 shows that no O2Physics code reads them.
 
 ## 2. The scratch copy and how to rerun [verified]
 
@@ -111,7 +111,7 @@ object names are those of that state.
 
 ## 3. Baseline against the archive [verified, `cmp.py dump-archive.tsv dump-base.tsv`]
 
-- The unmodified DoFit, through the whole PurityTask, reproduces the 7 Aug archive EXACTLY for K0S, pi_tpc and pi_tof: every cell of the analysis spectra, the source spectra and the CCDB maps of both files. Max |dP| = 0 and max |d error| = 0, with NaN positions identical.
+- The unmodified DoFit, through the whole DataCorrectionTask, reproduces the 7 Aug archive EXACTLY for K0S, pi_tpc and pi_tof: every cell of the analysis spectra, the source spectra and the CCDB maps of both files. Max |dP| = 0 and max |d error| = 0, with NaN positions identical.
 - Xi differs in all cells (max |dP| 0.11); not investigated here.
 - The new binary with `PHI_DOFIT_IMPROVED` unset (`run-newoff`) gives output byte-identical to the baseline dump, and the same logger summary.
 
@@ -127,7 +127,7 @@ Checked one difference at a time:
 - **Cause:** in the full run the same cell got -853252.
   - xRooFit's source (`roofit/xroofit/src/xRooFit.cxx`, lines 779-840 and 1429ff) caches every fit result in `gDirectory/<nll name>/`.
   - On the next `minimize` it returns a cached result if the floating parameter names and the constant-parameter values match. The data are not part of the key.
-  - In PurityTask `gDirectory` is the open, writable output file. Every escalated cell after the first with the same model (and the same fixed parameters) therefore received an earlier cell's fit.
+  - In DataCorrectionTask `gDirectory` is the open, writable output file. Every escalated cell after the first with the same model (and the same fixed parameters) therefore received an earlier cell's fit.
   - The study09 harness had the read-only input file as `gDirectory`: no cache could be written, hence no hit.
   - Proof: `run-newcache` (session 1 code) has 20 `nll_model` directories inside the purity files; `run-new` and `run-base` have none. Session 1's numbers are reproduced exactly by `run-newcache` (`dump`, `diag` identical).
 - **Fix:** `TDirectory::TContext noFitCache{nullptr}` around the xRooFit block.
@@ -256,10 +256,10 @@ Relative change new/base - 1 per bin, all six output files, three dy windows:
 ## 6. Problems found in the project (listed, not fixed)
 
 1. **The purity correction is off in the standard Data run** (`apply_purity: false` in `correlation_base_settings`), so the purity step changes no final number in the default chain [source].
-2. **The current Corrections files cannot be consumed by CorrelationTask** [verified; the cause is pinned down in section 7.1: `CorrelationTaskBase.h:578` `GetUniqueOrThrow<TH1F>` against TH1D in the files; a scratch fix makes the chain run]. `Corrections/2024_Corrections.root` (written 14 Oct 15:50) holds TH1D under `MoreFullDifferential/AccEff/MultBin` and has no `SigLoss` directory. CorrelationTask throws: `Missing object 'h1PhiEfficiency_multIntegrated' in '../DataFile/pp/DeltaY/Corrections/2024_Corrections.root', or it is not a TH1F`. MCTask now writes TH1D while `LoadCorrections` requires TH1F. The message comes from the first `runcorr` attempt, with efficiency on; that log was overwritten by the efficiency-off rerun. The Data chain with efficiency cannot run until the two agree.
-3. **The xRooFit fit cache** (section 4.1): anyone adopting note 09's escalation inside PurityTask must clear `gDirectory` around `minimize()`. Otherwise later cells silently get earlier cells' fits and the cache is written into the output files. This comes from ROOT, not from the project code, but the project's practice of keeping an output file as `gDirectory` while fitting makes it bite.
-4. **Nothing reads the fit status, covQual or EDM** in PurityTask/DynamicRooFitter. The baseline summary says "No warnings" while 63k RooFit lines are logged and most fits are status 3 [verified].
-5. **The purity map has no consumer in O2Physics**, although PurityTask's comment says O2 applies it per candidate. pi_tof maps and spectra are written but `purity_sources` never reads pi_tof [verified search / source].
+2. **The current Corrections files cannot be consumed by CorrelationTask** [verified; the cause is pinned down in section 7.1: `CorrelationTaskBase.h:578` `GetUniqueOrThrow<TH1F>` against TH1D in the files; a scratch fix makes the chain run]. `Corrections/2024_Corrections.root` (written 14 Oct 15:50) holds TH1D under `MoreFullDifferential/AccEff/MultBin` and has no `SigLoss` directory. CorrelationTask throws: `Missing object 'h1PhiEfficiency_multIntegrated' in '../DataFile/pp/DeltaY/Corrections/2024_Corrections.root', or it is not a TH1F`. MCCorrectionTask now writes TH1D while `LoadCorrections` requires TH1F. The message comes from the first `runcorr` attempt, with efficiency on; that log was overwritten by the efficiency-off rerun. The Data chain with efficiency cannot run until the two agree.
+3. **The xRooFit fit cache** (section 4.1): anyone adopting note 09's escalation inside DataCorrectionTask must clear `gDirectory` around `minimize()`. Otherwise later cells silently get earlier cells' fits and the cache is written into the output files. This comes from ROOT, not from the project code, but the project's practice of keeping an output file as `gDirectory` while fitting makes it bite.
+4. **Nothing reads the fit status, covQual or EDM** in DataCorrectionTask/DynamicRooFitter. The baseline summary says "No warnings" while 63k RooFit lines are logged and most fits are status 3 [verified].
+5. **The purity map has no consumer in O2Physics**, although DataCorrectionTask's comment says O2 applies it per candidate. pi_tof maps and spectra are written but `purity_sources` never reads pi_tof [verified search / source].
 6. **Pion extrapolation is unstable**: per-mille changes of the input points move the extrapolated pion yield and the K0S/pi and Xi/pi extrapolated ratios by up to ~10% with efficiency off and ~3% with efficiency on. Cause measured in section 7.3: 6 points, 3 parameters, χ²/ndf ≫ 1, a flat `n` direction that reaches its limit, and a low-pT extrapolation worth 25% of the yield [verified]. **Corrected in section 9.2:** most of it was a NaN purity error (new procedure, `nbkg` at its limit) propagated into a spectrum bin error that the fit and the integration both keep; repaired, the sensitivity is 0.6% (efficiency on) and 2.4% (off).
 7. **0/0 = NaN purity** for empty pi_tof cells, with `TGaxis::PaintAxis: wmin == wmax` errors on stderr when they are drawn (`err-base.txt`) [verified].
 8. **The project's CMakeLists does not link `RooFitXRooFit`**; the escalation needs it (and the library loaded in Cling) [verified].
@@ -330,7 +330,7 @@ Relative change new/base - 1 per bin over the six output files and three dy wind
 
 - `S3/ms/`: study11 `new/` copied (CMakeLists with `RooFitXRooFit`, `Codes/` = symlinks to the project). Two files are real copies:
   - `DynamicRooFitter.h` = study11's `DoFitImproved` (offset fit + refit, accept on covQual 3 and EDM < 0.01, otherwise reset and xRooFit inside `TDirectory::TContext noFitCache{nullptr}`, keep the lower NLL) **plus k random starts after it**, as in note 12 section 6.1: shapes uniform in the inner 90% of their range, nsig+nbkg = N (in-range counts, `dataHist.sumEntries()`) split at a uniform fraction in [0.02, 0.98], each start an `Offset(true)` fit + one `Offset(true)` refit, kept only if its no-offset NLL is lower by more than 0.01. Seed fixed per cell (histogram name + counts). Env: `PHI_DOFIT_K` (all cells), `PHI_DOFIT_KXI` (Xi cells overlapping pT 1.2 to `PHI_DOFIT_XIPTMAX`, default 2.0), `PHI_DOFIT_KPI` (pi_tpc). The diag TSV gains `K`, `nllRec`, `startWon`, `nStartsBetter`, `ptLo`, `ptHi`.
-  - `PurityTask.h`: two added lines before `DoFit()` hand the cell's pT edges to the fitter (`DynamicRooFitter::studyPtLo/Hi`), so the Xi rule can be applied. Nothing else changed.
+  - `DataCorrectionTask.h`: two added lines before `DoFit()` hand the cell's pT edges to the fitter (`DynamicRooFitter::studyPtLo/Hi`), so the Xi rule can be applied. Nothing else changed.
 - `runpurity.sh <tag> <K> <KXI> [XIPTMAX] [KPI]` runs the purity step in `run-<tag>/`; `dump.C` (study11) dumps it.
 - **Check:** with K=0 (`run-rec0`) the output equals study11's `dump-new.tsv` in every cell (max |dP| = 0, `cmp.py`) [verified].
 - Runs: `ms` = **note 12's rule** (K=2 everywhere, K=8 in Xi pT 1.2-2.0); `ms2` = a variant after reading `ms` (K=2, K=8 in Xi pT 1.2-4.2, K=4 in pi_tpc).

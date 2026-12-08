@@ -68,7 +68,7 @@ struct AssocParticleConfig {
 // this particle. There used to be two, binned and multiplicity-integrated, with every
 // consumer picking one through a flag that held for all particles at once.
 //
-// TH1 and not TH1F: MCTask writes TH1D, and asking for TH1F made LoadCorrections stop
+// TH1 and not TH1F: MCCorrectionTask writes TH1D, and asking for TH1F made LoadCorrections stop
 // on every Corrections file it produces. The values are read with GetBinContent, so the
 // class only decides the precision they are stored with.
 struct LoadedCorrections {
@@ -100,7 +100,7 @@ struct EfficiencyCorrection {
 struct SignalLossCorrection {};
 
 // The efficiency of the pion's n sigma window (DESIGN_NOTES.md section 13, "The ε_win design"): the spectrum is divided
-// by it, cell by cell. From the MC, mc_task's ε_win^MC, in the corrections file; from the data, purity_task's ε_win from
+// by it, cell by cell. From the MC, mc_correction_task's ε_win^MC, in the corrections file; from the data, data_correction_task's ε_win from
 // fits of the data (pion_window), in the purity file.
 enum class WindowEfficiencySource { MC,
                                     Data };
@@ -154,7 +154,7 @@ struct LoadedPurity {
   std::vector<std::unique_ptr<TH1>> h1Purity;
 };
 
-// A purity that purity_task fits, per multiplicity class and pT bin, from the distribution of its observable (a mass, an n
+// A purity that data_correction_task fits, per multiplicity class and pT bin, from the distribution of its observable (a mass, an n
 // sigma): the source histogram, its binnings and the CCDB map it fills.
 struct PurityFit {
   std::string purityKey;                                // e.g. "k0s", "pi_tpc"
@@ -282,9 +282,9 @@ struct PionProducerRule {
 };
 
 // The pions of pion-track-producer as it fills them for the window efficiency (DESIGN_NOTES.md section 13, "The ε_win
-// design"), the true primary ones in MC (mc_task) or every one in data (purity_task): with a TOF signal in
-// (multiplicity, pT, nσ_TPC, nσ_TOF), without one in (multiplicity, pT, nσ_TPC); with the window they are counted in and
-// the producer's TOF rule.
+// design"), the true primary ones in MC (mc_correction_task) or every one in data (data_correction_task): with a TOF
+// signal in (multiplicity, pT, nσ_TPC, nσ_TOF), without one in (multiplicity, pT, nσ_TPC); with the window they are
+// counted in and the producer's TOF rule.
 struct PionWindowInputs {
   // The axes of h4WithTOF, in the order the producer books them (histos.add of h4RecMCPionTPCTOFnSigma in
   // phiStrangeCorrelator.cxx); h3NoTOF has the first three as x, y, z. Nothing in the file names them (the axes are

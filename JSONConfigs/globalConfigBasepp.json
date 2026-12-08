@@ -1,5 +1,5 @@
 {
-    "purity_base_settings": {
+    "data_correction_base_settings": {
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136.root",
         "pion_window": null,
         "fit_config_file": "../JSONConfigs/fitConfig.json",
@@ -77,8 +77,8 @@
             }
         ]
     },
-    "purity_base_settings_updated": {
-        "inherits": "purity_base_settings",
+    "data_correction_base_settings_updated": {
+        "inherits": "data_correction_base_settings",
         "purity_particles": [
             {
                 "name": "K0S",
@@ -166,8 +166,8 @@
             }
         ]
     },
-    "purity_base_settings_epswin": {
-        "inherits": "purity_base_settings_updated",
+    "data_correction_base_settings_epswin": {
+        "inherits": "data_correction_base_settings_updated",
         "purity_particles": [
             {
                 "name": "K0S",

@@ -2,12 +2,12 @@
 
 #include "CorrelationTask.h"
 #include "CorrelationWPDGTask.h"
+#include "DataCorrectionTask.h"
 #include "IAnalysisTask.h"
 #include "Logger.h"
-#include "MCTask.h"
+#include "MCCorrectionTask.h"
 #include "OpenRecord.h"
 #include "PhiFitTask.h"
-#include "PurityTask.h"
 
 #include "rapidjson/document.h"
 
@@ -67,11 +67,11 @@ class WorkflowManager
     // NOTE: Order matters! Place the longest/most specific names first to avoid overlaps.
     // (e.g., "correlation_wpdg_task" MUST be checked before "correlation_task")
     std::vector<std::pair<std::string, TaskFactory>> taskRegistry = {
-      {"purity_task", []() { return std::make_unique<PurityTask>(); }},
-      {"mc_task", []() { return std::make_unique<MCTask>(); }},
-      {"phi_fit_task", []() { return std::make_unique<PhiFitTask>(); }},
-      {"correlation_wpdg_task", []() { return std::make_unique<CorrelationWPDGTask>(); }},
-      {"correlation_task", []() { return std::make_unique<CorrelationTask>(); }}};
+      {DataCorrectionTask::kName, []() { return std::make_unique<DataCorrectionTask>(); }},
+      {MCCorrectionTask::kName, []() { return std::make_unique<MCCorrectionTask>(); }},
+      {PhiFitTask::kName, []() { return std::make_unique<PhiFitTask>(); }},
+      {CorrelationWPDGTask::kName, []() { return std::make_unique<CorrelationWPDGTask>(); }},
+      {CorrelationTask::kName, []() { return std::make_unique<CorrelationTask>(); }}};
 
     // Loop over the tasks requested by the JSON configuration
     for (const std::string& taskName : activeTasksList) {
@@ -115,7 +115,7 @@ class WorkflowManager
       // Generate the final merged JSON configuration (resolving N-levels of inheritance)
       rapidjson::Value finalTaskConfig = MergeTaskConfiguration(configBlockName);
 
-      // Which block this is - "mc_task_2024", not the "mc_task" prefix the registry
+      // Which block this is - "mc_correction_task_2024", not the "mc_correction_task" prefix the registry
       // matched. Only this loop knows it, and a task that records what produced its
       // output needs it. Added to the merged block rather than passed alongside:
       // that object is already synthetic, with inheritance resolved, so the resolved

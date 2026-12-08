@@ -312,8 +312,8 @@ on whether secondary Λ correlate with the φ like primary ones.
 
 ## The kinematics of the reconstructed side of the efficiency: generated for φ, V0s and cascades, reconstructed for π
 
-**Opened 2 December 2026.** `phiStrangeCorrelator.cxx` (the `McReco` tables), hence every efficiency map of `mc_task`
-and the WPDG closure.
+**Opened 2 December 2026.** `phiStrangeCorrelator.cxx` (the `McReco` tables), hence every efficiency map of
+`mc_correction_task` and the WPDG closure.
 
 **Context.** The efficiency is reconstructed over generated, `h4<X>MCReco` / `h4<X>MCGenAssocReco`. The denominator is
 always in generated pT and y. The numerator is filled from the `McReco` tables of the producer, and there the

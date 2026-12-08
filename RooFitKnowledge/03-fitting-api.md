@@ -200,7 +200,7 @@ signal-window yield +-, purity, time, parameters at limits, max |correlation|, a
      case but not on 2.5e6 entries.
 
 ### Real-cell experiments (done; details, tables and caveats in `09-fit-quality-and-yields.md`)
-[verified] Harness `study09/study.cpp` reproduces `PurityTask`'s cells (merged analysis bins via `rebinning_pt`, and source bins; purity inputs `..2026_PtMod_6agosto.root` and `..2024_PtMod_5agosto.root`, NOT 23luglio), runs the project's `DoFit()` +
+[verified] Harness `study09/study.cpp` reproduces `DataCorrectionTask`'s cells (merged analysis bins via `rebinning_pt`, and source bins; purity inputs `..2026_PtMod_6agosto.root` and `..2024_PtMod_5agosto.root`, NOT 23luglio), runs the project's `DoFit()` +
 `ExtractYieldsAndPurity()` verbatim and 13 variants, all judged by the same common NLL. 3380 cell sets, 14 variant rows each. K0S, pi_tpc and pi_tof reproduce the archived `Data_20xx_*Purity.root` purities for all 2720 cells (Xi does not: 660 cells differ, cause unknown).
 Results (merged analysis cells, 734 valid; project's call vs best of 11 deterministic fits):
 - yield in the window off by >0.1% / >1% / >5% in 29% / 12% / 4% of cells (K0S 35% / 31% / 8%); |dS|/S median 1e-4, p90 1.9%, p99 25%; purity |dP|>0.001 in 21%, >0.01 in 9% (K0S 28%); propagated error off by a factor >2 in 24% (S) / 31% (P) of cells. Source cells: 20% / 6.9% / 3.3%.

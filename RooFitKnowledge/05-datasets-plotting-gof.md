@@ -26,7 +26,7 @@ Interactive `root` did not work (missing Vc.pcm); compiled programs did.
 - With a continuous pdf and a RooDataHist, RooFit's NLL is the extended UNBINNED likelihood with one weighted entry per bin centre; it is not the binned Poisson likelihood. [source + verified expb B1, difference 0.000e+00]
 - `RooPlot::chiSquare` uses asymmetric Poisson errors from the data, drops empty bins from both chi2 and ndf, and has ndf = nonempty bins in curve range - nFitParam. [source RooCurve.cxx:534]
 - Default `plotOn` of an extended pdf normalises the total curve to the DATA count in the plot range, not to nexp; `Components` with `RelativeExpected` uses nexp. [source RooAbsPdf.cxx:1936-2200] [verified expb B4]
-- Neither task draws pulls or any chi2: both call `DrawFit(TPad*)` (pull pad = nullptr). [source PhiFitTask.h:129, PurityTask.h:327]
+- Neither task draws pulls or any chi2: both call `DrawFit(TPad*)` (pull pad = nullptr). [source PhiFitTask.h:129, DataCorrectionTask.h:327]
 
 Second-pass summary (details in sections 5-7):
 - The observable's 100 bins do not change any fitted value, yield, error or NLL (bit-identical for 50-1000 bins on 10 real cells); they change only the plotted curve sampling (curve, RooPlot chi2/pulls by up to 2% (K0S), 7% (pi_tpc)). The right `setBins` for `IntegrateBins` is the number of histogram bins inside the observable's range (K0S 200, xi 72, phi 71, pi_tpc 100), not `GetNbinsX()`. [verified: s405/obsbins.cpp; details in note 04]
@@ -127,7 +127,7 @@ Table (TH1: 20 bins on [0,10]; observed after constructing the RooDataHist):
 ## 4. Audit of DrawFitOnPads (DynamicRooFitter.h:193-264) [source; items marked verified were run on toys]
 
 1. No chi2, no p-value and no ndf anywhere on the canvas or in the log (`grep chiSquare|chi2` over Codes: only SpectrumExtrapolator and CorrelationTaskBase for the extrapolation fits). [source]
-2. Pulls are never drawn in production: `PhiFitTask.h:129` and `PurityTask.h:327` call `DrawFit(TPad*)`, which passes `pullPad = nullptr`; the `DrawFit(RatioCanvas)` overload has no caller. [source grep]
+2. Pulls are never drawn in production: `PhiFitTask.h:129` and `DataCorrectionTask.h:327` call `DrawFit(TPad*)`, which passes `pullPad = nullptr`; the `DrawFit(RatioCanvas)` overload has no caller. [source grep]
 3. The Model curve is normalised to the data count (default Relative) while Signal/Background use `RelativeExpected` (nexp). Equal for a converged full-range fit (verified on the toy: 8564 vs 8562 vs nexp 8562) but this is a coincidence of the fit, not a property of the code; in a sub-range fit they would disagree by 1/fraction (verified on the toy). [verified expb B4/B5]
 4. The observable is mutated by `RooDataHist` (range moved to bin edges) in both `DoFit` and `DrawFitOnPads`; `CalculateIntegrationLimits`, the pull-pad lines (`obs->getMin()/getMax()`) and `frame` all see the adjusted range; the adjustment is silent (INFO level, killed by `RooFitMessages::Configure`). For phi the current config range [0.995,1.1] is not on bin edges. [source; log evidence line 21; the config-specific values are inferred]
 5. `obs->getBins()` stays 100 whatever the histogram has (k0s: 200 bins). Second pass: it changes only the number of points of the plotted curve (125-148 at 100 bins, 206-233 at 200, 1006 at 1000), hence the curve polygon and the RooPlot chi2/pulls by up to 2% (K0S) and 7% (pi_tpc); fitted values and yields are bit-identical (section 5.5). It would corrupt `IntegrateBins` use. [verified: s405/obsbins.cpp]

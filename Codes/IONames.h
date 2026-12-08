@@ -52,19 +52,19 @@ inline const std::string kNormalisationRelError{"h1NormalisationRelError"};
 // configuration key for it would be one more copy to keep equal on both sides (it was one, for
 // the purities, until 21 October 2026).
 inline const std::string kPhiDataFile{"PhiDataHistograms.root"}; // PhiFitTask -> CorrelationTask
-inline const std::string kPurityFile{"Purity.root"};             // PurityTask -> CorrelationTask, every particle
+inline const std::string kPurityFile{"Purity.root"};             // DataCorrectionTask -> CorrelationTask, all particles
 // The directory of each that holds what the other task reads is SummaryPath, below.
 // Whether the input of PhiFitTask weighted the phi online: a TParameter<bool> in its SummaryPath, absent when its input
 // had no train configuration. CorrelationTask compares it with the weight of its own pairs, which must be the same for
 // the per-trigger yield to be right (CorrelationTaskBase::CheckOnlineCorrections).
 inline const std::string kPhiWeightedOnline{"PhiWeightedOnline"};
-// MCTask -> CorrelationTask: the selection the map of a particle was counted with online (TrainConfig::WritePionSelection,
+// MCCorrectionTask -> CorrelationTask: the selection the map of a particle was counted with online (TrainConfig::WritePionSelection,
 // which names its facts), next to the maps of the binning.
 inline std::vector<std::string> OnlineSelectionPath(const std::string& binningName, std::string_view particle)
 {
   return {binningName, "OnlineSelection", std::string(particle)};
 }
-// MCTask -> Macros/uploadToCCDB.py: the same selection in the pion's CCDB file the uploader reads (h2EffMapPi.root), next
+// MCCorrectionTask -> Macros/uploadToCCDB.py: the same selection in the pion's CCDB file the uploader reads (h2EffMapPi.root), next
 // to the map, where it refuses a pion map with the n sigma window.
 inline const std::string kCcdbPionSelectionDir{"PionSelection"};
 // Written by both correlation tasks, CorrelationTask and CorrelationWPDGTask: the results, and the
@@ -72,8 +72,8 @@ inline const std::string kCcdbPionSelectionDir{"PionSelection"};
 inline const std::string kSpectraFile{"PhiAssocSpectra.root"};
 inline std::string ProjectionFile(std::string_view particle) { return std::format("Phi{}DataHistograms.root", particle); }
 
-// A result kept also at the binning of its source, when 'rebinning_pt' merged the analysis one (MCTask,
-// PurityTask): in a subdirectory of its own, and its canvas named with a suffix.
+// A result kept also at the binning of its source, when 'rebinning_pt' merged the analysis one (MCCorrectionTask,
+// DataCorrectionTask): in a subdirectory of its own, and its canvas named with a suffix.
 enum class SpectrumBinning { Analysis,
                              Source };
 inline std::string_view BinningSuffix(SpectrumBinning binning) { return binning == SpectrumBinning::Source ? "_sourceBinning" : ""; }
@@ -87,7 +87,7 @@ inline std::vector<std::string> BinningPath(std::vector<std::string> path, Spect
 {
   return binning == SpectrumBinning::Source ? SourceBinningPath(std::move(path)) : path;
 }
-// The directory, below the binning_name, of what PhiFitTask and PurityTask write for CorrelationTask to read
+// The directory, below the binning_name, of what PhiFitTask and DataCorrectionTask write for CorrelationTask to read
 // (declared with kPhiDataFile and kPurityFile above).
 inline const std::string kSummaryDir{"Summary"};
 inline std::vector<std::string> SummaryPath(const std::string& binningName, SpectrumBinning binning = SpectrumBinning::Analysis)
@@ -163,11 +163,11 @@ inline std::string CellTitle(std::string_view particle, std::span<const double> 
 // ---------------------------------------------------------------------------
 // Builders, one per kind of object
 // ---------------------------------------------------------------------------
-// MCTask -> CorrelationTask: the maps of a particle, of one class (MultTag) or integrated (MultUnionTag), at the
-// analysis binning or at the source one (SpectrumBinning::Source: the suffix on the name, SourceBinning/ on the path).
-// The signal loss over the event loss is drawn as a summary and read by nothing else in the chain.
-// The window efficiency is the pion's alone: the fraction of the true pions inside the n sigma window, for a map
-// counted without it (DESIGN_NOTES.md section 13, "The ε_win design").
+// MCCorrectionTask -> CorrelationTask: the maps of a particle, of one class (MultTag) or integrated (MultUnionTag), at
+// the analysis binning or at the source one (SpectrumBinning::Source: the suffix on the name, SourceBinning/ on the
+// path). The signal loss over the event loss is drawn as a summary and read by nothing else in the chain. The window
+// efficiency is the pion's alone: the fraction of the true pions inside the n sigma window, for a map counted without
+// it (DESIGN_NOTES.md section 13, "The ε_win design").
 enum class CorrectionMap { Efficiency,
                            SignalLoss,
                            SignalLossOverEventLoss,
@@ -220,7 +220,7 @@ inline const std::string kTriggerBkgRatio{"h2TriggerBkgRatio"};
 // The pion's name, in the names of what one task writes for it and another looks up (the window efficiency, the
 // selection stamps).
 inline const std::string kPionParticle{"Pi"};
-// PurityTask -> CorrelationTask, by purity_key.
+// DataCorrectionTask -> CorrelationTask, by purity_key.
 // The purity of the pion as the pairs count it, from pion_window: the one key stamped with the pairs' selection
 // (WindowEfficiencyStampPath), which CorrelationTask compares with theirs.
 inline const std::string kCountedPionPurityKey{"pi"};
@@ -282,7 +282,8 @@ inline std::string TrendExtrapCanvas(std::string_view particle) { return std::fo
 inline std::string TrendExtrapOverMeasCanvas(std::string_view particle) { return std::format("cRatio_ExtrapVsMeas_{}", particle); }
 inline std::string ParticleRatioCanvas(std::string_view num, std::string_view den) { return std::format("canvasRatio_{}_{}_MultTrend", num, den); }
 
-// The correction maps of a particle, one curve per multiplicity class (MCTask), in the Summary directory of the map.
+// The correction maps of a particle, one curve per multiplicity class (MCCorrectionTask), in the Summary directory of
+// the map.
 inline std::string CorrectionSummaryCanvas(std::string_view particle, CorrectionMap map, SpectrumBinning binning = SpectrumBinning::Analysis)
 {
   return std::format("c_{}_{}{}", particle, Detail::NamesOf(map).canvas, BinningSuffix(binning));
@@ -293,7 +294,8 @@ inline std::vector<std::string> CorrectionSummaryPath(const std::string& binning
   return BinningPath({binningName, std::string(Detail::NamesOf(map).dir), kSummaryDir}, binning);
 }
 
-// The purity of a purity_key, one curve per multiplicity class and one for their union, in SummaryPath (PurityTask).
+// The purity of a purity_key, one curve per multiplicity class and one for their union, in SummaryPath
+// (DataCorrectionTask).
 inline std::string PuritySummaryCanvas(std::string_view purityKey, SpectrumBinning binning)
 {
   return std::format("canvas{}Purity{}", purityKey, BinningSuffix(binning));

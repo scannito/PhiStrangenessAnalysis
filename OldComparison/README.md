@@ -218,11 +218,11 @@ leave the old systematic band. **This is the like-for-like comparison**: the old
 (*The old result*), the framework's are counts in a signal window until the purity is applied. So the difference to
 account for is about 7.5 %, not 3 %.
 
-To remake the two snapshots, in order: the 2024 MC corrections (`mc_task_2024` and `mc_task_2024_wtrigger` in
-`globalConfigMCpp.json`); the 2024 purities (`purity_task_2024`, needed for the second); the three 2024 correlation
-tasks with that `Pi` block, once with `apply_purity: false` and once with `true`; `OldComparison/run.sh` after each. The
-plot is `output/overlay.png`, the table what `run.sh` prints under "the table"; `show.C` stops if the three files
-differ in `apply_purity`, and writes the setting on the plot.
+To remake the two snapshots, in order: the 2024 MC corrections (`mc_correction_task_2024` and
+`mc_correction_task_2024_wtrigger` in `globalConfigMCpp.json`); the 2024 purities (`data_correction_task_2024`, needed
+for the second); the three 2024 correlation tasks with that `Pi` block, once with `apply_purity: false` and once with
+`true`; `OldComparison/run.sh` after each. The plot is `output/overlay.png`, the table what `run.sh` prints under "the
+table"; `show.C` stops if the three files differ in `apply_purity`, and writes the setting on the plot.
 
 ## Removing it
 

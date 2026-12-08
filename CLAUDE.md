@@ -197,7 +197,7 @@ strings.
 
 - **Efficiency and purity are ratios.** A coarser binning is obtained by merging
   the *counts* before dividing (`EfficiencyCalculator::RebinCountsIfRequested`), or
-  by fitting the *merged* mass distribution (`PurityTask::CreatePuritySpectrum`).
+  by fitting the *merged* mass distribution (`DataCorrectionTask::CreatePuritySpectrum`).
   Never by rebinning the ratio: that sums efficiencies.
 - Both ratios use `"B"` in `TH1::Divide` because the numerator counts a subset of
   the denominator.
@@ -239,7 +239,8 @@ strings.
 - A task names itself with `GetName()`, in log lines and in the context it passes to
   `RootIO` and `JsonConfig`, never with its class name written by hand: two spellings of
   one task in one log, and a shared base reporting the wrong derived task, are what that
-  produced. A helper that is not a task names itself.
+  produced. A helper that is not a task names itself. `GetName()` returns the task's `kName`, the one spelling of its
+  name, which is also its prefix in the registry of `WorkflowManager`.
 - Exceptions start with `[FATAL]` (one `grep` finds them all); a detached histogram is
   `SetDirectory(0)`, ROOT's own idiom, the one its documentation and tutorials use (the
   user's choice, 18 October; everywhere else a null pointer is `nullptr`). An object read with
@@ -288,7 +289,7 @@ strings.
   each task right after `Terminate()`.
 - **Decouple data from presentation**: Data structures (`LoadedMC`, `PurityFit`)
   hold strictly physics inputs and binnings, never graphics or canvases. Tasks
-  (`MCTask`, `PurityTask`, `CorrelationTaskBase`) own the presentation lifecycle via `CanvasManager`.
+  (`MCCorrectionTask`, `DataCorrectionTask`, `CorrelationTaskBase`) own the presentation lifecycle via `CanvasManager`.
   A histogram that is written carries no style: what is drawn is a styled copy (`CanvasManager::DrawStyledCopy`).
 - **ROOT's global lists know nothing about `TDirectory`.** `TCanvas` registers in
   one: two canvases with the same name alive at once collide even in different
@@ -308,7 +309,7 @@ Opening mode and clearing are two separate decisions:
 | | when | who |
 |---|---|---|
 | `RECREATE` | the whole file is this task's | the per-particle maps |
-| `UPDATE` + `RootIO::ClearPath` | the file is shared; the owned subtree is rewritten from scratch | `CorrelationTask`, `CorrelationWPDGTask` (`PhiAssocSpectra.root`, and the projection caches when `projection_cache` is `"rebuild"`), `MCTask` (`Corrections.root`), `PhiFitTask` (`PhiDataHistograms.root`), `PurityTask` (`Purity.root`); the last three own `{binning_name}`, so that two schemes coexist in one file |
+| `UPDATE` + `RootIO::ClearPath` | the file is shared; the owned subtree is rewritten from scratch | `CorrelationTask`, `CorrelationWPDGTask` (`PhiAssocSpectra.root`, and the projection caches when `projection_cache` is `"rebuild"`), `MCCorrectionTask` (`Corrections.root`), `PhiFitTask` (`PhiDataHistograms.root`), `DataCorrectionTask` (`Purity.root`); the last three own `{binning_name}`, so that two schemes coexist in one file |
 
 `UPDATE` says "this file may hold things that are not mine" - another
 `binning_name`, the other `Extract1D`/`Extract2D`. `ClearPath` says "and what IS
@@ -370,7 +371,7 @@ Two constraints remain:
 - `BkgMattia` in `DynamicRooFitter.h` — an alternative background model that the
   current `fitConfig.json` does not select, not dead code.
 - The commented-out lines that survived the cleanup are parked switches, not
-  leftovers: the CCDB object naming in `MCTask`, the debug canvas in
+  leftovers: the CCDB object naming in `MCCorrectionTask`, the debug canvas in
   `CorrelationTaskBase`, the old parameter limits in `ExtrapolationModelFactory`.
 
 ## Verify, do not assume

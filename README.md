@@ -128,7 +128,7 @@ tasks to run — and one block per task.
     "active_tasks": { "<group>": [ ... ] }
   },
   "mc_base_settings": { ... },      // a block others inherit from
-  "mc_task_2024": { "inherits": "mc_base_settings", ... }
+  "mc_correction_task_2024": { "inherits": "mc_base_settings", ... }
 }
 ```
 
@@ -193,7 +193,7 @@ lets the same task run several times in one workflow with different settings. Th
 registry is checked longest-name-first, so `correlation_wpdg_task` is not swallowed by
 `correlation_task`.
 
-Five task types are registered: `purity_task`, `mc_task`, `phi_fit_task`,
+Five task types are registered: `data_correction_task`, `mc_correction_task`, `phi_fit_task`,
 `correlation_wpdg_task`, `correlation_task`. An unknown prefix is a
 fatal error that lists the ones that exist.
 
@@ -222,7 +222,7 @@ A block may inherit from another and override individual keys:
   "output_dir": "../DataFile/pp/DeltaY/MC/",
   "mc_particles": [{"name": "Phi"}, {"name": "K0S"}]
 },
-"mc_task_2024": {
+"mc_correction_task_2024": {
   "inherits": "mc_base_settings",
   "input_mc_file": "../DataFile/.../AnalysisResultsMC_2024.root",
   "output_prefix": "2024_"
@@ -253,14 +253,14 @@ the value is matched against, so it cannot go stale.
 | Key | Task | Values | Default |
 |---|---|---|---|
 | `projection_axis` | correlation | `delta_y`, `delta_phi` (Δφ refused at `Init` for now: the spectra in Δφ are not defined yet, `DESIGN_NOTES.md` section 6) | none: required |
-| `particle_correction_mode` | `mc_task` | `efficiency_only`, `signal_loss_only`, `combined` | none: required |
+| `particle_correction_mode` | `mc_correction_task` | `efficiency_only`, `signal_loss_only`, `combined` | none: required |
 | `run_mode` | `correlation_task` | `legacy`, `optimized` | none: required |
 | `projection_cache` | correlation | `rebuild`, `projections`, `signals` | none: required |
 | `me_normalization` | correlation | `bins_at_zero`, `fit` | none: required |
 | `on_invalid_correction_bin` | correlation | `warn`, `stop` | none: required when `corrections` is not null |
 | `me_mult` | correlation, per associated particle | `binned`, `integrated` | none: required |
 | `mult` | correlation, `corrections.particles.<X>.acceptance_efficiency`, `corrections.particles.Pi.window_efficiency` | `binned`, `integrated` | none: required |
-| `source` | correlation, `corrections.particles.Pi.window_efficiency` | `mc`, `data` (refused for now) | none: required |
+| `source` | correlation, `corrections.particles.Pi.window_efficiency` | `mc`, `data` | none: required |
 
 ### Per-cell overrides in `fitConfig.json` and `extrapConfig.json`
 
@@ -268,7 +268,7 @@ A section's `default` applies to every cell; an entry of its `bins` changes one 
 carries only what it changes. The key is the cell's intervals, written as in the object
 names: `"mult10-15_pt1.2-1.6"` in `fitConfig.json` (`"mult0-100_..."` for a
 multiplicity-integrated fit), `"mult10-15"` in `extrapConfig.json`. An override therefore
-means one cell whatever binning the task runs with: `PurityTask` fits both the analysis and
+means one cell whatever binning the task runs with: `DataCorrectionTask` fits both the analysis and
 the source binning, and a key for 0.7-0.8 GeV/c applies only where a cell is 0.7-0.8. The key
 is also the suffix of the fit's canvas (`cFit_k0s_mult0-1_pt0.7-0.8`), so it can be copied from
 the output. A key that names no cell of the binnings the task fits stops the run before any
@@ -277,7 +277,7 @@ files with another, needs its own `fit_config_file` and `extrapolation_config_fi
 
 ### The fit configuration (`fitConfig_<dataset>.json`)
 
-One section per fitted species, named by the `purity_key` of `purity_task` (`k0s`, `xi`, `omega`, `pi_tpc`, …),
+One section per fitted species, named by the `purity_key` of `data_correction_task` (`k0s`, `xi`, `omega`, `pi_tpc`, …),
 plus `phi` for `phi_fit_task`. A section the task asks for and the file does not have stops the run: there is no
 sensible model to invent. Every block has a closed set of keys, so a misspelled one stops the run instead of being
 skipped.
@@ -337,7 +337,7 @@ Required keys stop the run when missing. Optional keys fall back to a default, b
 key that is present with the **wrong type** is always an error rather than being
 silently ignored.
 
-**`mc_task`** — builds efficiency and signal-loss maps from MC.
+**`mc_correction_task`** — builds efficiency and signal-loss maps from MC.
 
 | Key | | Notes |
 |---|---|---|
@@ -357,8 +357,10 @@ window and the producer's TOF rule), which the correlation tasks compare with th
 efficiency, at the pT binning of the pion map, is stamped with its own window and rule (DESIGN_NOTES.md section 13,
 "The ε_win design").
 
-**`purity_task`** — fits candidate-mass distributions to get purity per pT and multiplicity class, and of the union of
-the classes (`mult0-100`), fitted on its own merged distribution; the union is not in the CCDB map.
+**`data_correction_task`** — the corrections measured on the data. It fits candidate-mass distributions to get purity
+per pT and multiplicity class, and of the union of the classes (`mult0-100`), fitted on its own merged distribution; the
+union is not in the CCDB map. With `pion_window` it also fits the pion's nσ distributions, for the purity and the window
+efficiency ε_win of the pion as the pairs count it.
 
 | Key | | Notes |
 |---|---|---|
@@ -366,6 +368,7 @@ the classes (`mult0-100`), fitted on its own merged distribution; the union is n
 | `purity_particles` | required | Array of `{name, purity_key, hist_name}`, `hist_name` the full path in the input file. All of them go into one file, `{output_prefix}Purity.root` (`IONames::kPurityFile`), the fits of each under `{binning_name}/Fits/{purity_key}`. |
 | `output_prefix` | optional | |
 | ↳ `rebinning_pt` | optional | Per particle. Fits the merged sample, not merged fits. |
+| `pion_window` | required, `null` for none | `{producer_path, rebinning_pt}`: the pion's purity `pi` and ε_win from the data, with the selection of the pairs read from the input's train record (`DESIGN_NOTES.md` section 13, "The ε_win design"). |
 
 It also writes one CCDB-ready purity map per particle under `output_dir/<binning_name>/`.
 
@@ -425,13 +428,13 @@ it, a particle corrected in both places stops the run). A particle that is not l
 |---|---|---|
 | `acceptance_efficiency` | optional | Object with `mult`, required: `binned` (per multiplicity class) or `integrated`. |
 | `signal_loss` | optional | `true`; always per multiplicity class. |
-| `window_efficiency` | optional | π only, reconstructed pairs only. Object with `source` and `mult`, both required. `source`: `mc` (ε_win^MC of `mc_task`, written with `nsigma_window`) or `data` (refused until `purity_task` writes it). The spectrum is divided by it cell by cell, like the purity, so its error enters the bin. The window of the pairs must be corrected exactly once, by the π map or by this key, and the run stops otherwise (below). |
+| `window_efficiency` | optional | π only, reconstructed pairs only. Object with `source` and `mult`, both required. `source`: `mc` (ε_win^MC of `mc_correction_task`, written with `nsigma_window`) or `data` (ε_win from the data, written by `data_correction_task` with `pion_window`). The spectrum is divided by it cell by cell, like the purity, so its error enters the bin. The window of the pairs must be corrected exactly once, by the π map or by this key, and the run stops otherwise (below). |
 | `feed_down`, `primary_fraction` | — | Reserved for Λ/Λ̄ and π; not implemented, so they stop the run. |
 
 **The π's n σ window is corrected exactly once.** When the π pairs were counted in the n σ window (the train record
 says so), either the π map holds the window or `window_efficiency` is applied, never both and never neither; when they
 were not, neither. Checked for every block that analyses reconstructed π, `"corrections": null` included:
-- a π map applied here: its stamp, written by `mc_task`, says whether it was counted with the window;
+- a π map applied here: its stamp, written by `mc_correction_task`, says whether it was counted with the window;
 - a π map applied online: its CCDB path says it. Every map under `Users/s/scannito/Efficiencies/` was counted in
   |nσ| < 3; under `Users/s/scannito/EffMaps/`, where only `Macros/uploadToCCDB.py` writes, it was counted without the
   window (the script refuses a π map with the window or without the stamp); any other path stops the run, as not
@@ -543,7 +546,7 @@ record goes into the provenance of the results.
 
 ### Fit quality
 
-`PhiFitTask` and `PurityTask` record every fit they run in a `TTree`, `{binning_name}/FitQuality` of their output
+`PhiFitTask` and `DataCorrectionTask` record every fit they run in a `TTree`, `{binning_name}/FitQuality` of their output
 file, one row per fit: the cell (`section`, `binning` analysis or source, the intervals `multLow`/`multHigh` and
 `ptLow`/`ptHigh`, the `fit_setup.bins` override that applied, the models it used, `sigModel` and `bkgModel`) and what the fit's result says (`counts` the likelihood saw, `status`,
 `covQual`, `edm`, `minNll`, `numInvalidNLL`, `numFloating` (the parameters the fit floated, the k of an information
@@ -607,7 +610,7 @@ The headers are layered: nothing in a lower layer includes anything from a highe
 
 | File | |
 |---|---|
-| `DynamicRooFitter.h` | The only fitter, used by `PhiFitTask` and `PurityTask`. RooFit engine driven entirely by JSON: builds signal and background PDFs from names (`BkgSourav1/2`, `BkgMattia`, `Chebychev<n>`, `Bernstein<n>`, `RelBWKK`, `ErfStep`, …), owns every `RooAbsArg` it creates. |
+| `DynamicRooFitter.h` | The only fitter, used by `PhiFitTask` and `DataCorrectionTask`. RooFit engine driven entirely by JSON: builds signal and background PDFs from names (`BkgSourav1/2`, `BkgMattia`, `Chebychev<n>`, `Bernstein<n>`, `RelBWKK`, `ErfStep`, …), owns every `RooAbsArg` it creates. |
 | `SpectrumExtrapolator.h` | Extrapolates the unmeasured parts of a spectrum, below and above the measured bins within `domain_range`, and propagates the uncertainty (*The extrapolated yield*). Replaced the ALICE-standard `YieldMean` (now in `OldCodes/`) after reproducing it number for number. |
 | `ExtrapolationModelFactory.h` | Builds the `TF1` model (Lévy–Tsallis, …) with its initial parameters. |
 | `FitQualityRecorder.h` | The `FitQuality` tree of the two fit tasks and the one rule that flags a fit (*Fit quality*). |
@@ -633,8 +636,8 @@ The headers are layered: nothing in a lower layer includes anything from a highe
 |---|---|
 | `IAnalysisTask.h` | The interface: `GetName`, `Init`, `Run`, `Terminate`. |
 | `WorkflowManager.h` | Reads the configuration, resolves `inherits`, matches names to the registry, runs and destroys each task in turn. |
-| `MCTask.h` | Corrections from MC. |
-| `PurityTask.h` | Purity from candidate-mass fits. |
+| `MCCorrectionTask.h` | Corrections from MC. |
+| `DataCorrectionTask.h` | Corrections from the data: purities from candidate-mass fits, the pion's ε_win. |
 | `PhiFitTask.h` | Trigger yields from the φ peak. |
 | `CorrelationTaskBase.h` | Everything shared by the two correlation tasks: corrections loading, binning resolution, spectra, trends, ratios, `Terminate`. |
 | `CorrelationTask.h` | Correlations on data. |

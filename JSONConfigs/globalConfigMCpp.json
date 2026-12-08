@@ -245,376 +245,376 @@
         },
         "active_tasks": {
             "all": [
-                "mc_task_2023_updated",
-                "mc_task_2023_wtrigger_updated",
-                "mc_task_2023_strange_injected_updated",
-                "mc_task_2023_strange_injected_wtrigger_updated",
-                "mc_task_2026_highIR_updated",
-                "mc_task_2026_highIR_wtrigger_updated",
-                "mc_task_2026_strange_injected_highIR_updated",
-                "mc_task_2026_strange_injected_highIR_wtrigger_updated",
-                "mc_task_2026_lowIR_updated",
-                "mc_task_2026_lowIR_wtrigger_updated",
-                "mc_task_2026_strange_injected_lowIR_updated",
-                "mc_task_2026_strange_injected_lowIR_wtrigger_updated",
-                "mc_task_2026_lowIRad_updated",
-                "mc_task_2026_lowIRad_wtrigger_updated",
-                "mc_task_2026_strange_injected_lowIRad_updated",
-                "mc_task_2026_strange_injected_lowIRad_wtrigger_updated",
-                "mc_task_2026_lowIRae_updated",
-                "mc_task_2026_lowIRae_wtrigger_updated",
-                "mc_task_2026_strange_injected_lowIRae_updated",
-                "mc_task_2026_strange_injected_lowIRae_wtrigger_updated",
-                "mc_task_2026_lowIRaf_updated",
-                "mc_task_2026_lowIRaf_wtrigger_updated",
-                "mc_task_2026_strange_injected_lowIRaf_updated",
-                "mc_task_2026_strange_injected_lowIRaf_wtrigger_updated",
-                "mc_task_2026_lowIRag_updated",
-                "mc_task_2026_lowIRag_wtrigger_updated",
-                "mc_task_2026_strange_injected_lowIRag_updated",
-                "mc_task_2026_strange_injected_lowIRag_wtrigger_updated",
-                "mc_task_2026_lowIRai_updated",
-                "mc_task_2026_lowIRai_wtrigger_updated",
-                "mc_task_2026_strange_injected_lowIRai_updated",
-                "mc_task_2026_strange_injected_lowIRai_wtrigger_updated"
+                "mc_correction_task_2023_updated",
+                "mc_correction_task_2023_wtrigger_updated",
+                "mc_correction_task_2023_strange_injected_updated",
+                "mc_correction_task_2023_strange_injected_wtrigger_updated",
+                "mc_correction_task_2026_highIR_updated",
+                "mc_correction_task_2026_highIR_wtrigger_updated",
+                "mc_correction_task_2026_strange_injected_highIR_updated",
+                "mc_correction_task_2026_strange_injected_highIR_wtrigger_updated",
+                "mc_correction_task_2026_lowIR_updated",
+                "mc_correction_task_2026_lowIR_wtrigger_updated",
+                "mc_correction_task_2026_strange_injected_lowIR_updated",
+                "mc_correction_task_2026_strange_injected_lowIR_wtrigger_updated",
+                "mc_correction_task_2026_lowIRad_updated",
+                "mc_correction_task_2026_lowIRad_wtrigger_updated",
+                "mc_correction_task_2026_strange_injected_lowIRad_updated",
+                "mc_correction_task_2026_strange_injected_lowIRad_wtrigger_updated",
+                "mc_correction_task_2026_lowIRae_updated",
+                "mc_correction_task_2026_lowIRae_wtrigger_updated",
+                "mc_correction_task_2026_strange_injected_lowIRae_updated",
+                "mc_correction_task_2026_strange_injected_lowIRae_wtrigger_updated",
+                "mc_correction_task_2026_lowIRaf_updated",
+                "mc_correction_task_2026_lowIRaf_wtrigger_updated",
+                "mc_correction_task_2026_strange_injected_lowIRaf_updated",
+                "mc_correction_task_2026_strange_injected_lowIRaf_wtrigger_updated",
+                "mc_correction_task_2026_lowIRag_updated",
+                "mc_correction_task_2026_lowIRag_wtrigger_updated",
+                "mc_correction_task_2026_strange_injected_lowIRag_updated",
+                "mc_correction_task_2026_strange_injected_lowIRag_wtrigger_updated",
+                "mc_correction_task_2026_lowIRai_updated",
+                "mc_correction_task_2026_lowIRai_wtrigger_updated",
+                "mc_correction_task_2026_strange_injected_lowIRai_updated",
+                "mc_correction_task_2026_strange_injected_lowIRai_wtrigger_updated"
             ],
             "epswin": [
-                "mc_task_2026_highIR_epswin",
-                "mc_task_2026_highIR_wtrigger_epswin",
-                "mc_task_2026_lowIR_epswin",
-                "mc_task_2026_lowIR_wtrigger_epswin",
-                "mc_task_2026_lowIRad_epswin",
-                "mc_task_2026_lowIRad_wtrigger_epswin",
-                "mc_task_2026_lowIRae_epswin",
-                "mc_task_2026_lowIRae_wtrigger_epswin",
-                "mc_task_2026_lowIRaf_epswin",
-                "mc_task_2026_lowIRaf_wtrigger_epswin",
-                "mc_task_2026_lowIRag_epswin",
-                "mc_task_2026_lowIRag_wtrigger_epswin",
-                "mc_task_2026_lowIRai_epswin",
-                "mc_task_2026_lowIRai_wtrigger_epswin"
+                "mc_correction_task_2026_highIR_epswin",
+                "mc_correction_task_2026_highIR_wtrigger_epswin",
+                "mc_correction_task_2026_lowIR_epswin",
+                "mc_correction_task_2026_lowIR_wtrigger_epswin",
+                "mc_correction_task_2026_lowIRad_epswin",
+                "mc_correction_task_2026_lowIRad_wtrigger_epswin",
+                "mc_correction_task_2026_lowIRae_epswin",
+                "mc_correction_task_2026_lowIRae_wtrigger_epswin",
+                "mc_correction_task_2026_lowIRaf_epswin",
+                "mc_correction_task_2026_lowIRaf_wtrigger_epswin",
+                "mc_correction_task_2026_lowIRag_epswin",
+                "mc_correction_task_2026_lowIRag_wtrigger_epswin",
+                "mc_correction_task_2026_lowIRai_epswin",
+                "mc_correction_task_2026_lowIRai_wtrigger_epswin"
             ]
         },
         "inactive_tasks": [
-            "mc_task_2024",
-            "mc_task_2024_wtrigger",
-            "mc_task_2026",
-            "mc_task_2026_wtrigger",
-            "mc_task_2023",
-            "mc_task_2023_wtrigger",
-            "mc_task_2023_strange_injected",
-            "mc_task_2023_strange_injected_wtrigger",
-            "mc_task_2026_highIR",
-            "mc_task_2026_lowIR",
-            "mc_task_2026_lowIRad",
-            "mc_task_2026_lowIRae",
-            "mc_task_2026_lowIRaf",
-            "mc_task_2026_lowIRag",
-            "mc_task_2026_lowIRai"
+            "mc_correction_task_2024",
+            "mc_correction_task_2024_wtrigger",
+            "mc_correction_task_2026",
+            "mc_correction_task_2026_wtrigger",
+            "mc_correction_task_2023",
+            "mc_correction_task_2023_wtrigger",
+            "mc_correction_task_2023_strange_injected",
+            "mc_correction_task_2023_strange_injected_wtrigger",
+            "mc_correction_task_2026_highIR",
+            "mc_correction_task_2026_lowIR",
+            "mc_correction_task_2026_lowIRad",
+            "mc_correction_task_2026_lowIRae",
+            "mc_correction_task_2026_lowIRaf",
+            "mc_correction_task_2026_lowIRag",
+            "mc_correction_task_2026_lowIRai"
         ]
     },
-    "mc_task_2023_updated": {
+    "mc_correction_task_2023_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_PtMod_29settembre.root",
         "output_prefix": "2023_updated_"
     },
-    "mc_task_2023_wtrigger_updated": {
+    "mc_correction_task_2023_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_PtMod_WTrigger_20ottobre.root",
         "output_prefix": "2023_WTrigger_updated_"
     },
-    "mc_task_2023_strange_injected_updated": {
+    "mc_correction_task_2023_strange_injected_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_StrInj_PtMod_25settembre.root",
         "output_prefix": "2023_StrInj_updated_"
     },
-    "mc_task_2023_strange_injected_wtrigger_updated": {
+    "mc_correction_task_2023_strange_injected_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_StrInj_PtMod_WTrigger_16ottobre.root",
         "output_prefix": "2023_StrInj_WTrigger_updated_"
     },
-    "mc_task_2026_highIR_updated": {
+    "mc_correction_task_2026_highIR_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_HighIRac_PtMod_22ottobre.root",
         "output_prefix": "2026_HighIR_updated_"
     },
-    "mc_task_2026_highIR_wtrigger_updated": {
+    "mc_correction_task_2026_highIR_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_HighIRac_PtMod_WTrigger_22ottobre.root",
         "output_prefix": "2026_HighIR_WTrigger_updated_"
     },
-    "mc_task_2026_strange_injected_highIR_updated": {
+    "mc_correction_task_2026_strange_injected_highIR_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_HighIRac_PtMod_19ottobre.root",
         "output_prefix": "2026_StrInj_HighIR_updated_"
     },
-    "mc_task_2026_strange_injected_highIR_wtrigger_updated": {
+    "mc_correction_task_2026_strange_injected_highIR_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_HighIRac_PtMod_WTrigger_19ottobre.root",
         "output_prefix": "2026_StrInj_HighIR_WTrigger_updated_"
     },
-    "mc_task_2026_lowIR_updated": {
+    "mc_correction_task_2026_lowIR_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRall_PtMod_22ottobre.root",
         "output_prefix": "2026_LowIR_updated_"
     },
-    "mc_task_2026_lowIR_wtrigger_updated": {
+    "mc_correction_task_2026_lowIR_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRall_PtMod_WTrigger_22ottobre.root",
         "output_prefix": "2026_LowIR_WTrigger_updated_"
     },
-    "mc_task_2026_strange_injected_lowIR_updated": {
+    "mc_correction_task_2026_strange_injected_lowIR_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRall_PtMod_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIR_updated_"
     },
-    "mc_task_2026_strange_injected_lowIR_wtrigger_updated": {
+    "mc_correction_task_2026_strange_injected_lowIR_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRall_PtMod_WTrigger_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIR_WTrigger_updated_"
     },
-    "mc_task_2026_lowIRad_updated": {
+    "mc_correction_task_2026_lowIRad_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRad_PtMod_22ottobre.root",
         "output_prefix": "2026_LowIRad_updated_"
     },
-    "mc_task_2026_lowIRad_wtrigger_updated": {
+    "mc_correction_task_2026_lowIRad_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRad_PtMod_WTrigger_22ottobre.root",
         "output_prefix": "2026_LowIRad_WTrigger_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRad_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRad_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRad_PtMod_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRad_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRad_wtrigger_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRad_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRad_PtMod_WTrigger_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRad_WTrigger_updated_"
     },
-    "mc_task_2026_lowIRae_updated": {
+    "mc_correction_task_2026_lowIRae_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRae_PtMod_22ottobre.root",
         "output_prefix": "2026_LowIRae_updated_"
     },
-    "mc_task_2026_lowIRae_wtrigger_updated": {
+    "mc_correction_task_2026_lowIRae_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRae_PtMod_WTrigger_22ottobre.root",
         "output_prefix": "2026_LowIRae_WTrigger_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRae_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRae_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRae_PtMod_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRae_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRae_wtrigger_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRae_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRae_PtMod_WTrigger_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRae_WTrigger_updated_"
     },
-    "mc_task_2026_lowIRaf_updated": {
+    "mc_correction_task_2026_lowIRaf_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRaf_PtMod_22ottobre.root",
         "output_prefix": "2026_LowIRaf_updated_"
     },
-    "mc_task_2026_lowIRaf_wtrigger_updated": {
+    "mc_correction_task_2026_lowIRaf_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRaf_PtMod_WTrigger_22ottobre.root",
         "output_prefix": "2026_LowIRaf_WTrigger_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRaf_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRaf_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRaf_PtMod_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRaf_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRaf_wtrigger_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRaf_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRaf_PtMod_WTrigger_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRaf_WTrigger_updated_"
     },
-    "mc_task_2026_lowIRag_updated": {
+    "mc_correction_task_2026_lowIRag_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRag_PtMod_22ottobre.root",
         "output_prefix": "2026_LowIRag_updated_"
     },
-    "mc_task_2026_lowIRag_wtrigger_updated": {
+    "mc_correction_task_2026_lowIRag_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRag_PtMod_WTrigger_22ottobre.root",
         "output_prefix": "2026_LowIRag_WTrigger_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRag_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRag_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRag_PtMod_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRag_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRag_wtrigger_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRag_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRag_PtMod_WTrigger_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRag_WTrigger_updated_"
     },
-    "mc_task_2026_lowIRai_updated": {
+    "mc_correction_task_2026_lowIRai_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRai_PtMod_22ottobre.root",
         "output_prefix": "2026_LowIRai_updated_"
     },
-    "mc_task_2026_lowIRai_wtrigger_updated": {
+    "mc_correction_task_2026_lowIRai_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRai_PtMod_WTrigger_22ottobre.root",
         "output_prefix": "2026_LowIRai_WTrigger_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRai_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRai_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRai_PtMod_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRai_updated_"
     },
-    "mc_task_2026_strange_injected_lowIRai_wtrigger_updated": {
+    "mc_correction_task_2026_strange_injected_lowIRai_wtrigger_updated": {
         "inherits": "mc_base_settings_updated",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_StrInj_LowIRai_PtMod_WTrigger_19ottobre.root",
         "output_prefix": "2026_StrInj_LowIRai_WTrigger_updated_"
     },
-    "mc_task_2026_highIR_epswin": {
+    "mc_correction_task_2026_highIR_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_HighIRac_PtMod_02dicembre.root",
         "output_prefix": "2026_HighIR_epswin_"
     },
-    "mc_task_2026_highIR_wtrigger_epswin": {
+    "mc_correction_task_2026_highIR_wtrigger_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_HighIRac_PtMod_WTrigger_02dicembre.root",
         "output_prefix": "2026_HighIR_WTrigger_epswin_"
     },
-    "mc_task_2026_lowIR_epswin": {
+    "mc_correction_task_2026_lowIR_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRall_PtMod_02dicembre.root",
         "output_prefix": "2026_LowIR_epswin_"
     },
-    "mc_task_2026_lowIR_wtrigger_epswin": {
+    "mc_correction_task_2026_lowIR_wtrigger_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRall_PtMod_WTrigger_02dicembre.root",
         "output_prefix": "2026_LowIR_WTrigger_epswin_"
     },
-    "mc_task_2026_lowIRad_epswin": {
+    "mc_correction_task_2026_lowIRad_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRad_PtMod_02dicembre.root",
         "output_prefix": "2026_LowIRad_epswin_"
     },
-    "mc_task_2026_lowIRad_wtrigger_epswin": {
+    "mc_correction_task_2026_lowIRad_wtrigger_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRad_PtMod_WTrigger_02dicembre.root",
         "output_prefix": "2026_LowIRad_WTrigger_epswin_"
     },
-    "mc_task_2026_lowIRae_epswin": {
+    "mc_correction_task_2026_lowIRae_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRae_PtMod_02dicembre.root",
         "output_prefix": "2026_LowIRae_epswin_"
     },
-    "mc_task_2026_lowIRae_wtrigger_epswin": {
+    "mc_correction_task_2026_lowIRae_wtrigger_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRae_PtMod_WTrigger_02dicembre.root",
         "output_prefix": "2026_LowIRae_WTrigger_epswin_"
     },
-    "mc_task_2026_lowIRaf_epswin": {
+    "mc_correction_task_2026_lowIRaf_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRaf_PtMod_02dicembre.root",
         "output_prefix": "2026_LowIRaf_epswin_"
     },
-    "mc_task_2026_lowIRaf_wtrigger_epswin": {
+    "mc_correction_task_2026_lowIRaf_wtrigger_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRaf_PtMod_WTrigger_02dicembre.root",
         "output_prefix": "2026_LowIRaf_WTrigger_epswin_"
     },
-    "mc_task_2026_lowIRag_epswin": {
+    "mc_correction_task_2026_lowIRag_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRag_PtMod_02dicembre.root",
         "output_prefix": "2026_LowIRag_epswin_"
     },
-    "mc_task_2026_lowIRag_wtrigger_epswin": {
+    "mc_correction_task_2026_lowIRag_wtrigger_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRag_PtMod_WTrigger_02dicembre.root",
         "output_prefix": "2026_LowIRag_WTrigger_epswin_"
     },
-    "mc_task_2026_lowIRai_epswin": {
+    "mc_correction_task_2026_lowIRai_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRai_PtMod_02dicembre.root",
         "output_prefix": "2026_LowIRai_epswin_"
     },
-    "mc_task_2026_lowIRai_wtrigger_epswin": {
+    "mc_correction_task_2026_lowIRai_wtrigger_epswin": {
         "inherits": "mc_base_settings_epswin",
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRai_PtMod_WTrigger_02dicembre.root",
         "output_prefix": "2026_LowIRai_WTrigger_epswin_"
     },
     "inactive_task_blocks": {
-        "mc_task_2024": {
+        "mc_correction_task_2024": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2024_PtMod_20luglio.root",
             "output_prefix": "2024_"
         },
-        "mc_task_2024_wtrigger": {
+        "mc_correction_task_2024_wtrigger": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2024_PtMod_WTrigger_20luglio.root",
             "output_prefix": "2024_WTrigger_"
         },
-        "mc_task_2026": {
+        "mc_correction_task_2026": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_PtMod_20luglio.root",
             "output_prefix": "2026_"
         },
-        "mc_task_2026_wtrigger": {
+        "mc_correction_task_2026_wtrigger": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_PtMod_WTrigger_20luglio.root",
             "output_prefix": "2026_WTrigger_"
         },
-        "mc_task_2023": {
+        "mc_correction_task_2023": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_PtMod_11settembre.root",
             "output_prefix": "2023_"
         },
-        "mc_task_2023_wtrigger": {
+        "mc_correction_task_2023_wtrigger": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_PtMod_WTrigger_11settembre.root",
             "output_prefix": "2023_WTrigger_"
         },
-        "mc_task_2023_strange_injected": {
+        "mc_correction_task_2023_strange_injected": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_StrInj_PtMod_09settembre.root",
             "output_prefix": "2023_StrInj_"
         },
-        "mc_task_2023_strange_injected_wtrigger": {
+        "mc_correction_task_2023_strange_injected_wtrigger": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2023_StrInj_PtMod_WTrigger_09settembre.root",
             "output_prefix": "2023_StrInj_WTrigger_"
         },
-        "mc_task_2026_highIR": {
+        "mc_correction_task_2026_highIR": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_HighIRac_PtMod_18settembre.root",
             "output_prefix": "2026_HighIR_"
         },
-        "mc_task_2026_lowIR": {
+        "mc_correction_task_2026_lowIR": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRall_PtMod_18settembre.root",
             "output_prefix": "2026_LowIR_"
         },
-        "mc_task_2026_lowIRad": {
+        "mc_correction_task_2026_lowIRad": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRad_PtMod_18settembre.root",
             "output_prefix": "2026_LowIRad_"
         },
-        "mc_task_2026_lowIRae": {
+        "mc_correction_task_2026_lowIRae": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRae_PtMod_18settembre.root",
             "output_prefix": "2026_LowIRae_"
         },
-        "mc_task_2026_lowIRaf": {
+        "mc_correction_task_2026_lowIRaf": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRaf_PtMod_18settembre.root",
             "output_prefix": "2026_LowIRaf_"
         },
-        "mc_task_2026_lowIRag": {
+        "mc_correction_task_2026_lowIRag": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRag_PtMod_18settembre.root",
             "output_prefix": "2026_LowIRag_"
         },
-        "mc_task_2026_lowIRai": {
+        "mc_correction_task_2026_lowIRai": {
             "inherits": "mc_base_settings",
             "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2026_LowIRai_PtMod_18settembre.root",
             "output_prefix": "2026_LowIRai_"

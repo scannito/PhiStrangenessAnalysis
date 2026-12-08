@@ -13,7 +13,7 @@ All numbers below come from the scripts and TSVs listed in section 8 (scratch di
 **Coverage:** 3380 cell sets = 2 purity input files x (370 analysis + 1320 source cells), 14 variants each; statistics quote the 734 valid analysis cells and 2620 valid source cells. The results support: size and distribution of the yield/purity/error shifts on these cells, the A/B/C classification of status 3, the ranking of procedures. They do not support: a proof that the best NLL found is global, anything on the final correlation results.
 
 **Verdict: yes, the fit-quality problem changes the physics outputs, and not marginally.** Stopping at "status 3" is benign for a minority of
-cells only. On the cells that `PurityTask` really fits (merged analysis pT bins, 734 cells from the two purity input files) the project's
+cells only. On the cells that `DataCorrectionTask` really fits (merged analysis pT bins, 734 cells from the two purity input files) the project's
 `DoFit()` gives a signal yield in the window that differs from the best fit found by more than 0.1% in 29% of cells, more than 1% in 12%, more
 than 5% in 4% (K0S: 35% / 31% / 8%). The purity S/(S+B) differs by more than 0.001 in 21% of cells and by more than 0.01 in 9% (K0S: 28%).
 
@@ -66,12 +66,12 @@ Uncertainties and what was not done: section 7.
 
 ## 1. What was reproduced, and how
 
-### 1.1 The cells that PurityTask fits [source `PurityTask.h:70-135, 292-333`, `AnalysisDataStructures.h:56-97`, `BinningUtils.h:120-143`, `FitConfigManager.h`]
-- `globalConfigPuritypp.json` activates `purity_task_2024` (input `AnalysisResults_136_2024_PtMod_5agosto.root`, prefix `Data_2024_`) and `purity_task_2026`
-  (`AnalysisResults_136_2026_PtMod_6agosto.root`, prefix `Data_2026_`); both inherit `purity_base_settings` from `globalConfigBasepp.json`, which lists four particles:
+### 1.1 The cells that DataCorrectionTask fits [source `DataCorrectionTask.h:70-135, 292-333`, `AnalysisDataStructures.h:56-97`, `BinningUtils.h:120-143`, `FitConfigManager.h`]
+- `globalConfigPuritypp.json` activates `data_correction_task_2024` (input `AnalysisResults_136_2024_PtMod_5agosto.root`, prefix `Data_2024_`) and `data_correction_task_2026`
+  (`AnalysisResults_136_2026_PtMod_6agosto.root`, prefix `Data_2026_`); both inherit `data_correction_base_settings` from `globalConfigBasepp.json`, which lists four particles:
   k0s (`h3K0sCandidatesMass`), xi (`h3XiCandidatesMass`), pi_tpc (`h3PionTPCnSigma`), pi_tof (`h3PionTOFnSigma`) with `rebinning_pt`
   k0s `[0,0.3,0.5,0.8,1.2,1.6,2.0,2.4,3.0,4.2,6.4]`, xi `[0.8,1.2,1.6,2.0,2.4,3.0,4.2,6.5]`, pions `[0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,1.5,2.0,3.0]`. **`23luglio` is not a purity input.**
-  [verified] its K0S pT axis has an edge at 6.5 where `rebinning_pt` has 6.4, so `MapToSourceBins` would throw there (I read the axis edges; I did not run PurityTask on that file).
+  [verified] its K0S pT axis has an edge at 6.5 where `rebinning_pt` has 6.4, so `MapToSourceBins` would throw there (I read the axis edges; I did not run DataCorrectionTask on that file).
 - Every particle has 10 multiplicity bins. Per file: analysis cells k0s 10x10, xi 10x7, pi_tpc 10x10, pi_tof 10x10 = 370; source cells 340+260+360+360 = 1320. `CreatePuritySpectrum` fits BOTH sets: the analysis bin k covers source bins
   `mappedSourceBins[k]` (`ProjectionZ(name, mult+1, mult+1, first, last)`: the MERGED mass histogram), and, because `rebinning_pt` is set, the source bins again one by one (these feed the CCDB map).
 - `GetConfig(key, mult, k)` is called with k = the index in the binning being fitted. The per-bin overrides of `fitConfig.json` (k0s: `mult*_pt4`, `mult*_pt5`, Chebychev2 background) therefore hit analysis pT bins 4,5
@@ -316,7 +316,7 @@ is not a fit-quality artefact but a likelihood property.
 ---------------------------------------------------------------------------------------------------------------------------------
 
 ## 7. What could not be done / uncertainties
-- PurityTask itself was not run by me (the spectra it writes are validated cell by cell instead: 2720 of 3380 cells bit-exact with the current config, all 3380 with the 7 Aug Xi config; another researcher runs it end to end, note 11).
+- DataCorrectionTask itself was not run by me (the spectra it writes are validated cell by cell instead: 2720 of 3380 cells bit-exact with the current config, all 3380 with the 7 Aug Xi config; another researcher runs it end to end, note 11).
 - The 23luglio file was used only for the source-cell cross-check with the earlier notes (`out/y2023luglio-source.tsv`); it cannot feed K0S `rebinning_pt` (edge 6.5).
 - The multi-start search is a 15-start search with an Offset fit chain (50 starts on 40 cells in 9.4); more starts or other optimisers could still find lower minima. The true global minimum is unknown, but in 9.4 the 20-start search missed the 50-start best in only 1 of 40 cells.
 - The effect of the changes on the final correlation results was not propagated: `apply_purity` is false in `correlation_base_settings` of `globalConfigBasepp.json` (read, not tested downstream), so the purity enters through the CCDB map / checks; the yield S itself was compared as well because the question asked for it. I did not follow how the K0S purity enters any final number.
@@ -414,7 +414,7 @@ Per particle (fixed + Offset refit vs free + Offset refit): K0S S off by >1% in 
 ### 9.7 The cause of "sum of coefficients is zero" [verified, `soc.cpp`, `out_soc/`]
 - The project's fit split into its steps (fitter construction, `createNLL`, MIGRAD, HESSE) with RooFit's messages captured per step, over all pi_tpc cells (2 files x (100 analysis + 360 source) = 920 fits): **0 messages in any step**. Probes: evaluating the NLL with nsig=nbkg=0 emits it in every cell; nsig=0 alone, nbkg=0 alone or the configured start values never.
 - On pi_tof (2026 file, empty cells kept): **all and only the 16 empty cells** (3 analysis: (0,0),(7,0),(8,0); 13 source, pT bins 0-1) emit it: 12 times during MIGRAD and 5 during HESSE per fit; MIGRAD drives both yields to 0 (status 302, nsig=nbkg=0) on an empty histogram, `RooAddPdf::updateCoefCache` then finds the coefficient sum 0. In `Logs/log_output_globalConfigPuritypp.log` (7 Aug, 10000 lines) the blocks are followed by `Error when calculating Hessian` and the purity NaN with `signalYield = 0, bkgYield = 0`, and the next plot is of `Gaussian_sig` (the pi_tof model) [verified by reading the log]; the earlier attribution to pi_tpc (note 03) came from the plot lines of the PREVIOUS fit in the log.
-- **Harmless for the fits that matter, but a symptom**: it marks the empty pi_tof cells whose purity is written as NaN (section 2). The fix belongs in PurityTask (skip or flag cells with no in-range content), not in RooFit.
+- **Harmless for the fits that matter, but a symptom**: it marks the empty pi_tof cells whose purity is written as NaN (section 2). The fix belongs in DataCorrectionTask (skip or flag cells with no in-range content), not in RooFit.
 
 ### 9.8 Final pass (15 Oct): the paired limit study and the multi-start check on the SOURCE cells [verified, scratch `study09-final/`: `a13.py` -> `res-a13-source.txt`, `a17.py` -> `res-a17-source.txt`, `a18.py` -> `res-a18-source.txt` / `res-a18-analysis.txt`, `a19.py` -> `res-a19.txt`; fits from `study09/out_msx/y202?-source-*.tsv` (run by `runmsx.sh <tag> <file> source 20`, 20 paired starts, same families and code as 9.2) and `study09/out/y202?-source.tsv`]
 The source cells are the 1320 per file (2620 valid over both files) that feed the CCDB purity map. Same method and same evaluation as 9.2 (true gain = NLL(std reference) - NLL(relaxed), the std reference being the lower of the std multi-start and the std refit from the relaxed best).

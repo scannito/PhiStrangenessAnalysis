@@ -14,7 +14,7 @@ Cosa fare nel progetto: `../DESIGN_NOTES.md`, parte III (fino al 2 dicembre 2026
 
 ### 1.1 Il problema di qualità dei fit cambia i risultati fisici (note 03, 09)
 
-Sulle celle che `PurityTask` fa davvero (734 celle con binning di analisi, dai due file di purezza 2024 e 2026), `DoFit()` dà una resa del segnale che
+Sulle celle che `DataCorrectionTask` fa davvero (734 celle con binning di analisi, dai due file di purezza 2024 e 2026), `DoFit()` dà una resa del segnale che
 differisce dal miglior fit trovato di:
 
 | | celle | resa S >0.1% | >1% | >5% | purezza \|dP\| >0.001 | >0.01 |
@@ -85,7 +85,7 @@ Raccomandazione: **tenere il parser a mano (A), aggiungere subito un livello di 
 per ogni cella fittata. Provato su 1000 celle reali (k0s 340, xi 260, pi_tpc 360, phi 40): l'export nativo porta modello, valori fittati, limiti, flag const e le finestre
 `signalRegion`/`sidebandRegion`; errori (che l'esportatore non scrive ma l'importatore legge) e status/edm/covQual/minNll, covarianza, config, rese e identità dell'input (file, path, bin, hash)
 vanno in un blocco `misc.dynamic_roofitter` nostro. Il reimport riproduce valori, errori, limiti e NLL in 1000 celle su 1000. 5.5 KB per cella (3.5 KB senza covarianza),
-0.125 ms compilato e 0.8-0.9 ms in Cling contro 3.5 ms di fit. Si agganciarebbe dopo `ExtractYieldsAndPurity` (`PhiFitTask.h:129`, `PurityTask.h:327`), opzionale; il blocco nostro da solo non richiederebbe HS3.
+0.125 ms compilato e 0.8-0.9 ms in Cling contro 3.5 ms di fit. Si agganciarebbe dopo `ExtractYieldsAndPurity` (`PhiFitTask.h:129`, `DataCorrectionTask.h:327`), opzionale; il blocco nostro da solo non richiederebbe HS3.
 Export di BkgSourav1/2, BkgMattia e del Voigtian del phi: NLL e resa identici. #23221 si presenta solo con un `createIntegral` del pdf totale vivo; ricetta: esportare una copia temporanea e richiedere un array `distributions` non vuoto.
 `DrawFit` dà PNG identici al byte per A, B e C su 5 celle; HS3 perde il titolo dell'osservabile (una riga di `SetTitle`). 6.38/6.40: nessun cambiamento HS3 nelle release notes, `hs3_version` resta "0.2",
 Chebychev nativo dalla 6.38, Voigtian in nessuna versione, `extended` ancora ignorato in 6.40. Lo standard non ha posto per errori e covarianza e non ha un validatore.
@@ -110,7 +110,7 @@ Chiusa in anticipo per limite d'uso: i punti non raggiunti sono in sezione 4.
   - pi_tpc `nbkg`: il fit non vuole fondo (|nbkg/nsig| al massimo 0.03); lasciarlo negativo non cambia nulla di rilevante. Tenere il limite a 0.
   - DSCB n e alpha: innocui per S.
   - pi_tof `slope` massimo: il fondo vuole una pendenza crescente; il segno lo scegli tu.
-- **`PurityTask` end to end su una copia in scratch** (nota 11) [verified]: il passo non modificato riproduce l'archivio al bit per K0S, pi_tpc e pi_tof, mappe CCDB comprese. La procedura raccomandata (offset + refit + escalation) cambia la purezza di analisi per più di 0.001 in 158 celle, più di 0.01 in 69, più di 0.05 in 7: la previsione offline era 154, 67, 7. Spostamenti concentrati nei bin K0S di pT 4-9 (53 verso l'alto, 16 verso il basso); massimo 0.147 sul K0S, 0.92 su una cella pi_tof con 127 conteggi.
+- **`DataCorrectionTask` end to end su una copia in scratch** (nota 11) [verified]: il passo non modificato riproduce l'archivio al bit per K0S, pi_tpc e pi_tof, mappe CCDB comprese. La procedura raccomandata (offset + refit + escalation) cambia la purezza di analisi per più di 0.001 in 158 celle, più di 0.01 in 69, più di 0.05 in 7: la previsione offline era 154, 67, 7. Spostamenti concentrati nei bin K0S di pT 4-9 (53 verso l'alto, 16 verso il basso); massimo 0.147 sul K0S, 0.92 su una cella pi_tof con 127 conteggi.
   Tempo del passo 11.9 s contro 17.0 s (indicativo).
   **Due cautele:** l'escalation a xRooFit non riproduce il banco di prova (308 celle escalate su 353 differiscono, causa non trovata), per cui restano segnalate 80 celle di analisi su 737 invece delle 33 previste; la procedura nuova richiede `RooFitXRooFit` in CMake, che oggi manca.
 - **Effetto a valle:** il task di correlazione moltiplica lo spettro per la purezza del binning di analisi solo se `apply_purity` è vero, ed è falso nella config di base [source], quindi la catena di default non cambia. La mappa CCDB va a O2: lì dipende da come viene usata. L'effetto sulle correlazioni finali non è stato misurato.
@@ -122,7 +122,7 @@ Chiusa in anticipo per limite d'uso: i punti non raggiunti sono in sezione 4.
 Chiusa per limite d'uso giornaliero. Numeri riportati dai ricercatori, non riverificati dal coordinatore salvo dove detto.
 
 - **Toy sul bias della purezza (nota 12, nuova):** la chiamata del progetto distorce molto P nelle celle segnalate da 09 (K0S 2026 pT 3-6.4: -0.015/-0.026; pi_tpc pT 2-3: -0.003, centinaia di σ; Xi multimodale -17σ; K0S alta statistica copertura 0.35). La procedura raccomandata corregge, ma resta in un minimo sbagliato nel 73% dei toy della cella K0S di prova e nel 91% della Xi multimodale, e il suo test di accettazione non lo vede (534 su 545 passano). Le partenze casuali trovano il minimo giusto in >=96.5% dei toy: **la procedura va estesa con 2-4 partenze multiple nelle celle a rischio** (non provato). Al minimo giusto resta il bias del centro bin (fino a -9.5σ su S ad alta statistica), che `IntegrateBins` elimina (provato solo su Asimov). Al minimo giusto gli errori propagati sono affidabili.
-- **Escalation xRooFit (nota 11): bug trovato.** `xRooFit::minimize` tiene una cache in `gDirectory`, indicizzata per nomi e non per dati; dentro `PurityTask` è il file di output, quindi le celle ricevevano il fit di una cella precedente e la cache finiva nei file di purezza. Con `gDirectory` nullo attorno alla chiamata le 353 celle coincidono con lo studio; celle segnalate 35 (previste 33). **Se si adotta xRooFit, questa protezione è obbligatoria.**
+- **Escalation xRooFit (nota 11): bug trovato.** `xRooFit::minimize` tiene una cache in `gDirectory`, indicizzata per nomi e non per dati; dentro `DataCorrectionTask` è il file di output, quindi le celle ricevevano il fit di una cella precedente e la cache finiva nei file di purezza. Con `gDirectory` nullo attorno alla chiamata le 353 celle coincidono con lo studio; celle segnalate 35 (previste 33). **Se si adotta xRooFit, questa protezione è obbligatoria.**
 - **A valle (nota 11):** con `apply_purity` vero ed efficienza spenta gli spettri si spostano del rapporto delle purezze (K0S p90 2.7%, max 20.6%); l'estrapolazione dei pioni amplifica variazioni del per mille fino al 9.4% (causa non capita). Nessun codice O2Physics legge le mappe di purezza (nota 07: O2 usa RooFit solo in macro, mai in task o CCDB).
 - **Bug del progetto, verificato dal coordinatore:** `CorrelationTaskBase.h:578` carica le correzioni con `GetUniqueOrThrow<TH1F>`, ma `Corrections.root` (in `globalConfigBasepp.json`) contiene 198 TH1D e 3 TH1F: con l'efficienza accesa il task lancia.
 - **Bontà del fit (nota 05):** su toy da 1e3 a 1e5 entries il chi2 di Pearson su tutte le bin con ndf = bin - parametri è calibrato (rifiuta circa 5% a p<0.05); `RooPlot::chiSquare` legge 0.56-0.96 e non rifiuta quasi mai. Sui dati reali invece rifiutava da circa 1e5 entries: lì il modello non è perfetto, sui toy lo è per costruzione.
@@ -175,7 +175,7 @@ Numeri riportati dai ricercatori; il coordinatore ha controllato l'integrità de
 
 - **Xi non riproduceva i file di purezza archiviati** (660 celle, es. P 0.954 archiviata contro 0.877 ricalcolata nella cella (0,0) del 2024): **causa trovata**, il cambio del range dell'osservabile del 27 agosto (sezione 1.7). K0S, pi_tpc e pi_tof riproducevano già esattamente le 2720 celle archiviate: buona validazione dell'harness. I numeri di Xi nello studio 09 descrivono la configurazione attuale.
 - **`23luglio` non è un input della purezza.** Il suo asse di pT del K0S ha un bordo a 6.5 dove `rebinning_pt` ha 6.4, quindi `MapToSourceBins` lancerebbe. Le note 03-07 più vecchie usavano quel file; lo studio 09 usa i file 2024 (`5agosto`) e 2026 (`6agosto`).
-- Il miglior NLL trovato non è dimostrato globale, ma con 50 partenze su tutte le 2620 celle sorgente il riferimento a 20 partenze cede solo in 17 celle (sezione 1.9). `PurityTask` è stato eseguito end to end su una copia, fino alle correlazioni con efficienza accesa (nota 11).
+- Il miglior NLL trovato non è dimostrato globale, ma con 50 partenze su tutte le 2620 celle sorgente il riferimento a 20 partenze cede solo in 17 celle (sezione 1.9). `DataCorrectionTask` è stato eseguito end to end su una copia, fino alle correlazioni con efficienza accesa (nota 11).
 - Toy: il modello genera dati che descrive perfettamente; i dati reali no (χ² 2884 su 200 bin nella cella K0S di prova). Tassi di minimi sbagliati e bias dei toy sono quindi un limite superiore per i minimi e non dicono nulla sull'errore di modello (nota 12).
 - I tempi sono misurati con altri job concorrenti: nessuna conclusione sulle prestazioni. I risultati di correttezza restano validi.
 - 6.38 e 6.40 sono verificati solo sulle release notes (controllate sui file primari), non eseguendo quelle versioni. La 6.36.04 non parte su questo sistema (errore modulemap), quindi niente test di caricamento tra versioni.
@@ -233,7 +233,7 @@ la sua sezione `## Resume here` con i comandi per rieseguire.
 | 08 | documentazione, manuale, release notes, tutorial, problemi noti | finale |
 | 09 | qualità dei fit e effetto sulle rese (sezione 9: Xi, limiti, 50 partenze, offset, IntegrateBins) | finale |
 | 10 | raccomandazione sul parsing dei modelli | finale |
-| 11 | `PurityTask` end to end su copia, procedura raccomandata e partenze multiple, effetto a valle con efficienza, estrapolazione dei pioni | finale |
+| 11 | `DataCorrectionTask` end to end su copia, procedura raccomandata e partenze multiple, effetto a valle con efficienza, estrapolazione dei pioni | finale |
 | 12 | toy: bias e copertura, minimi sbagliati per famiglia, regola delle partenze, `IntegrateBins` | finale |
 | 13 | cosa di RooFit non è stato studiato; approcci pertinenti in rilievo | finale |
 | `../DESIGN_NOTES.md`, parte III | cosa fare nel progetto (era `ROADMAP.md`) | aggiornata il 2 dicembre 2026 |

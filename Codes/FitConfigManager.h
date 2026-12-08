@@ -15,11 +15,11 @@ class FitConfigManager : public BaseConfigManager
   FitConfigManager(const std::string& jsonPath = "fitConfig.json") : BaseConfigManager(jsonPath, "FitConfigManager") {}
 
   // The cells a task fits in a section, each by IONames::CellTag: every multiplicity binning in 'multBinnings'
-  // (PurityTask fits the classes and their union, BinningUtils::ClassesAndUnion) crossed with every pT binning in 'ptBinnings' (PurityTask fits the
+  // (DataCorrectionTask fits the classes and their union, BinningUtils::ClassesAndUnion) crossed with every pT binning in 'ptBinnings' (DataCorrectionTask fits the
   // source and the analysis one). Declared once per section, before the fits, every binning in the same call: the
   // overrides are checked against the cells of that call, and a call per binning would refuse a key valid for
   // another one. The overrides are fit_setup.bins, checked and read as BaseConfigManager::DeclareTags says.
-  // Returns the configuration of every cell, for what checks them (PurityTask::CheckPionWindowFit).
+  // Returns the configuration of every cell, for what checks them (DataCorrectionTask::CheckPionWindowFit).
   std::map<std::string, AnalysisStructures::FitConfig> DeclareCells(const std::string& section, const std::vector<std::vector<double>>& multBinnings,
                     const std::vector<std::vector<double>>& ptBinnings)
   {

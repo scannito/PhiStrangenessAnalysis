@@ -24,7 +24,9 @@ class CorrelationTask : public CorrelationTaskBase
   enum class RunMode { Legacy = 0,
                        Optimized };
 
-  std::string GetName() const override { return "correlation_task"; }
+  // The task's name, spelled once: GetName() and its prefix in the registry (WorkflowManager)
+  inline static const std::string kName{"correlation_task"};
+  std::string GetName() const override { return kName; }
   bool RunsOptimized() const override { return runMode == RunMode::Optimized; }
 
   void Init(const rapidjson::Value& taskConfig, const AnalysisSettings& globalSettings) override
@@ -306,16 +308,16 @@ class CorrelationTask : public CorrelationTaskBase
   }
 
   // The purity of the pion describes the pions of its selection: applied to pairs counted in another window, or with
-  // another TOF rule, it corrects pions they do not hold. purity_task's purity of the pion as counted (pion_window) is
-  // stamped with the selection of the pairs of its production, compared here (RequirePairsPionSelection); another key
-  // (pi_tpc, pi_tof: every pion the producer kept, whatever the window) describes no selection, and is applied with a
-  // warning, as the purity when the selection of the pairs is not known.
+  // another TOF rule, it corrects pions they do not hold. data_correction_task's purity of the pion as counted
+  // (pion_window) is stamped with the selection of the pairs of its production, compared here
+  // (RequirePairsPionSelection); another key (pi_tpc, pi_tof: every pion the producer kept, whatever the window)
+  // describes no selection, and is applied with a warning, as the purity when the selection of the pairs is not known.
   void CheckCountedPionPurity(const std::string& purityKey)
   {
     if (purityKey != IONames::kCountedPionPurityKey) {
       Logger::Warn(
         "{}: the purity of Pi ('{}' in the {}) is not that of the pions in the window of the pairs ('{}', from "
-        "pion_window of purity_task): it is not compared with their selection.",
+        "pion_window of data_correction_task): it is not compared with their selection.",
         GetName(), purityKey, MapFileOf(MapFileKind::Purity).where, IONames::kCountedPionPurityKey);
       return;
     }
@@ -366,7 +368,7 @@ class CorrelationTask : public CorrelationTaskBase
     return windows;
   }
 
-  // The mass window each bin of a purity was integrated in, stamped by PurityTask next to it (two histograms per class,
+  // The mass window each bin of a purity was integrated in, stamped by DataCorrectionTask next to it (two histograms per class,
   // one per edge), against the window the species was kept in online. Every cell of every class is compared, and the run stops once, naming all those
   // that differ. A purity file without the stamp, produced before it existed, is warned about and not compared.
   void CheckPurityWindow(const MapFile& purityMapFile, const std::vector<std::string>& summaryPath,
@@ -380,12 +382,12 @@ class CorrelationTask : public CorrelationTaskBase
       return RootIO::GetUniqueOrThrow<TH1D>(purityMapFile.file.get(), RootIO::ObjectPath(summaryPath, edgeName(multBin, edge)), GetName());
     };
 
-    // Looked for once: PurityTask writes the stamps with the purities, after clearing its subtree, so a file has them
-    // for every class or for none.
+    // Looked for once: DataCorrectionTask writes the stamps with the purities, after clearing its subtree, so a file
+    // has them for every class or for none.
     if (!RootIO::FindPath(purityMapFile.file.get(), summaryPath)->GetKey(edgeName(0, IONames::WindowEdge::Low).c_str())) {
       Logger::Warn(
         "{}: '{}' has no record of the mass window the purity of {} was integrated in: it is not compared "
-        "with the online one. Re-run purity_task to have it.",
+        "with the online one. Re-run data_correction_task to have it.",
         GetName(), purityMapFile.path, particle);
       return;
     }

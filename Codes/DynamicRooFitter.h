@@ -160,13 +160,14 @@ class DynamicRooFitter
   // Structure to hold the results of the yield and purity calculations
   struct FitResults {
     // Where S and B were integrated, and the sideband window, [0, 0] when there is none: for the window stamps of
-    // PurityTask and PhiFitTask (IONames::PurityWindow, IONames::PhiMassWindow)
+    // DataCorrectionTask and PhiFitTask (IONames::PurityWindow, IONames::PhiMassWindow)
     AnalysisStructures::Range signalWindow{0.0, 0.0};
     AnalysisStructures::Range sidebandWindow{0.0, 0.0};
     std::pair<double, double> signalAndError{0.0, 0.0};
     // The fraction of the signal pdf inside signalWindow, normalised over the observable's range, with its error from
-    // the fit's covariance: the efficiency of the window for the signal (PurityTask, the pion's window efficiency). The
-    // error holds the window fixed, so it means something for a fixed window only, not for one in n sigma of the fit.
+    // the fit's covariance: the efficiency of the window for the signal (DataCorrectionTask, the pion's window
+    // efficiency). The error holds the window fixed, so it means something for a fixed window only, not for one in n
+    // sigma of the fit.
     std::pair<double, double> signalFractionAndError{0.0, 0.0};
     std::pair<double, double> bkgInSignalRegionAndError{0.0, 0.0};
     std::pair<double, double> purityAndError{0.0, 0.0};

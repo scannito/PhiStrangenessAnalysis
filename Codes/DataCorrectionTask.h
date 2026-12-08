@@ -30,11 +30,13 @@
 #include <string>
 #include <vector>
 
-class PurityTask : public IAnalysisTask
+class DataCorrectionTask : public IAnalysisTask
 {
  public:
   // Tells the WorkflowManager which JSON node to pass to this task
-  std::string GetName() const override { return "purity_task"; }
+  // The task's name, spelled once: GetName() and its prefix in the registry (WorkflowManager)
+  inline static const std::string kName{"data_correction_task"};
+  std::string GetName() const override { return kName; }
 
   void Init(const rapidjson::Value& taskConfig, const AnalysisSettings& globalSettings) override
   {
@@ -58,8 +60,8 @@ class PurityTask : public IAnalysisTask
     outputFile = RootIO::OpenOrThrow(std::format("{}{}{}", outputDir, outputPrefix, IONames::kPurityFile), "UPDATE", GetName());
 
     // CCDB-ready maps live under outputDir/{binningName}/ on disk, one file each, since the ROOT object inside must
-    // be named literally "ccdb_object", at the top of the file (RootIO::WriteCcdbFile). Same layout as MCTask, so
-    // the two kinds of correction sit side by side.
+    // be named literally "ccdb_object", at the top of the file (RootIO::WriteCcdbFile). Same layout as
+    // MCCorrectionTask, so the two kinds of correction sit side by side.
     ccdbOutputDir = std::format("{}{}/", outputDir, globalCfgs.binningName);
     RootIO::CreateDirectoriesOrThrow(ccdbOutputDir, GetName());
 
@@ -120,7 +122,7 @@ class PurityTask : public IAnalysisTask
     RootIO::WriteBinningStamp(schemeDir, RootIO::kStampMult, multBinning);
     fitQuality.Write(schemeDir, GetName());
     // The selection the window efficiency is of, for the correlation tasks to compare with their pairs'
-    // (CorrelationTaskBase::CheckPionWindowCorrectedOnce), where mc_task stamps ε_win^MC's
+    // (CorrelationTaskBase::CheckPionWindowCorrectedOnce), where mc_correction_task stamps ε_win^MC's
     if (countedPion)
       TrainConfig::WritePionSelection(outputFile.get(), IONames::WindowEfficiencyStampPath(globalCfgs.binningName), countedPion->selection);
 
@@ -442,8 +444,9 @@ class PurityTask : public IAnalysisTask
         "the PID from one threshold (cfgIsTOFChecked on, minPtTOFInPID): {} ({}).",
         ctx, TrainConfig::DescribeProducerRule(rule), selection->source));
     }
-    // That producer_path names the pion producer. Its rule needs no comparison with the selection's, as in mc_task:
-    // both are read from the same records, where one producer is one device (TrainConfig::Detail::FindInAnyWagon).
+    // That producer_path names the pion producer. Its rule needs no comparison with the selection's, as in
+    // mc_correction_task: both are read from the same records, where one producer is one device
+    // (TrainConfig::Detail::FindInAnyWagon).
     (void)TrainConfig::PionProducerRuleAt(records, producerPath, ctx);
     Logger::Info("{}: Window efficiency of the pion for the pairs counted with: {} ({}).", GetName(),
                  TrainConfig::DescribePionSelection(selection->value), selection->source);
@@ -529,9 +532,9 @@ class PurityTask : public IAnalysisTask
   //    taken independent (on the true pions of the MC the fraction in both windows is the product of the two to 4e-4,
   //    3 December 2026); the purity is pi_tof_in_tpc's, the purity in the 2D window seen along the TOF axis, which
   //    separates the kaons and protons better. pi_tpc_in_tof's, seen along the other axis, is written under its own key.
-  // The purity goes next to the other purities; ε_win where mc_task writes ε_win^MC, under the same names, so that the
-  // correlation tasks read either the same way. No window edges: the window is two-dimensional above the threshold, and
-  // the stamp records it (WindowEfficiencyStampPath).
+  // The purity goes next to the other purities; ε_win where mc_correction_task writes ε_win^MC, under the same names,
+  // so that the correlation tasks read either the same way. No window edges: the window is two-dimensional above the
+  // threshold, and the stamp records it (WindowEfficiencyStampPath).
   void WriteCountedPion(const PuritySpectrum& tpc, const PuritySpectrum& tofInTPC, const PuritySpectrum& tpcInTOF, std::optional<int> multBin)
   {
     const std::string multTag = IONames::MultTag(multBinning, multBin);

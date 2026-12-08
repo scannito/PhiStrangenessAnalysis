@@ -13,7 +13,7 @@ on other notes.
    Part III of `DESIGN_NOTES.md` (what is left to do after the research) and `RooFitKnowledge/13-not-studied.md`.
 2. Read the note(s) you own, especially their `NOT DONE` markers and `## Resume here`, and the scripts and outputs
    they cite. Continue from them; do not redo what is already there.
-3. Read the project code you need (`Codes/DynamicRooFitter.h`, `Codes/PurityTask.h`, `Codes/FitConfigManager.h`,
+3. Read the project code you need (`Codes/DynamicRooFitter.h`, `Codes/DataCorrectionTask.h`, `Codes/FitConfigManager.h`,
    `JSONConfigs/fitConfig.json`, the global configs) and `CLAUDE.md` for the project's rules.
 
 ## Environment

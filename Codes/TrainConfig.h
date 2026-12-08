@@ -506,12 +506,12 @@ inline std::string DescribePhiMassWindows(const PhiMassWindows& windows)
 // n sigma window phiStrangeCorrelation counts it in, and the TOF rule of pion-track-producer, whose tracks it reads.
 // The facts, not their options: the producer's own pidTPCMax and pidTOFMax are arrays of its K/p rejection, not the
 // window, and the rule is told by the name of the threshold's option (O2Physics renamed it when its meaning changed).
-// A correction map holds the selection of the device that filled it, so mc_task stamps it next to the pion map and the
-// correlation tasks compare it with that of their pairs (CorrelationTaskBase::CheckPionWindowCorrectedOnce).
-// Two parts (AnalysisStructures, where the window efficiency's inputs carry them), because they come apart: the window
-// is the correlation task's and is switched off in the MC of the maps, while the producer's rule holds in every
-// production, and the window efficiency (mc_task, from the producer's histograms) is counted with the rule of its MC
-// and a window that is not that MC's.
+// A correction map holds the selection of the device that filled it, so mc_correction_task stamps it next to the pion
+// map and the correlation tasks compare it with that of their pairs
+// (CorrelationTaskBase::CheckPionWindowCorrectedOnce). Two parts (AnalysisStructures, where the window efficiency's
+// inputs carry them), because they come apart: the window is the correlation task's and is switched off in the MC of
+// the maps, while the producer's rule holds in every production, and the window efficiency (mc_correction_task, from
+// the producer's histograms) is counted with the rule of its MC and a window that is not that MC's.
 using AnalysisStructures::PionNSigmaWindow;
 using AnalysisStructures::PionProducerRule;
 using AnalysisStructures::TOFInPID;
@@ -665,9 +665,9 @@ inline std::optional<Sourced<PionSelection>> OnlinePionSelection(const std::vect
   return SameOnAllDevices(devices, [&](const Device& device) { return OnlinePionSelection(device, errCtx); }, DescribePionSelection, "the selection of the pion", errCtx);
 }
 
-// A pion selection stamped next to what was counted with it: in Corrections.root (MCTask), at IONames::OnlineSelectionPath
+// A pion selection stamped next to what was counted with it: in Corrections.root (MCCorrectionTask), at IONames::OnlineSelectionPath
 // the selection the pion map was counted with online, at IONames::WindowEfficiencyStampPath the window ε_win^MC was
-// counted in and the producer's rule of its MC; in Purity.root (PurityTask, pion_window), at
+// counted in and the producer's rule of its MC; in Purity.root (DataCorrectionTask, pion_window), at
 // IONames::WindowEfficiencyStampPath, the selection of the pairs whose window ε_win was fitted for. The correlation tasks
 // read them back and compare them with the selection of their pairs (CorrelationTaskBase::CheckPionWindowCorrectedOnce).
 // One TParameter per fact, named here, next to their writer and reader.
