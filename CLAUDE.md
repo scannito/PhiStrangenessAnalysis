@@ -197,7 +197,7 @@ strings.
 
 - **Efficiency and purity are ratios.** A coarser binning is obtained by merging
   the *counts* before dividing (`EfficiencyCalculator::RebinCountsIfRequested`), or
-  by fitting the *merged* mass distribution (`PurityTask::FitPuritySpectrum`).
+  by fitting the *merged* mass distribution (`PurityTask::CreatePuritySpectrum`).
   Never by rebinning the ratio: that sums efficiencies.
 - Both ratios use `"B"` in `TH1::Divide` because the numerator counts a subset of
   the denominator.
@@ -250,7 +250,7 @@ strings.
   `ptPhiBin`, `ptAssocBin` (`ptBin` where the particle is generic), in loops as in signatures, and a loop over a
   binning is `for (int multBin : BinningUtils::BinIndices(multBinning))`. A ROOT bin, 1-based, is `bin` (`binX`,
   `binY`). The step from one to the other is written once, `BinningUtils::RootBin`, and taken through it:
-  `BinRange::Single`, `AxisToCut::Bin`, `HistogramUtils::BinValueAndError` / `SetBinValueAndError`, or `RootBin` in
+  `BinRange::Single`, `AxisToCut::Bin`, `HistogramUtils::GetBinValueAndError` / `SetBinValueAndError`, or `RootBin` in
   a ROOT call. A bare `+ 1` on an index is the bug this rule was written against (agreed with the owner,
   28-29 October 2026); a `+ 1` on an edge index (`edges[index + 1]`, the upper edge) is not a bin.
 - **An integral and its error come as a pair, from `HistogramUtils`**: `IntegralAndErrorWholeBins` (the range must fall
@@ -275,7 +275,7 @@ strings.
   NOT COMPARED for anything else instead of passing it.
 - Prefer deriving over storing: if a member follows from other members, a
   constructor or an accessor should produce it (`AssocParticleConfig::mass`,
-  `ParticleTask::AnalysisBinning`).
+  `PurityFit::AnalysisBinning`).
 - One namespace per helper header, in `PascalCase` and named after the file, without
   `Helpers` when the file has it: `BinningUtils`, `RootIO` (`RootIOHelpers.h`),
   `JsonConfig` (`JsonConfigHelpers.h`), `HistogramUtils`, `RunEnvironment`, `Logger`, `IONames`, `AnalysisStructures`, `TrainConfig`, `OpenRecord`.
@@ -286,7 +286,7 @@ strings.
   `CanvasManager`, `BaseConfigManager`, `FitConfigManager`, `ExtrapConfigManager`.
 - Tasks communicate through ROOT files, never in memory. `WorkflowManager` destroys
   each task right after `Terminate()`.
-- **Decouple data from presentation**: Data structures (`LoadedMC`, `ParticleTask`)
+- **Decouple data from presentation**: Data structures (`LoadedMC`, `PurityFit`)
   hold strictly physics inputs and binnings, never graphics or canvases. Tasks
   (`MCTask`, `PurityTask`, `CorrelationTaskBase`) own the presentation lifecycle via `CanvasManager`.
   A histogram that is written carries no style: what is drawn is a styled copy (`CanvasManager::DrawStyledCopy`).

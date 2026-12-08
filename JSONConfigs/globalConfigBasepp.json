@@ -1,6 +1,7 @@
 {
     "purity_base_settings": {
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136.root",
+        "pion_window": null,
         "fit_config_file": "../JSONConfigs/fitConfig.json",
         "output_dir": "../DataFile/pp/DeltaY/Purities/",
         "output_prefix": "Data_",
@@ -164,6 +165,75 @@
                 ]
             }
         ]
+    },
+    "purity_base_settings_epswin": {
+        "inherits": "purity_base_settings_updated",
+        "purity_particles": [
+            {
+                "name": "K0S",
+                "purity_key": "k0s",
+                "hist_name": "v0-reduced-cand-producer/k0sReducedCandidates/h3K0sCandidatesMass",
+                "rebinning_pt": [
+                    "0.0",
+                    "0.3",
+                    "0.5",
+                    "0.8",
+                    "1.2",
+                    "1.6",
+                    "2.0",
+                    "2.4",
+                    "3.0",
+                    "4.2",
+                    "6.4"
+                ]
+            },
+            {
+                "name": "Xi",
+                "purity_key": "xi",
+                "hist_name": "cascade-reduced-cand-producer/xiReducedCandidates/h3XiCandidatesMass",
+                "rebinning_pt": [
+                    "0.8",
+                    "1.2",
+                    "1.6",
+                    "2.0",
+                    "2.4",
+                    "3.0",
+                    "4.2",
+                    "6.5"
+                ]
+            },
+            {
+                "name": "Omega",
+                "purity_key": "omega",
+                "hist_name": "cascade-reduced-cand-producer/xiReducedCandidates/h3OmegaCandidatesMass",
+                "rebinning_pt": [
+                    "0.8",
+                    "1.2",
+                    "1.6",
+                    "2.0",
+                    "2.4",
+                    "3.0",
+                    "4.2",
+                    "6.5"
+                ]
+            }
+        ],
+        "pion_window": {
+            "producer_path": "pion-track-producer/pionTracks/",
+            "rebinning_pt": [
+                "0.2",
+                "0.3",
+                "0.4",
+                "0.5",
+                "0.6",
+                "0.8",
+                "1.0",
+                "1.2",
+                "1.5",
+                "2.0",
+                "3.0"
+            ]
+        }
     },
     "mc_base_settings": {
         "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_PtMod_6luglio.root",
@@ -698,6 +768,102 @@
                 },
                 "Pi": {
                     "signal_loss": true
+                }
+            }
+        }
+    },
+    "correlation_base_settings_epswin": {
+        "inherits": "correlation_base_settings_updated",
+        "purity_sources": [
+            {
+                "name": "K0S",
+                "purity_key": "k0s"
+            },
+            {
+                "name": "Xi",
+                "purity_key": "xi"
+            },
+            {
+                "name": "Omega",
+                "purity_key": "omega"
+            },
+            {
+                "name": "Pi",
+                "purity_key": "pi"
+            }
+        ]
+    },
+    "correlation_task_offline_efficiency_epswin": {
+        "inherits": "correlation_base_settings_epswin",
+        "corrections": {
+            "event_loss": false,
+            "particles": {
+                "Phi": {
+                    "acceptance_efficiency": {
+                        "mult": "integrated"
+                    }
+                },
+                "K0S": {
+                    "acceptance_efficiency": {
+                        "mult": "integrated"
+                    }
+                },
+                "Xi": {
+                    "acceptance_efficiency": {
+                        "mult": "integrated"
+                    }
+                },
+                "Omega": {
+                    "acceptance_efficiency": {
+                        "mult": "integrated"
+                    }
+                },
+                "Pi": {
+                    "acceptance_efficiency": {
+                        "mult": "integrated"
+                    },
+                    "window_efficiency": {
+                        "source": "data",
+                        "mult": "integrated"
+                    }
+                }
+            }
+        }
+    },
+    "correlation_task_online_efficiency_epswin": {
+        "inherits": "correlation_base_settings_epswin",
+        "corrections": {
+            "event_loss": false,
+            "particles": {
+                "Pi": {
+                    "window_efficiency": {
+                        "source": "data",
+                        "mult": "integrated"
+                    }
+                }
+            }
+        }
+    },
+    "correlation_task_online_efficiency_no_phi_epswin": {
+        "inherits": "correlation_base_settings_epswin",
+        "corrections": {
+            "event_loss": true,
+            "particles": {
+                "K0S": {
+                    "signal_loss": true
+                },
+                "Xi": {
+                    "signal_loss": true
+                },
+                "Omega": {
+                    "signal_loss": true
+                },
+                "Pi": {
+                    "signal_loss": true,
+                    "window_efficiency": {
+                        "source": "data",
+                        "mult": "integrated"
+                    }
                 }
             }
         }

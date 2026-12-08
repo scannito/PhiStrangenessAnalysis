@@ -72,7 +72,7 @@ Uncertainties and what was not done: section 7.
   k0s (`h3K0sCandidatesMass`), xi (`h3XiCandidatesMass`), pi_tpc (`h3PionTPCnSigma`), pi_tof (`h3PionTOFnSigma`) with `rebinning_pt`
   k0s `[0,0.3,0.5,0.8,1.2,1.6,2.0,2.4,3.0,4.2,6.4]`, xi `[0.8,1.2,1.6,2.0,2.4,3.0,4.2,6.5]`, pions `[0.2,0.3,0.4,0.5,0.6,0.8,1.0,1.2,1.5,2.0,3.0]`. **`23luglio` is not a purity input.**
   [verified] its K0S pT axis has an edge at 6.5 where `rebinning_pt` has 6.4, so `MapToSourceBins` would throw there (I read the axis edges; I did not run PurityTask on that file).
-- Every particle has 10 multiplicity bins. Per file: analysis cells k0s 10x10, xi 10x7, pi_tpc 10x10, pi_tof 10x10 = 370; source cells 340+260+360+360 = 1320. `FitPuritySpectrum` fits BOTH sets: the analysis bin k covers source bins
+- Every particle has 10 multiplicity bins. Per file: analysis cells k0s 10x10, xi 10x7, pi_tpc 10x10, pi_tof 10x10 = 370; source cells 340+260+360+360 = 1320. `CreatePuritySpectrum` fits BOTH sets: the analysis bin k covers source bins
   `mappedSourceBins[k]` (`ProjectionZ(name, mult+1, mult+1, first, last)`: the MERGED mass histogram), and, because `rebinning_pt` is set, the source bins again one by one (these feed the CCDB map).
 - `GetConfig(key, mult, k)` is called with k = the index in the binning being fitted. The per-bin overrides of `fitConfig.json` (k0s: `mult*_pt4`, `mult*_pt5`, Chebychev2 background) therefore hit analysis pT bins 4,5
   (1.2-1.6 and 1.6-2.0 GeV/c) in the analysis fits but source bins 4,5 (0.8-0.9, 0.9-1.0) in the source fits [source + harness: both follow `k`]. Whether this is intended is a question for the owner.

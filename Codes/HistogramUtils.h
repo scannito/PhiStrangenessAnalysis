@@ -29,12 +29,12 @@ namespace HistogramUtils
 // -----------------------------------------------------------------------------
 
 // The content and error of a bin, read and written together, by its 0-based index (BinningUtils::RootBin).
-inline std::pair<double, double> BinValueAndError(const TH1* h, int index)
+inline std::pair<double, double> GetBinValueAndError(const TH1* h, int index)
 {
   const int bin = BinningUtils::RootBin(index);
   return {h->GetBinContent(bin), h->GetBinError(bin)};
 }
-inline std::pair<double, double> BinValueAndError(const TH2* h, int indexX, int indexY)
+inline std::pair<double, double> GetBinValueAndError(const TH2* h, int indexX, int indexY)
 {
   const int binX = BinningUtils::RootBin(indexX), binY = BinningUtils::RootBin(indexY);
   return {h->GetBinContent(binX, binY), h->GetBinError(binX, binY)};
@@ -104,7 +104,7 @@ inline std::pair<double, double> IntegralAndErrorWholeBins(const TH1* h, double 
 // The integral and error of a TH3 over ranges of bins, as a pair, for a region already given in ROOT bins
 // (BinRange::Single, an axis' 1..N).
 inline std::pair<double, double> IntegralAndErrorInBins(const TH3* h, BinningUtils::BinRange x, BinningUtils::BinRange y,
-                                                         BinningUtils::BinRange z)
+                                                        BinningUtils::BinRange z)
 {
   double error{0.0};
   const double integral = h->IntegralAndError(x.first, x.last, y.first, y.last, z.first, z.last, error);
@@ -142,7 +142,7 @@ inline std::unique_ptr<THType> ProjectTHnSparse(THnSparse* hnSparse,
 
   for (const auto& axisToCut : axesToBeCut) {
     TAxis* axis = hnSparse->GetAxis(axisToCut.axis);
-    const BinningUtils::BinRange bins = axisToCut.bins.value_or(BinningUtils::BinRange{1, axis->GetNbins()});
+    const BinningUtils::BinRange bins = axisToCut.bins.value_or(BinningUtils::AxisBins(axis));
     axis->SetRange(bins.first, bins.last);
   }
 
@@ -155,6 +155,11 @@ inline std::unique_ptr<THType> ProjectTHnSparse(THnSparse* hnSparse,
   } else if constexpr (std::is_base_of_v<TH1, THType>) {
     hProjection.reset(static_cast<THType*>(hnSparse->Projection(axesToProject[0])));
   }
+
+  // The ranges set above are put back, so that the next projection of the same sparse starts from its whole axes: left
+  // set, an axis cut here and not cut there would still be cut, and the projection on it truncated, with no error.
+  for (const auto& axisToCut : axesToBeCut)
+    hnSparse->GetAxis(axisToCut.axis)->SetRange();
 
   if (hProjection) {
     hProjection->SetName(histName.c_str());
@@ -254,7 +259,7 @@ struct RebinEdgeMismatch {
 };
 
 inline std::vector<RebinEdgeMismatch> FindRebinMismatches(const TH1* hSource, std::span<const double> targetBinning,
-                                                         double epsilon = BinningUtils::kEdgeTolerance)
+                                                          double epsilon = BinningUtils::kEdgeTolerance)
 {
   std::vector<RebinEdgeMismatch> mismatches;
   const std::vector<double> edges = BinningUtils::AxisEdges(hSource->GetXaxis());
@@ -263,13 +268,11 @@ inline std::vector<RebinEdgeMismatch> FindRebinMismatches(const TH1* hSource, st
     if (BinningUtils::FindEdgeIndex(edges, edge, epsilon))
       continue;
     if (edge < edges.front() || edge > edges.back()) {
-      mismatches.push_back({.targetEdge = edge, .sourceBin = -1, .sourceBinLowEdge = edges.front(),
-                            .sourceBinUpEdge = edges.back(), .outOfSourceRange = true});
+      mismatches.push_back({.targetEdge = edge, .sourceBin = -1, .sourceBinLowEdge = edges.front(), .sourceBinUpEdge = edges.back(), .outOfSourceRange = true});
       continue;
     }
     const int bin = hSource->GetXaxis()->FindFixBin(edge);
-    mismatches.push_back({.targetEdge = edge, .sourceBin = bin, .sourceBinLowEdge = hSource->GetXaxis()->GetBinLowEdge(bin),
-                          .sourceBinUpEdge = hSource->GetXaxis()->GetBinUpEdge(bin), .outOfSourceRange = false});
+    mismatches.push_back({.targetEdge = edge, .sourceBin = bin, .sourceBinLowEdge = hSource->GetXaxis()->GetBinLowEdge(bin), .sourceBinUpEdge = hSource->GetXaxis()->GetBinUpEdge(bin), .outOfSourceRange = false});
   }
   return mismatches;
 }

@@ -423,6 +423,18 @@ inline std::optional<std::string> TryString(const rapidjson::Value& node, const 
   return ToString(*val, key, errCtx);
 }
 
+// Bin edges, as numbers or strings (ReadNumberArray): at least two, or there is no bin.
+inline std::optional<std::vector<double>> TryEdges(const rapidjson::Value& node, const char* key, std::string_view errCtx)
+{
+  const auto array = TryArray(node, key, errCtx);
+  if (!array)
+    return std::nullopt;
+  std::vector<double> edges = ReadNumberArray(*array, key, errCtx);
+  if (edges.size() < 2)
+    throw std::runtime_error(std::format("[FATAL] {}: '{}' is a set of bin edges and needs at least 2, it has {}.", errCtx, key, edges.size()));
+  return edges;
+}
+
 // ---------------------------------------------------------------------------
 // "Off" as a value
 // ---------------------------------------------------------------------------

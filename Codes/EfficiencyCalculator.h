@@ -278,7 +278,7 @@ class EfficiencyCalculator
                                                     std::span<const double> multBinning, std::optional<int> multBin)
   {
     if (multBin)
-      return HistogramUtils::BinValueAndError(hEventLoss, *multBin);
+      return HistogramUtils::GetBinValueAndError(hEventLoss, *multBin);
 
     auto collapse = [&](const TH1* h) {
       const auto [integral, error] = HistogramUtils::IntegralAndErrorWholeBins(h, multBinning.front(), multBinning.back());
@@ -289,7 +289,7 @@ class EfficiencyCalculator
       return c;
     };
     const auto integrated = ComputeEventLoss(collapse(hEventMultGenAssocReco).get(), collapse(hEventMultGen).get());
-    return HistogramUtils::BinValueAndError(integrated.get(), 0);
+    return HistogramUtils::GetBinValueAndError(integrated.get(), 0);
   }
 
   // The signal loss over the event loss of the same class, at both binnings, into 'maps'. The event loss does not
@@ -413,10 +413,12 @@ class EfficiencyCalculator
   }
 
   // ε_win^MC: the fraction of the true pions inside the n sigma window, in one multiplicity class (none: the union of
-  // multBinning) and at the pT binning ptBinning, the counts merged before they are divided. The denominator holds every
-  // pion of the class and pT bin, the under- and overflow of the n sigma axes included: a pion with a mismatched TOF
-  // beyond ±10 is a pion the window loses (the owner, 1 December 2026; how many, to be measured on a production MC: the
-  // local one of 27 November has a TOF response of rms 3-4 for true pions and says nothing). The window must fall on
+  // multBinning) and at the pT binning ptBinning, the counts merged before they are divided. The denominator holds the
+  // pions of the class and pT bin inside the range of the n sigma axes the selection uses (PionWindowInputs::DenominatorBins):
+  // the under- and overflow out, as in the window efficiency from data, whose fits do not see them (the owner, 3 December
+  // 2026; until then they were in, the owner's choice of 1 December: 0.6-1 % of the true pions beyond ±10 in nσ_TOF in
+  // the 2026 MC, a TOF mismatch the window loses, which the data cannot measure; to be revisited). Below the TOF
+  // threshold the TOF is no part of the selection, and a pion beyond its axis is counted. The window must fall on
   // edges of the n sigma axes, and the classes and ptBinning on edges of the producer's axes: otherwise the run stops.
   // The axes of the two histograms are checked against each other when PionWindowInputs is built. A cell with no pion
   // gives 0, which the consumer treats as any map bin that is not positive (on_invalid_correction_bin).
@@ -431,20 +433,15 @@ class EfficiencyCalculator
     const TH3F* h3 = in.h3NoTOF.get();
     const TAxis* ptAxis = h4->GetAxis(Inputs::kAxisPt);
 
-    // The cuts in bins of the producer's axes: the class, |nσ| < max, the pT range of the map. Nothing is rebinned:
-    // MapToSourceBins gives the range of producer bins an interval covers (one target bin, hence front()). The
-    // producer's axis may be finer than the interval, never coarser: an end that is not one of its edges stops the run.
-    auto bins = [&](Inputs::Axis axis, const std::vector<double>& edges, std::string_view what) {
-      return BinningUtils::MapToSourceBins(BinningUtils::AxisEdges(h4->GetAxis(axis)), edges,
-                                           std::format("{}: {} on the producer's {} axis", ctx, what, Inputs::kAxisNames[axis]))
-        .front();
-    };
-    const std::vector<double> classEdges = multBin ? std::vector<double>{multBinning[*multBin], multBinning[*multBin + 1]}
-                                                   : BinningUtils::Whole(multBinning);
-    const BinningUtils::BinRange mult = bins(Inputs::kAxisMult, classEdges, "the multiplicity class");
-    const BinningUtils::BinRange tpcWindow = bins(Inputs::kAxisNSigmaTPC, {-in.window.tpcMax, in.window.tpcMax}, "nsigma_window.tpc_max");
-    const BinningUtils::BinRange tofWindow = bins(Inputs::kAxisNSigmaTOF, {-in.window.tofMax, in.window.tofMax}, "nsigma_window.tof_max");
-    const BinningUtils::BinRange pt = bins(Inputs::kAxisPt, {ptBinning.front(), ptBinning.back()}, "the pT range of the pion map");
+    // The cuts in bins of the producer's axes (PionWindowInputs::Bins): the class, |nσ| < max, the pT range of the map.
+    const BinningUtils::BinRange mult = multBin ? in.Bins(Inputs::kAxisMult, multBinning[*multBin], multBinning[*multBin + 1], ctx, "the multiplicity class")
+                                                : in.Bins(Inputs::kAxisMult, multBinning.front(), multBinning.back(), ctx, "the multiplicity classes");
+    const std::string windowCtx = std::format("{} (mc_particles.nsigma_window)", ctx);
+    const BinningUtils::BinRange tpcWindow = in.WindowBins(Inputs::kAxisNSigmaTPC, windowCtx);
+    const BinningUtils::BinRange tofWindow = in.WindowBins(Inputs::kAxisNSigmaTOF, windowCtx);
+    const BinningUtils::BinRange tpcDenominator = in.DenominatorBins(Inputs::kAxisNSigmaTPC);
+    const BinningUtils::BinRange tofDenominator = in.DenominatorBins(Inputs::kAxisNSigmaTOF);
+    const BinningUtils::BinRange pt = in.Bins(Inputs::kAxisPt, ptBinning.front(), ptBinning.back(), ctx, "the pT range of the pion map");
     auto inside = [](int bin, BinningUtils::BinRange range) { return bin >= range.first && bin <= range.last; };
 
     // The counts, on the producer's pT axis and inside the map's range (the bins outside stay empty).
@@ -462,11 +459,12 @@ class EfficiencyCalculator
       (*h.GetSumw2())[bin] += w2;
     };
 
-    // With TOF: the TOF window applies where the producer uses the TOF in the PID, a property of the pT bin. Asked only
-    // where the TPC window passes, the one place the answer counts: a threshold inside a pT bin stops the run if that
-    // bin has a pion with TOF in the TPC window, and nowhere else (a bin with none gives the same number either way).
-    // The cells of the under- and overflow of the nσ axes are among those visited (a THnSparse stores them, at
-    // coordinate 0 or N + 1), so the denominator has them without a range to say so, as wholeTPC does below.
+    // With TOF: where the producer uses the TOF in the PID, a property of the pT bin, the TOF window applies and a pion
+    // beyond the nσ_TOF axis is out of the denominator, as one beyond nσ_TPC's; below the threshold the TOF is no part
+    // of the selection and the pion is counted whatever its nσ_TOF, as the fit of nσ_TPC alone sees it in the data
+    // (purity_task's pi_tpc). The rule is asked of every pT bin a pion is counted in: a threshold inside one stops the
+    // run. The cells of the under- and overflow of the nσ axes are among those visited (a THnSparse stores them, at
+    // coordinate 0 or N + 1).
     std::array<int, Inputs::kDimensions> idx{};
     for (Long64_t i = 0; i < h4->GetNbins(); ++i) {
       const double w = h4->GetBinContent(i, idx.data());
@@ -476,18 +474,20 @@ class EfficiencyCalculator
       // local MC of 27 November, 836 pions with TOF in 3-4 and 431 in the overflow, against 101685 inside).
       if (!inside(idx[Inputs::kAxisMult], mult) || !inside(binPt, pt))
         continue;
+      if (!inside(idx[Inputs::kAxisNSigmaTPC], tpcDenominator))
+        continue;
+      const bool tofInPID = in.rule.UsesTOFInPID(ptAxis->GetBinLowEdge(binPt), ptAxis->GetBinUpEdge(binPt), ctx);
+      if (tofInPID && !inside(idx[Inputs::kAxisNSigmaTOF], tofDenominator))
+        continue;
       const double w2 = h4->GetBinError2(i);
       add(*hAll, binPt, w, w2);
-      if (inside(idx[Inputs::kAxisNSigmaTPC], tpcWindow) &&
-          (!in.rule.UsesTOFInPID(ptAxis->GetBinLowEdge(binPt), ptAxis->GetBinUpEdge(binPt), ctx) ||
-           inside(idx[Inputs::kAxisNSigmaTOF], tofWindow))) {
+      if (inside(idx[Inputs::kAxisNSigmaTPC], tpcWindow) && (!tofInPID || inside(idx[Inputs::kAxisNSigmaTOF], tofWindow))) {
         add(*hIn, binPt, w, w2);
       }
     }
-    // Without TOF: the window is in nσ_TPC alone; the denominator takes the whole axis, 0 and N + 1 included.
-    const BinningUtils::BinRange wholeTPC{0, h3->GetNbinsZ() + 1};
+    // Without TOF: the window is in nσ_TPC alone; the denominator takes the axis's range.
     for (int binPt = pt.first; binPt <= pt.last; ++binPt) {
-      const auto [all, allError] = HistogramUtils::IntegralAndErrorInBins(h3, mult, {binPt, binPt}, wholeTPC);
+      const auto [all, allError] = HistogramUtils::IntegralAndErrorInBins(h3, mult, {binPt, binPt}, tpcDenominator);
       const auto [inWindow, inWindowError] = HistogramUtils::IntegralAndErrorInBins(h3, mult, {binPt, binPt}, tpcWindow);
       add(*hAll, binPt, all, allError * allError);
       add(*hIn, binPt, inWindow, inWindowError * inWindowError);

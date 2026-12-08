@@ -5,6 +5,7 @@
 #include "IONames.h"
 
 #include <format>
+#include <map>
 #include <set>
 
 class FitConfigManager : public BaseConfigManager
@@ -18,7 +19,8 @@ class FitConfigManager : public BaseConfigManager
   // source and the analysis one). Declared once per section, before the fits, every binning in the same call: the
   // overrides are checked against the cells of that call, and a call per binning would refuse a key valid for
   // another one. The overrides are fit_setup.bins, checked and read as BaseConfigManager::DeclareTags says.
-  void DeclareCells(const std::string& section, const std::vector<std::vector<double>>& multBinnings,
+  // Returns the configuration of every cell, for what checks them (PurityTask::CheckPionWindowFit).
+  std::map<std::string, AnalysisStructures::FitConfig> DeclareCells(const std::string& section, const std::vector<std::vector<double>>& multBinnings,
                     const std::vector<std::vector<double>>& ptBinnings)
   {
     std::set<std::string> cells;
@@ -30,8 +32,10 @@ class FitConfigManager : public BaseConfigManager
     const std::string fitCtx = std::format("{}.fit_setup", SectionCtx(section));
     DeclareTags(section, cells, JsonConfig::TryObject(Section(section), "fit_setup", SectionCtx(section)), fitCtx,
                 "the cells this task fits");
+    std::map<std::string, AnalysisStructures::FitConfig> configs;
     for (const std::string& cell : cells)
-      (void)GetConfig(section, cell); // every cell read once, at Init (BaseConfigManager::DeclareTags)
+      configs.emplace(cell, GetConfig(section, cell)); // every cell read once, at Init (BaseConfigManager::DeclareTags)
+    return configs;
   }
 
   // The configuration of one cell, 'cell' as IONames::CellTag gives it: the section's default, then the

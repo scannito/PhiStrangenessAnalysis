@@ -217,14 +217,16 @@ inline void RequireDisjointParts(const std::vector<Record>& parts, const std::st
     }
   }
   if (!acrossDatasets.empty()) {
-    Logger::Warn("{}: parts of different datasets of the sum '{}' share runs ({}): counted twice if they are two passes "
-                 "of the same data, not if they are MC productions anchored to the same runs.",
-                 errCtx, sumRecord, Logger::Join(acrossDatasets));
+    Logger::Warn(
+      "{}: parts of different datasets of the sum '{}' share runs ({}): counted twice if they are two passes "
+      "of the same data, not if they are MC productions anchored to the same runs.",
+      errCtx, sumRecord, Logger::Join(acrossDatasets));
   }
   if (!notListed.empty()) {
-    Logger::Warn("{}: that the parts of the sum '{}' do not share runs is not checked, as these do not list their "
-                 "runs: {}. Downloading a part again with overwrite records them.",
-                 errCtx, sumRecord, Logger::Join(notListed));
+    Logger::Warn(
+      "{}: that the parts of the sum '{}' do not share runs is not checked, as these do not list their "
+      "runs: {}. Downloading a part again with overwrite records them.",
+      errCtx, sumRecord, Logger::Join(notListed));
   }
 }
 } // namespace Detail
@@ -254,9 +256,10 @@ inline std::vector<Record> Load(const std::string& dataFile, std::string_view er
 
   if (const rapidjson::Value* merged = JsonConfig::OptionalMember(own, "merged_from")) {
     if (!JsonConfig::RequireBool(Detail::DataFileBlock(records.front()), "summed_with_this_record", path)) {
-      Logger::Warn("{}: '{}' was summed before its record was written: that it holds the parts the record lists is not "
-                   "shown. Making it again from its batch entry with overwrite (Macros/downloadHYOutput.py) shows it.",
-                   errCtx, dataFile);
+      Logger::Warn(
+        "{}: '{}' was summed before its record was written: that it holds the parts the record lists is not "
+        "shown. Making it again from its batch entry with overwrite (Macros/downloadHYOutput.py) shows it.",
+        errCtx, dataFile);
     }
     const std::filesystem::path directory = std::filesystem::path(path).parent_path();
     std::vector<Record> parts;
@@ -521,6 +524,27 @@ struct PionSelection {
 };
 
 inline const std::string kPionProducer{"pion-track-producer"};
+inline const std::string kCorrelationTask{"phi-strange-correlation"};
+
+// Every device of the analysis task 'task' in the records, in any wagon: the task itself and its subwagons, which the
+// record names '<task>_<subwagon>' ("phi-strange-correlation_OnlineEfficiency"). For a fact of what the train counted
+// that does not depend on which device counted it, read with SameOnAllDevices.
+inline std::vector<Device> DevicesOfTask(const std::vector<Record>& records, std::string_view task)
+{
+  std::vector<Device> devices;
+  for (const auto& record : records) {
+    for (const auto& wagon : Wagons(record).GetObject()) {
+      if (!wagon.value.IsObject())
+        continue;
+      for (const auto& device : wagon.value.GetObject()) {
+        const std::string_view name = device.name.GetString();
+        if (device.value.IsObject() && (name == task || (name.starts_with(task) && name[task.size()] == '_')))
+          devices.push_back({&record, wagon.name.GetString(), std::string(name), &device.value});
+      }
+    }
+  }
+  return devices;
+}
 
 // The TOF rule of 'producer', a pion-track-producer device.
 inline PionProducerRule ProducerRule(const Device& producer, std::string_view errCtx)
@@ -532,9 +556,10 @@ inline PionProducerRule ProducerRule(const Device& producer, std::string_view er
   const rapidjson::Value* newRule = JsonConfig::OptionalMember(options, "minPtTOFInPID");
   const rapidjson::Value* oldRule = JsonConfig::OptionalMember(options, "tofPIDThreshold");
   if (!newRule == !oldRule) {
-    throw std::runtime_error(std::format("[FATAL] {}: {} has {} of minPtTOFInPID and tofPIDThreshold, where one is "
-                                         "expected: O2Physics changed the option again, or the record is broken.",
-                                         errCtx, where, newRule ? "both" : "neither"));
+    throw std::runtime_error(std::format(
+      "[FATAL] {}: {} has {} of minPtTOFInPID and tofPIDThreshold, where one is "
+      "expected: O2Physics changed the option again, or the record is broken.",
+      errCtx, where, newRule ? "both" : "neither"));
   }
   rule.tofInPID = newRule ? TOFInPID::FromMinPt : TOFInPID::WhereverPresent;
   rule.minPtTOF = JsonConfig::ToNumber(newRule ? *newRule : *oldRule, newRule ? "minPtTOFInPID" : "tofPIDThreshold", where);
@@ -620,18 +645,32 @@ inline std::string DescribePionSelection(const PionSelection& selection)
   return std::format("{}; {}", DescribeWindowOrNone(selection.window), DescribeProducerRule(selection.producer));
 }
 
+// The TOF rule of the pion producer whose histograms are at 'producerPath' (a path of the input, so the device of that
+// name, or of that wagon), the same on every record (SameOnAllDevices); empty without records. A device there that is
+// not a pion-track-producer stops the run: its histograms are not the pions'.
+inline std::optional<Sourced<PionProducerRule>> PionProducerRuleAt(const std::vector<Record>& records,
+                                                                   std::string_view producerPath, std::string_view errCtx)
+{
+  const std::vector<Device> producers = Devices(records, producerPath, errCtx);
+  for (const Device& device : producers) {
+    if (device.name != kPionProducer)
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' names {}, not {}.", errCtx, producerPath, Source(device), kPionProducer));
+  }
+  return SameOnAllDevices(producers, [&](const Device& device) { return ProducerRule(device, errCtx); }, DescribeProducerRule, "the TOF rule of the pion producer", errCtx);
+}
+
 // The selection of the pion counted by every device, the same for all of them (SameOnAllDevices); empty without devices
 inline std::optional<Sourced<PionSelection>> OnlinePionSelection(const std::vector<Device>& devices, std::string_view errCtx)
 {
-  return SameOnAllDevices(devices, [&](const Device& device) { return OnlinePionSelection(device, errCtx); },
-                          DescribePionSelection, "the selection of the pion", errCtx);
+  return SameOnAllDevices(devices, [&](const Device& device) { return OnlinePionSelection(device, errCtx); }, DescribePionSelection, "the selection of the pion", errCtx);
 }
 
-// A pion selection stamped next to what was counted with it, in Corrections.root (MCTask): at
-// IONames::OnlineSelectionPath, the selection the pion map was counted with online; at IONames::WindowEfficiencyStampPath,
-// the window the window efficiency was counted in and the producer's rule of its MC. The correlation tasks read them back
-// and compare them with the selection of their pairs (CorrelationTaskBase::CheckPionWindowCorrectedOnce). One TParameter per
-// fact, named here, next to their only writer and reader.
+// A pion selection stamped next to what was counted with it: in Corrections.root (MCTask), at IONames::OnlineSelectionPath
+// the selection the pion map was counted with online, at IONames::WindowEfficiencyStampPath the window ε_win^MC was
+// counted in and the producer's rule of its MC; in Purity.root (PurityTask, pion_window), at
+// IONames::WindowEfficiencyStampPath, the selection of the pairs whose window ε_win was fitted for. The correlation tasks
+// read them back and compare them with the selection of their pairs (CorrelationTaskBase::CheckPionWindowCorrectedOnce).
+// One TParameter per fact, named here, next to their writer and reader.
 inline const std::string kStampPionNSigmaWindow{"NSigmaWindow"};
 inline const std::string kStampPionTPCMax{"NSigmaTPCMax"};
 inline const std::string kStampPionTOFMax{"NSigmaTOFMax"};
@@ -657,20 +696,20 @@ namespace Detail
 {
 // A fact of a stamp already found: missing, the stamp is not one WritePionSelection wrote, and the run stops.
 template <class T>
-T RequireFact(TDirectory* dir, const std::string& name, std::string_view where, std::string_view errCtx)
+T RequireFact(TDirectory* dir, const std::string& name, std::string_view where, std::string_view writer, std::string_view errCtx)
 {
   const std::optional<T> value = RootIO::TryReadParameter<T>(dir, name, where, errCtx);
   if (!value) {
-    throw std::runtime_error(std::format("[FATAL] {}: {} has the pion selection without '{}'. Re-run mc_task.", errCtx, where, name));
+    throw std::runtime_error(std::format("[FATAL] {}: {} has the pion selection without '{}'. Re-run {}.", errCtx, where, name, writer));
   }
   return *value;
 }
 } // namespace Detail
 
 // The selection WritePionSelection wrote at 'path', or nullopt when there is none: a file from before the stamps, or
-// from an MC input without a train configuration. 'where' names the file in the messages.
+// from an MC input without a train configuration. 'where' names the file in the messages, 'writer' the task to re-run.
 inline std::optional<PionSelection> ReadPionSelection(TDirectory* file, const std::vector<std::string>& path, std::string_view where,
-                                                      std::string_view errCtx)
+                                                      std::string_view writer, std::string_view errCtx)
 {
   TDirectory* dir = RootIO::FindPath(file, path);
   const std::optional<bool> hasWindow = RootIO::TryReadParameter<bool>(dir, kStampPionNSigmaWindow, where, errCtx);
@@ -678,14 +717,13 @@ inline std::optional<PionSelection> ReadPionSelection(TDirectory* file, const st
     return std::nullopt;
   PionSelection selection{};
   if (*hasWindow) {
-    selection.window = PionNSigmaWindow{Detail::RequireFact<double>(dir, kStampPionTPCMax, where, errCtx),
-                                        Detail::RequireFact<double>(dir, kStampPionTOFMax, where, errCtx)};
+    selection.window = PionNSigmaWindow{Detail::RequireFact<double>(dir, kStampPionTPCMax, where, writer, errCtx),
+                                        Detail::RequireFact<double>(dir, kStampPionTOFMax, where, writer, errCtx)};
   }
-  selection.producer.tofRequired = Detail::RequireFact<bool>(dir, kStampPionTOFRequired, where, errCtx);
-  selection.producer.minPtTOF = Detail::RequireFact<double>(dir, kStampPionMinPtTOF, where, errCtx);
-  selection.producer.tofInPID = AnalysisStructures::ToTOFInPID(
-    Detail::RequireFact<int>(dir, kStampPionTOFInPID, where, errCtx),
-    std::format("{}: '{}' in {} (re-run mc_task)", errCtx, kStampPionTOFInPID, where));
+  selection.producer.tofRequired = Detail::RequireFact<bool>(dir, kStampPionTOFRequired, where, writer, errCtx);
+  selection.producer.minPtTOF = Detail::RequireFact<double>(dir, kStampPionMinPtTOF, where, writer, errCtx);
+  selection.producer.tofInPID = AnalysisStructures::ToTOFInPID(Detail::RequireFact<int>(dir, kStampPionTOFInPID, where, writer, errCtx),
+                                                               std::format("{}: '{}' in {} (re-run {})", errCtx, kStampPionTOFInPID, where, writer));
   return selection;
 }
 

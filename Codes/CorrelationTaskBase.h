@@ -291,7 +291,7 @@ class CorrelationTaskBase : public IAnalysisTask
   enum class ProjectionCache { Rebuild,
                                Projections,
                                Signals };
-  ProjectionCache projectionCache{ProjectionCache::Rebuild}; // always set from projection_cache, required
+  ProjectionCache projectionCache{ProjectionCache::Rebuild};        // always set from projection_cache, required
   std::optional<AnalysisStructures::CorrectionsConfig> corrections; // Empty: no correction is applied here
 
   std::unique_ptr<TH1> hEventLoss;
@@ -361,6 +361,76 @@ class CorrelationTaskBase : public IAnalysisTask
   // for this particle/multBin, or nullptr if none should be applied.
   // CorrelationTask overrides this; CorrelationWPDGTask leaves the default.
   virtual const TH1* GetPurityHist(const std::string& /*particle*/, int /*multBin*/) const { return nullptr; }
+  // The file of purity_task this task reads, none for a task that reads no purity (the WPDG task)
+  virtual std::optional<std::string> PurityFilePath() const { return std::nullopt; }
+
+  // The files maps are read from: mc_task's corrections file, purity_task's purity file. The window efficiency is read
+  // from the one of its source (MapFileOfSource), every other correction from the corrections file.
+  enum class MapFileKind { Corrections,
+                           Purity };
+  static MapFileKind MapFileOfSource(AnalysisStructures::WindowEfficiencySource source)
+  {
+    return source == AnalysisStructures::WindowEfficiencySource::Data ? MapFileKind::Purity : MapFileKind::Corrections;
+  }
+  // A map file, opened with its provenance printed and its multiplicity binning checked; 'where' names it in the
+  // messages. 'pionSelectionCompared': its pion stamp compared with the pairs (RequirePairsPionSelection), once for
+  // everything stamped with it. Its kind is its key in mapFiles.
+  struct MapFile {
+    std::unique_ptr<TFile> file;
+    std::string path;
+    std::string where;
+    bool pionSelectionCompared{false};
+  };
+  // Each opened the first time it is asked for in Init (MapFileOf), so that a file nothing is read from is not required,
+  // and a file read by both LoadCorrections and LoadPurities is opened, and checked, once; released at the end of Init.
+  std::map<MapFileKind, MapFile> mapFiles;
+  MapFile& MapFileOf(MapFileKind kind)
+  {
+    auto mapFile = mapFiles.find(kind);
+    if (mapFile == mapFiles.end()) {
+      const bool purity = kind == MapFileKind::Purity;
+      const std::string path = purity ? *PurityFilePath() : corrections->file;
+      MapFile opened{RootIO::OpenOrThrow(path, "READ", GetName()), path,
+                     std::format("{} '{}'", purity ? "purity file" : "corrections file", path)};
+      RootIO::PrintProvenance(opened.file.get(), globalCfgs.binningName, opened.where);
+      RootIO::RequireMatchingBinningStamp(RootIO::FindPath(opened.file.get(), {globalCfgs.binningName}), RootIO::kStampMult,
+                                          multBinning, opened.where);
+      mapFile = mapFiles.emplace(kind, std::move(opened)).first;
+    }
+    return mapFile->second;
+  }
+
+  // The selection stamped at IONames::WindowEfficiencyStampPath of the map file of 'kind', which must be that of the
+  // pairs, known: what was counted in another window, or with another TOF rule, describes pions the pairs do not hold.
+  // The pion's window efficiency and its purity as counted are both stamped there, so it is compared once per file;
+  // 'what' is what asked.
+  void RequirePairsPionSelection(MapFileKind kind, std::string_view what)
+  {
+    MapFile& from = MapFileOf(kind);
+    if (from.pionSelectionCompared) {
+      return;
+    }
+    const bool purityTask = kind == MapFileKind::Purity;
+    const std::optional<TrainConfig::PionSelection> stamp =
+      TrainConfig::ReadPionSelection(from.file.get(), IONames::WindowEfficiencyStampPath(globalCfgs.binningName), from.where,
+                                     purityTask ? "purity_task" : "mc_task", GetName());
+    if (!stamp) {
+      throw std::runtime_error(std::format("[FATAL] {}: the {} has no {} stamped with the selection it was counted with (or no {} at all). {}",
+                                           GetName(), from.where, what, what,
+                                           purityTask ? "Re-run purity_task with 'pion_window'." : "Re-run mc_task with 'nsigma_window' in the pion's block."));
+    }
+    if (*stamp != onlinePionSelection->value) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the {} of the {} was counted with\n  {}\nand the pairs with\n  {} ({}).\nIt describes the pions of the "
+        "pairs only if counted in their window, with their rule: {}",
+        GetName(), what, from.where, TrainConfig::DescribePionSelection(*stamp), TrainConfig::DescribePionSelection(onlinePionSelection->value),
+        onlinePionSelection->source,
+        purityTask ? "run purity_task on the production of the pairs, whose train record gives the window."
+                   : "set 'nsigma_window' of mc_task to the window of the pairs, on an MC whose pion-track-producer ran like that of the data."));
+    }
+    Logger::Info("{}: The {} was counted in the window of the pairs, with their TOF rule.", GetName(), what);
+    from.pionSelectionCompared = true;
+  }
 
   // Trigger yield, with its error, for a given (multBin, ptPhiBin), read by CountTriggers; background
   // ratio, read by RunLegacy(). Every derived task MUST provide GetTriggerSignal;
@@ -582,9 +652,10 @@ class CorrelationTaskBase : public IAnalysisTask
       // multiplicity in Delta y, with the 1D engine only (DESIGN_NOTES.md section 6).
       const auto& config = assocParticles.emplace_back(particle, RequireMultDependence(sp, "me_mult", ctx), JsonConfig::TryString(sp, "dir_name", ctx));
       if (config.meMult == AnalysisStructures::MultDependence::Integrated && Engine2D())
-        throw std::runtime_error(std::format("[FATAL] {}: 'me_mult: integrated' is not supported with the 2D engine: the shape of the mixed "
-                                             "event in (Delta phi, Delta y) has not been checked against multiplicity. Use 'me_mult: binned'.",
-                                             ctx));
+        throw std::runtime_error(std::format(
+          "[FATAL] {}: 'me_mult: integrated' is not supported with the 2D engine: the shape of the mixed "
+          "event in (Delta phi, Delta y) has not been checked against multiplicity. Use 'me_mult: binned'.",
+          ctx));
     }
   }
 
@@ -653,6 +724,8 @@ class CorrelationTaskBase : public IAnalysisTask
     AnalysisStructures::CorrectionsConfig cfg;
     // Outside the block on purpose: the file changes per year and the corrections per
     // mode, and with a top-level merge a year block can then set the file alone.
+    // Required even in a block that reads nothing from it (its only correction the window efficiency from the data):
+    // the year block sets it once for every mode, and it is opened only when a map is read from it (LoadCorrections).
     cfg.file = JsonConfig::RequireString(taskConfig, "corrections_file", GetName());
     // Next to corrections_file for the same reason, set once in the base settings instead of in every block that writes
     // its corrections. Required: it decides whether results that cannot be right are produced at all, and 'warn' is
@@ -695,7 +768,14 @@ class CorrelationTaskBase : public IAnalysisTask
       if (JsonConfig::OptionalBool(entry, "signal_loss", false, pctx))
         pc.signalLoss = AnalysisStructures::SignalLossCorrection{};
       if (const rapidjson::Value* windowNode = JsonConfig::TryObject(entry, "window_efficiency", pctx)) {
-        pc.windowEfficiency = ParseWindowEfficiency(*windowNode, std::format("{}.window_efficiency", pctx));
+        const std::string wctx = std::format("{}.window_efficiency", pctx);
+        pc.windowEfficiency = ParseWindowEfficiency(*windowNode, wctx);
+        if (pc.windowEfficiency->source == AnalysisStructures::WindowEfficiencySource::Data && !PurityFilePath()) {
+          throw std::runtime_error(std::format(
+            "[FATAL] {}: 'source' \"data\" is read from the purity file, and {} reads none: "
+            "use \"mc\".",
+            wctx, GetName()));
+        }
       }
 
       if (!pc.efficiency && !pc.signalLoss && !pc.windowEfficiency)
@@ -714,7 +794,9 @@ class CorrelationTaskBase : public IAnalysisTask
       if (pc.signalLoss)
         what.push_back("signal loss");
       if (pc.windowEfficiency)
-        what.push_back(std::format("n sigma window efficiency from the MC ({})", DescribeMultDependence(pc.windowEfficiency->mult)));
+        what.push_back(std::format("n sigma window efficiency from the {} ({})",
+                                   pc.windowEfficiency->source == AnalysisStructures::WindowEfficiencySource::Data ? "data" : "MC",
+                                   DescribeMultDependence(pc.windowEfficiency->mult)));
       Logger::Info("{}: {} corrected for {}.", GetName(), particle, Logger::Join(what, " + "));
     }
     Logger::Info("{}: Event loss {}.", GetName(), cfg.eventLoss ? "applied" : "not applied");
@@ -866,9 +948,10 @@ class CorrelationTaskBase : public IAnalysisTask
                              .value();
     RequireWindowCorrectedOnce(mapWindow.value, std::format("the pion map applied online ({}) holds, as its CCDB path says,", mapWindow.source),
                                corrections && corrections->AppliesWindowEfficiency());
-    Logger::Warn("{}: the producer's TOF rule of the pion map applied online ({}) is not compared with that of the pairs: "
-                 "nothing of it reaches the train.",
-                 GetName(), mapWindow.source);
+    Logger::Warn(
+      "{}: the producer's TOF rule of the pion map applied online ({}) is not compared with that of the pairs: "
+      "nothing of it reaches the train.",
+      GetName(), mapWindow.source);
   }
 
   // The mass window each associated species was kept in online (TrainConfig::OnlineMassWindow), the same for every device
@@ -925,9 +1008,10 @@ class CorrelationTaskBase : public IAnalysisTask
                                   bool windowEfficiency) const
   {
     if (!onlinePionSelection) {
-      throw std::logic_error(std::format("[FATAL] {}: RequireWindowCorrectedOnce before the selection of the pion pairs "
-                                         "is read (CheckOnlineMassWindows runs first).",
-                                         GetName()));
+      throw std::logic_error(std::format(
+        "[FATAL] {}: RequireWindowCorrectedOnce before the selection of the pion pairs "
+        "is read (CheckOnlineMassWindows runs first).",
+        GetName()));
     }
     const std::optional<TrainConfig::PionNSigmaWindow>& pairs = onlinePionSelection->value.window;
     const std::optional<TrainConfig::PionNSigmaWindow> expected = windowEfficiency ? std::nullopt : pairs;
@@ -950,23 +1034,27 @@ class CorrelationTaskBase : public IAnalysisTask
                                     : "corrected once, by the pion map");
   }
 
-  // What this block applies to the pion, against the selection of its pairs, each read through the stamp mc_task wrote
-  // next to it:
-  //  - the window efficiency: counted in the window of the pairs, with their producer's TOF rule;
-  //  - the pion map: the window corrected once (RequireWindowCorrectedOnce), and the producer's TOF rule of the pairs.
-  //    A map with another selection corrects pairs it did not count, by a few percent and silently ("The π").
-  // A fact not known (no train configuration, a file from before the stamps) is a warning without the window efficiency,
-  // and nothing is compared; with it, the run stops, since nothing would then say the window is corrected once.
-  void CheckPionWindowCorrectedOnce(TFile* correctionsFile, std::string_view where, const AnalysisStructures::ParticleCorrections& pi) const
+  // What this block applies to the pion, against the selection of its pairs, each read through the stamp written next
+  // to it:
+  //  - the window efficiency, from the file of its source (mc_task's corrections file, or purity_task's purity file):
+  //    counted in the window of the pairs, with their producer's TOF rule (RequirePairsPionSelection);
+  //  - the pion map, from the corrections file: the window corrected once (RequireWindowCorrectedOnce), and the
+  //    producer's TOF rule of the pairs. A map with another selection corrects pairs it did not count, by a few percent
+  //    and silently ("The π").
+  // Each file is opened when what it holds is applied. A fact not known (no train configuration, a file from before the
+  // stamps) is a warning without the window efficiency, and nothing is compared; with it, the run stops, since nothing
+  // would then say the window is corrected once.
+  void CheckPionWindowCorrectedOnce(const AnalysisStructures::ParticleCorrections& pi)
   {
     if (!ReadsOnlineWeightedContainers()) {
       return; // generator-level containers: no selection online, and no window efficiency (ParseWindowEfficiency)
     }
     auto notKnown = [&](const std::string& what, std::string_view remedy) {
       if (pi.windowEfficiency) {
-        throw std::runtime_error(std::format("[FATAL] {}: {}, and with the n sigma window efficiency applied nothing then says "
-                                             "that the window of the pairs is corrected once. {}",
-                                             GetName(), what, remedy));
+        throw std::runtime_error(std::format(
+          "[FATAL] {}: {}, and with the n sigma window efficiency applied nothing then says "
+          "that the window of the pairs is corrected once. {}",
+          GetName(), what, remedy));
       }
       Logger::Warn("{}: {}: the pion map is not compared with the pairs. {}", GetName(), what, remedy);
     };
@@ -984,41 +1072,28 @@ class CorrelationTaskBase : public IAnalysisTask
           "there is no window loss to correct. Remove 'window_efficiency'.",
           GetName(), onlinePionSelection->source));
       }
-      const std::optional<TrainConfig::PionSelection> windowEffSelection =
-        TrainConfig::ReadPionSelection(correctionsFile, IONames::WindowEfficiencyStampPath(globalCfgs.binningName), where, GetName());
-      if (!windowEffSelection) {
-        throw std::runtime_error(std::format("[FATAL] {}: the {} has no n sigma window efficiency, or not the window it was "
-                                             "counted in. Re-run mc_task with 'nsigma_window' in the pion's block.",
-                                             GetName(), where));
-      }
-      if (*windowEffSelection != pairs) {
-        throw std::runtime_error(std::format(
-          "[FATAL] {}: the n sigma window efficiency of the {} was counted with\n  {}\nand the pairs with\n  {} ({}).\nIt "
-          "corrects the window of the pairs only if it was counted in that window, with that rule: set 'nsigma_window' of "
-          "mc_task to the window of the pairs, on an MC whose pion-track-producer ran like that of the data.",
-          GetName(), where, TrainConfig::DescribePionSelection(*windowEffSelection), TrainConfig::DescribePionSelection(pairs),
-          onlinePionSelection->source));
-      }
-      Logger::Info("{}: The n sigma window efficiency was counted in the window of the pairs, with their TOF rule.", GetName());
+      RequirePairsPionSelection(MapFileOfSource(pi.windowEfficiency->source), "n sigma window efficiency");
     }
 
     if (pi.efficiency) {
+      const MapFile& mapFile = MapFileOf(MapFileKind::Corrections);
       const std::optional<TrainConfig::PionSelection> mapSelection =
-        TrainConfig::ReadPionSelection(correctionsFile, IONames::OnlineSelectionPath(globalCfgs.binningName, "Pi"), where, GetName());
+        TrainConfig::ReadPionSelection(mapFile.file.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, IONames::kPionParticle),
+                                       mapFile.where, "mc_task", GetName());
       if (!mapSelection) {
         notKnown(std::format("the {} does not say which selection its pion map was counted with (written before 25 November "
                              "2026, or from an MC without a train configuration)",
-                             where),
+                             mapFile.where),
                  "Re-run mc_task.");
         return;
       }
-      RequireWindowCorrectedOnce(mapSelection->window, std::format("the pion map of the {} was counted with", where), pi.windowEfficiency.has_value());
+      RequireWindowCorrectedOnce(mapSelection->window, std::format("the pion map of the {} was counted with", mapFile.where), pi.windowEfficiency.has_value());
       if (mapSelection->producer != pairs.producer) {
         throw std::runtime_error(std::format(
           "[FATAL] {}: the pion map of the {} was counted with the producer's rule\n  {}\nand the pairs with\n  {} ({}).\n"
           "Re-run mc_task on an MC production whose pion-track-producer ran like that of the data (DESIGN_NOTES.md section "
           "13, \"The π\").",
-          GetName(), where, TrainConfig::DescribeProducerRule(mapSelection->producer),
+          GetName(), mapFile.where, TrainConfig::DescribeProducerRule(mapSelection->producer),
           TrainConfig::DescribeProducerRule(pairs.producer), onlinePionSelection->source));
       }
     }
@@ -1030,30 +1105,21 @@ class CorrelationTaskBase : public IAnalysisTask
   void LoadCorrections()
   {
     const AnalysisStructures::CorrectionsConfig& cfg = *corrections;
-    const std::string& correctionsPath = cfg.file;
-    std::unique_ptr<TFile> correctionsFile = RootIO::OpenOrThrow(correctionsPath, "READ", GetName());
-
-    const std::string where = std::format("corrections file '{}'", correctionsPath);
-    RootIO::PrintProvenance(correctionsFile.get(), globalCfgs.binningName, where);
-
-    RootIO::RequireMatchingBinningStamp(
-      RootIO::FindPath(correctionsFile.get(), {globalCfgs.binningName}),
-      RootIO::kStampMult, multBinning, std::format("corrections file '{}'", correctionsPath));
 
     // What a map corrects: its axis, and what an invalid bin of it does under on_invalid_correction_bin 'warn'.
     enum class MapOf { EventLoss,
                        Phi,
                        Associated };
 
-    // LAMBDA HELPER 1: one map of the corrections file, 'name' in the directory 'path' (IONames, where MCTask
-    // writes it). It returns the map with the analysis binning, or throws; a bin that is not positive is
+    // LAMBDA HELPER 1: one map of 'from', 'name' in the directory 'path' (IONames, where MCTask or PurityTask writes
+    // it). It returns the map with the analysis binning, or throws; a bin that is not positive is
     // on_invalid_correction_bin's.
-    auto fetchHist = [&](MapOf of, const std::vector<std::string>& path, const std::string& name,
+    auto fetchHist = [&](MapOf of, const MapFile& from, const std::vector<std::string>& path, const std::string& name,
                          const std::vector<double>& targetBinning) -> std::unique_ptr<TH1> {
       const char* axis = of == MapOf::EventLoss ? "multiplicity" : "pT";
 
       // By path from the file: a missing directory and a missing map are one message, naming the file and the path.
-      std::unique_ptr<TH1> h = RootIO::GetUniqueOrThrow<TH1>(correctionsFile.get(), RootIO::ObjectPath(path, name), GetName());
+      std::unique_ptr<TH1> h = RootIO::GetUniqueOrThrow<TH1>(from.file.get(), RootIO::ObjectPath(path, name), GetName());
 
       // Verified, NOT rebinned. An efficiency is a ratio, and merging bins of a
       // ratio sums them: two bins of 0.5 would give 1.0. A coarser efficiency can
@@ -1061,14 +1127,15 @@ class CorrelationTaskBase : public IAnalysisTask
       // MC task - see 'rebinning_pt' in the MC configuration.
       const std::string diff = BinningUtils::Compare(targetBinning, BinningUtils::AxisEdges(h->GetXaxis()),
                                                      "analysis binning (data production)",
-                                                     "correction map (MC production)");
+                                                     "correction map");
       if (!diff.empty()) {
         throw std::runtime_error(std::format(
           "[FATAL] {}: '{}' in '{}' "
           "is not binned like the data being corrected:\n{}"
-          "Re-run the production whose axis does not match; for a pT map, 'rebinning_pt' in the MC configuration "
-          "sets the binning the efficiency is produced at.",
-          GetName(), name, correctionsPath, diff));
+          "Re-run the production whose axis does not match; for a pT map, 'rebinning_pt' in the MC configuration (in "
+          "pion_window of the purity configuration, for the window efficiency from the data) sets the binning it is "
+          "produced at.",
+          GetName(), name, from.path, diff));
       }
 
       // A bin at or below zero, or not a number, has no correct correction: it is not a correction of 1 (CLAUDE.md,
@@ -1082,9 +1149,9 @@ class CorrelationTaskBase : public IAnalysisTask
 
       if (cfg.onInvalidBin == AnalysisStructures::InvalidBinPolicy::Stop)
         throw std::runtime_error(std::format(
-          "[FATAL] {}: '{}' in '{}' is{} and a correction that cannot be computed is not a correction of 1. The MC has "
-          "nothing there: more MC statistics in that interval, or data and MC productions whose binning merges it.",
-          GetName(), name, correctionsPath, invalid));
+          "[FATAL] {}: '{}' in '{}' is{} and a correction that cannot be computed is not a correction of 1. Its production "
+          "has nothing there: more statistics in that interval, or productions whose binning merges it.",
+          GetName(), name, from.path, invalid));
 
       // The event loss is skipped in those classes (GenerateSpectraAndTrends), the owner's choice of 28 October 2026;
       // the other maps are divided by as they are.
@@ -1093,14 +1160,14 @@ class CorrelationTaskBase : public IAnalysisTask
         : of == MapOf::Phi     ? "applied as it is: the triggers and the pairs of those trigger-pT bins are divided by it, so no "
                                  "result of this task is right in the multiplicity classes the map applies to"
                                : "applied as it is: the cells it corrects are divided by it, and what they give is not a result";
-      Logger::Warn("{}: '{}' in '{}' is{} (on_invalid_correction_bin: warn): {}", GetName(), name, correctionsPath,
+      Logger::Warn("{}: '{}' in '{}' is{} (on_invalid_correction_bin: warn): {}", GetName(), name, from.path,
                    invalid, consequence);
       // Next to the results as well, one line per map: the log is not kept with them, and they must say why.
       provenance["invalid_correction_bins"] += std::format("{}:{}\n", name, invalid);
       return h;
     };
 
-    hEventLoss = cfg.eventLoss ? fetchHist(MapOf::EventLoss, IONames::EventLossPath(globalCfgs.binningName), IONames::kEventLoss, multBinning)
+    hEventLoss = cfg.eventLoss ? fetchHist(MapOf::EventLoss, MapFileOf(MapFileKind::Corrections), IONames::EventLossPath(globalCfgs.binningName), IONames::kEventLoss, multBinning)
                                : nullptr;
 
     // LAMBDA HELPER 2: Clone and multiply (if both are needed) safely
@@ -1123,16 +1190,17 @@ class CorrelationTaskBase : public IAnalysisTask
       const MapOf of = particle == "Phi" ? MapOf::Phi : MapOf::Associated;
       // The window of the pion pairs corrected once, by the map or by the window efficiency: both carry the selection
       // they were counted with, the signal loss none
-      if (particle == "Pi") {
-        CheckPionWindowCorrectedOnce(correctionsFile.get(), where, pc);
+      if (particle == IONames::kPionParticle) {
+        CheckPionWindowCorrectedOnce(pc);
       }
 
-      // One map per multiplicity class: the class's, or with 'mult' integrated the union's, read once and shared by every
-      // class; none when the correction is not applied (no 'mult')
-      auto perClass = [&](IONames::CorrectionMap map, std::optional<AnalysisStructures::MultDependence> mult) {
+      // One map per multiplicity class, from 'file': the class's, or with 'mult' integrated the union's, read once and
+      // shared by every class; none when the correction is not applied (no 'mult'), and then no file
+      auto perClass = [&](IONames::CorrectionMap map, std::optional<AnalysisStructures::MultDependence> mult,
+                          MapFileKind file = MapFileKind::Corrections) {
         std::vector<std::shared_ptr<const TH1>> maps(BinningUtils::NBins(multBinning));
         auto fetch = [&](const std::string& multTag) -> std::shared_ptr<const TH1> {
-          return fetchHist(of, IONames::CorrectionMapPath(globalCfgs.binningName, map), IONames::CorrectionMapName(particle, map, multTag), targetBinning);
+          return fetchHist(of, MapFileOf(file), IONames::CorrectionMapPath(globalCfgs.binningName, map), IONames::CorrectionMapName(particle, map, multTag), targetBinning);
         };
         if (mult == AnalysisStructures::MultDependence::Integrated) {
           std::ranges::fill(maps, fetch(IONames::MultUnionTag(multBinning)));
@@ -1154,8 +1222,9 @@ class CorrelationTaskBase : public IAnalysisTask
         corr.h1Corrections[multBin] = combineHists(efficiency[multBin].get(), signalLoss[multBin].get(),
                                                    std::format("h1Corrected_{}_{}", particle, IONames::MultTag(multBinning, multBin)));
       }
-      corr.h1WindowEfficiency = perClass(IONames::CorrectionMap::WindowEfficiency,
-                                         pc.windowEfficiency ? std::optional(pc.windowEfficiency->mult) : std::nullopt);
+      corr.h1WindowEfficiency = pc.windowEfficiency ? perClass(IONames::CorrectionMap::WindowEfficiency, pc.windowEfficiency->mult,
+                                                               MapFileOfSource(pc.windowEfficiency->source))
+                                                    : std::vector<std::shared_ptr<const TH1>>(BinningUtils::NBins(multBinning));
 
       correctionCollection[particle] = std::move(corr);
     }
@@ -1549,7 +1618,7 @@ class CorrelationTaskBase : public IAnalysisTask
     // on this canvas without a second explicit draw.
     if (overlay) {
       overlay->cd();
-      CanvasManager::DrawStyledCopy(hSpecExt.get(), multBin == 0 ? "" : "SAME", globalCfgs.GetSpectraColor(multBin));
+      CanvasManager::DrawStyledCopy(hSpecExt.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
     }
 
     return res;
@@ -1635,7 +1704,7 @@ class CorrelationTaskBase : public IAnalysisTask
     // Normalize by the event loss correction if it is required. A class at or below zero is left without it, as before
     // 27 October 2026: only on_invalid_correction_bin 'warn' lets one through, and the loader has warned about it.
     if (hEventLoss) {
-      const auto [eventLossCorr, eventLossError] = HistogramUtils::BinValueAndError(hEventLoss.get(), multBin);
+      const auto [eventLossCorr, eventLossError] = HistogramUtils::GetBinValueAndError(hEventLoss.get(), multBin);
       if (eventLossCorr > 0.0) {
         effectiveTriggers /= eventLossCorr;
         eventLossRelError = eventLossError / eventLossCorr;
@@ -1725,7 +1794,7 @@ class CorrelationTaskBase : public IAnalysisTask
         // Draw and Write
         std::string cSpecName = IONames::SpectraCanvas(config.name, dyLimit);
         canvasManager.RequireCanvas(cSpecName)->cd();
-        CanvasManager::DrawStyledCopy(h1Spectrum.get(), multBin == 0 ? "" : "SAME", globalCfgs.GetSpectraColor(multBin));
+        CanvasManager::DrawStyledCopy(h1Spectrum.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
 
         targetSpectraDir->cd();
         h1Spectrum->Write(nullptr, TObject::kOverwrite);
@@ -2036,25 +2105,25 @@ class CorrelationTaskBase : public IAnalysisTask
 
   // 'window_efficiency' of corrections.particles.Pi (DESIGN_NOTES.md section 13, "The ε_win design"), the pion's only
   // (kSpeciesSpecificCorrections), and only for reconstructed pairs, the ones a window can have been applied to. 'source' says where it comes
-  // from: "mc", mc_task's ε_win^MC; "data", refused until purity_task writes it, so that the key has its final form now.
+  // from: "mc", mc_task's ε_win^MC, in the corrections file; "data", purity_task's from fits of the data (pion_window), in
+  // the purity file (PurityFilePath).
   AnalysisStructures::WindowEfficiencyCorrection ParseWindowEfficiency(const rapidjson::Value& node, const std::string& errCtx) const
   {
     if (!ReadsOnlineWeightedContainers())
-      throw std::runtime_error(std::format("[FATAL] {}: these are generator-level containers, filled without the n sigma window: "
-                                           "there is no window loss to correct.",
-                                           errCtx));
-    enum class Source { Data,
-                        MC };
-    if (JsonConfig::RequireEnum<Source>(node, "source", {{"data", Source::Data}, {"mc", Source::MC}}, errCtx) == Source::Data)
-      throw std::runtime_error(std::format("[FATAL] {}: 'source' \"data\" is not implemented yet: purity_task does not write the "
-                                           "window efficiency from the data (DESIGN_NOTES.md section 13). Use \"mc\".",
-                                           errCtx));
-    return {RequireMultDependence(node, "mult", errCtx)};
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: these are generator-level containers, filled without the n sigma window: "
+        "there is no window loss to correct.",
+        errCtx));
+    using AnalysisStructures::WindowEfficiencySource;
+    return {RequireMultDependence(node, "mult", errCtx),
+            JsonConfig::RequireEnum<WindowEfficiencySource>(node, "source", {{"data", WindowEfficiencySource::Data}, {"mc", WindowEfficiencySource::MC}}, errCtx)};
   }
 
   // The corrections of corrections.particles that apply to some species only, and those species
   inline static const std::map<std::string, std::vector<std::string>> kSpeciesSpecificCorrections{
-    {"feed_down", {"Lambda", "AntiLambda"}}, {"primary_fraction", {"Pi"}}, {"window_efficiency", {"Pi"}}};
+    {"feed_down", {"Lambda", "AntiLambda"}},
+    {"primary_fraction", {IONames::kPionParticle}},
+    {"window_efficiency", {IONames::kPionParticle}}};
 
   // For the messages, the choice RequireMultDependence reads
   static std::string_view DescribeMultDependence(AnalysisStructures::MultDependence mult)

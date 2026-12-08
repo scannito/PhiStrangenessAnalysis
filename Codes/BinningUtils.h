@@ -170,6 +170,9 @@ struct BinRange {
   static BinRange Single(int index) { return {RootBin(index), RootBin(index)}; }
 };
 
+// The bins of an axis's range, its under- and overflow out.
+inline BinRange AxisBins(const TAxis* axis) { return {1, axis->GetNbins()}; }
+
 // Maps each target bin onto the source bins it covers. Requires the target edges
 // to be a subset of the source ones - which is what makes a merge well defined.
 //

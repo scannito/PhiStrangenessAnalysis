@@ -69,6 +69,7 @@ class CorrelationWPDGTask : public CorrelationTaskBase
 
     // 5. Corrections / Extrapolation, rebinned onto the binning just resolved
     LoadCorrectionsAndExtrapolation(taskConfig);
+    mapFiles.clear(); // read by LoadCorrections, and by nothing after Init
 
     SetupTrendHistograms();
     ClearOwnSection();

@@ -217,7 +217,13 @@ inline std::vector<std::string> EventLossPath(const std::string& binningName) { 
 // PhiFitTask -> CorrelationTask: the trigger matrices that CorrelationTask reads, of the four PhiFitTask writes.
 inline const std::string kTriggerSignal{"h2TriggerSignal"};
 inline const std::string kTriggerBkgRatio{"h2TriggerBkgRatio"};
+// The pion's name, in the names of what one task writes for it and another looks up (the window efficiency, the
+// selection stamps).
+inline const std::string kPionParticle{"Pi"};
 // PurityTask -> CorrelationTask, by purity_key.
+// The purity of the pion as the pairs count it, from pion_window: the one key stamped with the pairs' selection
+// (WindowEfficiencyStampPath), which CorrelationTask compares with theirs.
+inline const std::string kCountedPionPurityKey{"pi"};
 inline std::string Purity(std::string_view purityKey, std::string_view multTag, SpectrumBinning binning = SpectrumBinning::Analysis)
 {
   return std::format("h1{}Purity_{}{}", purityKey, multTag, BinningSuffix(binning));

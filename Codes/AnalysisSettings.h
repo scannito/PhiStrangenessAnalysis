@@ -160,6 +160,9 @@ struct AnalysisSettings {
   int GetSpectraColor(int index) const { return spectraColors[index % spectraColors.size()]; }
   // A multiplicity class's colour; none is the union of the classes, drawn in black.
   int GetSpectraColor(std::optional<int> multBin) const { return multBin ? GetSpectraColor(*multBin) : kBlack; }
+  // A multiplicity class's draw option on a canvas of all of them: the first class sets the axes, the others and the
+  // union (none) are drawn on them.
+  static const char* DrawOption(std::optional<int> multBin) { return multBin == 0 ? "" : "SAME"; }
   int GetMultTrendColor(int index) const { return multTrendColors[index % multTrendColors.size()]; }
 
  private:

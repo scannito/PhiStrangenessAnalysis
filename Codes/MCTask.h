@@ -1,8 +1,8 @@
 #pragma once
 
 #include "AnalysisConstants.h"
-#include "AnalysisStructures.h"
 #include "AnalysisSettings.h"
+#include "AnalysisStructures.h"
 #include "CanvasManager.h"
 #include "EfficiencyCalculator.h"
 #include "HistogramUtils.h"
@@ -157,9 +157,10 @@ class MCTask : public IAnalysisTask
           Logger::Info("{}: Pion map counted with: {} ({}).", GetName(), TrainConfig::DescribePionSelection(pionSelection->value),
                        pionSelection->source);
         } else {
-          Logger::Warn("{}: the selection the pion map is counted with is not known (no train configuration for '{}'): it "
-                       "is not stamped, and the correlation tasks cannot compare it with that of their pairs.",
-                       GetName(), particleInputFile);
+          Logger::Warn(
+            "{}: the selection the pion map is counted with is not known (no train configuration for '{}'): it "
+            "is not stamped, and the correlation tasks cannot compare it with that of their pairs.",
+            GetName(), particleInputFile);
         }
       }
 
@@ -209,27 +210,21 @@ class MCTask : public IAnalysisTask
         const std::string wctx = std::format("{}.nsigma_window", ctx);
         // Where the producer's histograms are: O2Physics paths, so declared (CLAUDE.md, Configuration).
         const std::string producerPath = JsonConfig::RequireString(*windowNode, "producer_path", wctx);
-        const std::vector<TrainConfig::Device> producers = TrainConfig::Devices(input.records, producerPath, wctx);
-        for (const auto& device : producers) {
-          if (device.name != TrainConfig::kPionProducer)
-            throw std::runtime_error(std::format("[FATAL] {}: 'producer_path' names {}, not {}.", wctx, TrainConfig::Source(device),
-                                                 TrainConfig::kPionProducer));
-        }
-        const auto rule = TrainConfig::SameOnAllDevices(
-          producers, [&](const TrainConfig::Device& device) { return TrainConfig::ProducerRule(device, wctx); },
-          TrainConfig::DescribeProducerRule, "the TOF rule of the pion producer", wctx);
+        const auto rule = TrainConfig::PionProducerRuleAt(input.records, producerPath, wctx);
         if (!rule) {
-          throw std::runtime_error(std::format("[FATAL] {}: the window efficiency needs the producer's TOF rule, from the train "
-                                               "configuration of '{}', which has none.",
-                                               wctx, particleInputFile));
+          throw std::runtime_error(std::format(
+            "[FATAL] {}: the window efficiency needs the producer's TOF rule, from the train "
+            "configuration of '{}', which has none.",
+            wctx, particleInputFile));
         }
         // The pion map and the window efficiency are stamped each with its rule: read twice, from the device of the
         // correlation task and from that of the histograms, they must be one.
         if (pionSelection && pionSelection->value.producer != rule->value) {
-          throw std::runtime_error(std::format("[FATAL] {}: the pion producer of the histograms ({}: {}) is not the one of the "
-                                               "pion map ({}: {}).",
-                                               wctx, rule->source, TrainConfig::DescribeProducerRule(rule->value), pionSelection->source,
-                                               TrainConfig::DescribeProducerRule(pionSelection->value.producer)));
+          throw std::runtime_error(std::format(
+            "[FATAL] {}: the pion producer of the histograms ({}: {}) is not the one of the "
+            "pion map ({}: {}).",
+            wctx, rule->source, TrainConfig::DescribeProducerRule(rule->value), pionSelection->source,
+            TrainConfig::DescribeProducerRule(pionSelection->value.producer)));
         }
         auto requirePositive = [&](const char* key) {
           const double max = JsonConfig::RequireDouble(*windowNode, key, wctx);
@@ -245,13 +240,7 @@ class MCTask : public IAnalysisTask
                      TrainConfig::DescribeWindow(data.window->window), TrainConfig::DescribeProducerRule(rule->value), rule->source);
       }
 
-      if (auto rebin = JsonConfig::TryArray(p, "rebinning_pt", ctx)) {
-        std::vector<double> bins = JsonConfig::ReadNumberArray(*rebin, std::format("rebinning_pt for '{}'", name), ctx);
-        if (bins.size() < 2) {
-          throw std::runtime_error(std::format("[FATAL] {}: 'rebinning_pt' for particle '{}' must have at least 2 edges!", ctx, name));
-        }
-        data.rebinningPt = std::move(bins);
-      }
+      data.rebinningPt = JsonConfig::TryEdges(p, "rebinning_pt", ctx);
 
       // Register particle summary canvases with their target ROOT subdirectories; the source-binning ones exist only
       // with 'rebinning_pt'. Each one declares its Y range here; the manager applies it when it writes.
@@ -398,7 +387,7 @@ class MCTask : public IAnalysisTask
       auto summarise = [&](EfficiencyCalculator::Maps1D maps, std::optional<int> multBin) {
         const std::string multTag = IONames::MultTag(multBinning, multBin);
         const int color = globalCfgs.GetSpectraColor(multBin);
-        const char* option = multBin == 0 ? "" : "SAME";
+        const char* option = AnalysisSettings::DrawOption(multBin);
 
         const auto eventLoss = EfficiencyCalculator::EventLossOfClass(hEventLoss.get(), hEventMultGenAssocReco.get(), hEventMultGen.get(),
                                                                       multBinning, multBin);
@@ -447,7 +436,6 @@ class MCTask : public IAnalysisTask
       // The union, unless it is the only class, whose maps are already written under its name.
       if (BinningUtils::HasMultUnion(multBinning))
         summarise(EfficiencyCalculator::Compute1DMapsMultIntegrated(data, multBinning), std::nullopt);
-
     }
   }
 

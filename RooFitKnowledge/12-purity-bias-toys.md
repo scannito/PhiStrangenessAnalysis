@@ -146,7 +146,7 @@ Two exceptions:
 | pitof-tiny | 2024 | pi_tof (9, 0) | 0.2-0.3 | 134 | 13.6 | 0.381 | mean_sig (lower) | 3e-4 |
 
 - Files: `AnalysisResults_136_2024_PtMod_5agosto.root` and `AnalysisResults_136_2026_PtMod_6agosto.root`, i.e. the purity inputs of `globalConfigPuritypp.json`. Config: the current `JSONConfigs/fitConfig.json`.
-- The cell histogram is built exactly as `PurityTask::FitPuritySpectrum` builds it: `ProjectionZ` over the merged source bins from `MapToSourceBins`, and `GetConfig(key, mult, k)` [source `PurityTask.h:300-315`].
+- The cell histogram is built exactly as `PurityTask::CreatePuritySpectrum` builds it: `ProjectionZ` over the merged source bins from `MapToSourceBins`, and `GetConfig(key, mult, k)` [source `PurityTask.h:300-315`].
 - "Low" and "high" are the extremes of each particle's analysis cells. K0S cells with N > 1e8 were avoided because their yield is clipped by `nsig` max (note 09, 3.8). pi_tof has no cells between 134 and 5.8e6 counts, so both pitof-low and pitof-tiny are included.
 - The 12th cell, `k0s-smoke09`, is the one where note 09 saw a wrong minimum in 1 of 3 toys.
 

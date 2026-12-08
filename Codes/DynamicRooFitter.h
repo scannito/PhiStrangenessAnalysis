@@ -164,6 +164,10 @@ class DynamicRooFitter
     AnalysisStructures::Range signalWindow{0.0, 0.0};
     AnalysisStructures::Range sidebandWindow{0.0, 0.0};
     std::pair<double, double> signalAndError{0.0, 0.0};
+    // The fraction of the signal pdf inside signalWindow, normalised over the observable's range, with its error from
+    // the fit's covariance: the efficiency of the window for the signal (PurityTask, the pion's window efficiency). The
+    // error holds the window fixed, so it means something for a fixed window only, not for one in n sigma of the fit.
+    std::pair<double, double> signalFractionAndError{0.0, 0.0};
     std::pair<double, double> bkgInSignalRegionAndError{0.0, 0.0};
     std::pair<double, double> purityAndError{0.0, 0.0};
     std::pair<double, double> bkgInSidebandAndError{0.0, 0.0};
@@ -187,6 +191,7 @@ class DynamicRooFitter
 
     // --- 1. SIGNAL YIELD & ERROR ---
     std::unique_ptr<RooAbsReal> sigInt(sigPdf->createIntegral(*obs, RooFit::NormSet(*obs), RooFit::Range("signalRegion")));
+    results.signalFractionAndError = {sigInt->getVal(), sigInt->getPropagatedError(*fitResult, RooArgSet(*obs))};
     RooProduct signalYield("signalYield", "Signal Yield", RooArgList(*nsig, *sigInt));
     results.signalAndError = {signalYield.getVal(), signalYield.getPropagatedError(*fitResult, RooArgSet(*obs))};
 

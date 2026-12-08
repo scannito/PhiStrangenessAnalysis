@@ -1,6 +1,7 @@
 {
     "purity_base_settings": {
         "input_data_file": "../DataFile/pp_ref/DeltaY/Data/AnalysisResults_136.root",
+        "pion_window": null,
         "fit_config_file": "../JSONConfigs/fitConfig.json",
         "output_dir": "../DataFile/pp_ref/DeltaY/Purities/",
         "output_prefix": "Data_",

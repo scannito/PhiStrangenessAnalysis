@@ -1,18 +1,19 @@
 #pragma once
 
 #include "AnalysisConstants.h"
-#include "AnalysisStructures.h"
 #include "AnalysisSettings.h"
+#include "AnalysisStructures.h"
 #include "CanvasManager.h"
 #include "DynamicRooFitter.h"
 #include "FitConfigManager.h"
 #include "FitQualityRecorder.h"
 #include "IAnalysisTask.h"
+#include "IONames.h"
 #include "JsonConfigHelpers.h"
 #include "Logger.h"
-#include "IONames.h"
 #include "RootIOHelpers.h"
 #include "RunEnvironment.h"
+#include "TrainConfig.h"
 
 #include "TCanvas.h"
 #include "TFile.h"
@@ -20,6 +21,7 @@
 #include "TH3.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <map>
 #include <memory>
@@ -61,75 +63,30 @@ class PurityTask : public IAnalysisTask
     ccdbOutputDir = std::format("{}{}/", outputDir, globalCfgs.binningName);
     RootIO::CreateDirectoriesOrThrow(ccdbOutputDir, GetName());
 
+    // 3. The fit configuration, kept in a file of its own for physics tuning, before the purities that declare their
+    // cells in it. A snapshot in the provenance, not a path: this is the file being edited while the fits are tuned,
+    // so knowing which one it was says nothing about what was in it.
+    std::string fitCfgPath = JsonConfig::RequireString(taskConfig, "fit_config_file", GetName());
+    provenance["fit_config"] = JsonConfig::ReadFileText(fitCfgPath);
+    fitConfigManager = std::make_unique<FitConfigManager>(fitCfgPath);
+
+    // 4. The purities to fit
     auto particles = JsonConfig::RequireArray(taskConfig, "purity_particles", GetName());
 
     int pIdx = 0;
-    const std::vector<std::string> summaryPath = IONames::SummaryPath(globalCfgs.binningName);
-
     for (const auto& entry : particles) {
       const std::string ctx = std::format("{} purity_particles[{}]", GetName(), pIdx++);
       JsonConfig::RequireKnownKeys(entry, {"name", "purity_key", "hist_name", "rebinning_pt"}, ctx);
       std::string particle = JsonConfig::RequireString(entry, "name", ctx);
       std::string purityKey = JsonConfig::RequireString(entry, "purity_key", ctx);
       std::string histName = JsonConfig::RequireString(entry, "hist_name", ctx);
-
-      std::unique_ptr<TH3F> h3Source = RootIO::GetUniqueOrThrow<TH3F>(inputFile.get(), histName, GetName());
-
-      // The binning comes from the file, never from the configuration: the loops
-      // below address these very bins, and the purity spectrum is built on these
-      // very edges. h3 axes: (mult, pT, invariant mass).
-      const std::string origin = std::format("{} in '{}'", histName, inputPath);
-      multBinning = globalCfgs.ResolveMultBinning(h3Source->GetXaxis(), origin);
-      std::vector<double> sourceBinning = globalCfgs.ResolvePtBinning(particle, h3Source->GetYaxis(), origin);
-
-      // A coarser analysis binning is obtained by fitting the MERGED mass
-      // distribution of the source bins it covers, not by merging the purities
-      // afterwards: a purity is a ratio, and ratios do not add up.
-      std::optional<std::vector<double>> rebinningPt;
-      if (auto rebin = JsonConfig::TryArray(entry, "rebinning_pt", GetName())) {
-        std::vector<double> bins = JsonConfig::ReadNumberArray(*rebin, std::format("rebinning_pt for '{}'", particle), GetName());
-        if (bins.size() < 2) {
-          throw std::runtime_error(std::format("[FATAL] {}: 'rebinning_pt' for '{}' needs at least 2 edges!", GetName(), particle));
-        }
-        rebinningPt = std::move(bins);
-      }
-
-      // Real bin edges on both axes: the map leaves this framework, so the pT
-      // interval a bin stands for must be readable from the object itself.
-      std::string ccdbName = std::format("h2{}Purity", purityKey);
-      auto h2CCDB = std::make_unique<TH2F>(ccdbName.c_str(), ";Multiplicity percentile (%);p_{T} (GeV/#it{c})",
-                                           BinningUtils::NBins(multBinning), multBinning.data(),
-                                           BinningUtils::NBins(sourceBinning), sourceBinning.data());
-      h2CCDB->SetDirectory(0);
-
-      // The mapping between the two binnings is derived by the constructor, so it
-      // is not passed here: an analysis edge that is not an edge of the source
-      // makes this line throw, before any fit has run.
-      particleTasks.emplace_back(purityKey, std::move(h3Source), std::move(sourceBinning),
-                                 std::move(rebinningPt), std::move(h2CCDB));
-
-      // Each summary canvas declares its Y range here; the manager applies it when it writes.
-      canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(purityKey, SpectrumBinning::Analysis), std::format("{} Purity", purityKey),
-                                                             summaryPath, 800, 600));
-      if (particleTasks.back().rebinningPt) {
-        canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(purityKey, SpectrumBinning::Source),
-                                                               std::format("{} Purity (source binning)", purityKey),
-                                                               IONames::SummaryPath(globalCfgs.binningName, SpectrumBinning::Source), 800, 600));
-      }
+      AddPurityFit(particle, purityKey, RootIO::GetUniqueOrThrow<TH3F>(inputFile.get(), histName, GetName()),
+                   std::format("{} in '{}'", histName, inputPath), JsonConfig::TryEdges(entry, "rebinning_pt", ctx), /*ccdbMap=*/true);
     }
 
-    // 3. Read task-specific settings from the JSON node (DOM)
-    // Keep the fit configuration file completely separated for physics tuning
-    std::string fitCfgPath = JsonConfig::RequireString(taskConfig, "fit_config_file", GetName());
-
-    // A snapshot, not a path: this is the file being edited while the fits are
-    // tuned, so knowing which one it was says nothing about what was in it.
-    provenance["fit_config"] = JsonConfig::ReadFileText(fitCfgPath);
-
-    // 4. Initialize specific mathematical tools
-    fitConfigManager = std::make_unique<FitConfigManager>(fitCfgPath);
-    for (const AnalysisStructures::ParticleTask& task : particleTasks)
-      fitConfigManager->DeclareCells(task.purityKey, BinningUtils::ClassesAndUnion(multBinning), {task.sourceBinning, task.AnalysisBinning()});
+    // Required, null for none: a block must be able to switch it off under a parent that has it (CLAUDE.md, Configuration).
+    if (const rapidjson::Value* pionNode = JsonConfig::RequireObjectOrNull(taskConfig, "pion_window", GetName()))
+      InitPionWindow(*pionNode, inputFile.get(), inputPath);
 
     // Last, once the whole configuration has been read: a mistake in it must not cost the previous production.
     RootIO::ClearPath(outputFile.get(), {globalCfgs.binningName});
@@ -140,15 +97,13 @@ class PurityTask : public IAnalysisTask
     Logger::Info("{}: RUNNING FITS...", GetName());
 
     for (int multBin : BinningUtils::BinIndices(multBinning))
-      for (auto& task : particleTasks)
-        FillCCDBColumn(task, multBin, FitClass(task, multBin).get());
+      FitClassOfAll(multBin);
 
     // The union of the classes, fitted on its merged mass distribution like any class: a purity is a ratio, and an
     // average of the classes' would not be it. Written next to them, for what compares a class with the whole; not
     // in the CCDB map, which O2 reads class by class.
     if (BinningUtils::HasMultUnion(multBinning))
-      for (auto& task : particleTasks)
-        FitClass(task, std::nullopt);
+      FitClassOfAll(std::nullopt);
   }
 
   void Terminate() override
@@ -164,14 +119,18 @@ class PurityTask : public IAnalysisTask
     TDirectory* schemeDir = RootIO::MakePath(outputFile.get(), {globalCfgs.binningName});
     RootIO::WriteBinningStamp(schemeDir, RootIO::kStampMult, multBinning);
     fitQuality.Write(schemeDir, GetName());
+    // The selection the window efficiency is of, for the correlation tasks to compare with their pairs'
+    // (CorrelationTaskBase::CheckPionWindowCorrectedOnce), where mc_task stamps ε_win^MC's
+    if (countedPion)
+      TrainConfig::WritePionSelection(outputFile.get(), IONames::WindowEfficiencyStampPath(globalCfgs.binningName), countedPion->selection);
 
     // 2. Write the CCDB-ready maps, one file per particle, object named "ccdb_object"
-    for (auto& task : particleTasks) {
-      if (!task.h2PurityCCDB)
+    for (auto& purity : purityFits) {
+      if (!purity.h2PurityCCDB)
         continue;
 
-      std::string ccdbPath = std::format("{}{}h2PurityMap{}.root", ccdbOutputDir, outputPrefix, task.purityKey);
-      RootIO::WriteCcdbFile(ccdbPath, task.h2PurityCCDB.get(), provenance, GetName());
+      std::string ccdbPath = std::format("{}{}h2PurityMap{}.root", ccdbOutputDir, outputPrefix, purity.purityKey);
+      RootIO::WriteCcdbFile(ccdbPath, purity.h2PurityCCDB.get(), provenance, GetName());
     }
 
     // 3. Close the output file
@@ -192,7 +151,7 @@ class PurityTask : public IAnalysisTask
   std::map<std::string, std::string> provenance;
 
   std::unique_ptr<TFile> outputFile;
-  std::vector<AnalysisStructures::ParticleTask> particleTasks;
+  std::vector<AnalysisStructures::PurityFit> purityFits;
   FitQualityRecorder fitQuality; // every fit of every particle, both binnings
 
   // Read from the input file in Init(), never from the configuration
@@ -200,110 +159,161 @@ class PurityTask : public IAnalysisTask
 
   std::unique_ptr<FitConfigManager> fitConfigManager{nullptr};
 
+  // The pion as the pairs count it ('pion_window', DESIGN_NOTES.md section 13, "The ε_win design"): the selection of the
+  // pairs, from the train record of the input, and the side of the producer's TOF threshold each bin of the analysis
+  // binning is on, asked in Init so that a threshold inside a bin stops the run before the output is cleared.
+  struct CountedPion {
+    TrainConfig::PionSelection selection;
+    // The first pT bin whose pions use the TOF in the PID: the rule is monotonic in pT (none below the threshold, all
+    // from it up, all with the old rule), so the bins from this one up are counted with the TOF; NBins when none is.
+    int firstBinWithTOF;
+  };
+  std::optional<CountedPion> countedPion;
+  // The keys fitted for it. They are fixed here, not written in the task's configuration: pion_window passes them to
+  // AddPurityFit itself, as the loop over purity_particles passes the keys of its entries, and they appear in the
+  // configurations only as the names of their fitConfig sections. What is written from them is
+  // IONames::kCountedPionPurityKey, which the correlation tasks read.
+  inline static const std::string kPiTPC{"pi_tpc"};             // nσ_TPC of every pion, with TOF or without
+  inline static const std::string kPiTOFInTPC{"pi_tof_in_tpc"}; // nσ_TOF of the pions with TOF in the TPC window
+  inline static const std::string kPiTPCInTOF{"pi_tpc_in_tof"}; // nσ_TPC of the pions with TOF in the TOF window
+
   // Which of the two binnings a spectrum is produced at. One parameter and not
   // three because the edges, the bin mapping and the name suffix are three faces
   // of a single choice: passed separately, nothing would stop them disagreeing.
   using SpectrumBinning = IONames::SpectrumBinning;
-
-  // The purity of one multiplicity class (none: of the union of the classes), fitted, drawn on the summary canvases
-  // and written into the summary directory; returned at the source binning, which the CCDB map takes. The binning the
-  // class is a bin of, the colour and the draw option all follow from the class.
-  std::unique_ptr<TH1> FitClass(AnalysisStructures::ParticleTask& task, std::optional<int> multBin)
-  {
-    // The union is a binning of one class, so that it is fitted, named and recorded as a class is.
-    const std::vector<double> classes = multBin ? multBinning : BinningUtils::Whole(multBinning);
-    const int classBin = multBin.value_or(0);
-    const char* option = multBin == 0 ? "" : "SAME"; // the first class sets the axes; the union (no class) is not it
-
-    // Once per binning: fit, draw on the summary canvas, write.
-    auto fitAt = [&](SpectrumBinning which) {
-      PuritySpectrum spectrum = FitPuritySpectrum(task, classes, classBin, which);
-      canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(task.purityKey, which))->cd();
-      CanvasManager::DrawStyledCopy(spectrum.purity.get(), option, globalCfgs.GetSpectraColor(multBin));
-      // The source-binning spectrum in a subdirectory of its own rather than next to the analysis one, created by the
-      // write itself: it exists if and only if something was written into it.
-      RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName, which))->cd();
-      for (const auto& h : {spectrum.purity.get(), spectrum.windowLow.get(), spectrum.windowHigh.get()}) {
-        h->Write(nullptr, TObject::kOverwrite);
-      }
-      return std::move(spectrum.purity);
-    };
-    std::unique_ptr<TH1> h1PurityAnalysis = fitAt(SpectrumBinning::Analysis);
-
-    // When 'rebinning_pt' asked for a coarser analysis binning, the purity is produced at the source binning as well.
-    // It is a second full set of fits, not a reshaping of the first: a purity is a ratio, so the fine values cannot be
-    // recovered from the merged ones. It is not what the analysis uses - a per-candidate correction needs the fine
-    // one. Without a merge the analysis spectrum IS at the source binning and fitting it twice would be wasted work.
-    // FillCCDBColumn checks the axis, so that a coarse spectrum can never reach the map.
-    return task.rebinningPt ? fitAt(SpectrumBinning::Source) : std::move(h1PurityAnalysis);
-  }
 
   // A purity spectrum and, on its axis, the edges of the mass window each of its bins was integrated in.
   struct PuritySpectrum {
     std::unique_ptr<TH1> purity;
     std::unique_ptr<TH1> windowLow;
     std::unique_ptr<TH1> windowHigh;
+    // The fraction of the signal pdf inside the window, over the observable's range: the efficiency of the window for
+    // the signal. Kept for the pion's window efficiency (WriteCountedPion), not written.
+    std::unique_ptr<TH1> signalFraction;
   };
+
+  // The fits of one class: at the analysis binning, and at the source binning when 'rebinning_pt' asked for a coarser
+  // analysis binning.
+  struct ClassFit {
+    PuritySpectrum analysis;
+    std::optional<PuritySpectrum> source;
+    // What the CCDB map takes: the source binning's (FillCCDBColumn checks the axis)
+    const TH1* CcdbColumn() const { return source ? source->purity.get() : analysis.purity.get(); }
+  };
+
+  // Every particle in one multiplicity class (none: the union, which the CCDB maps do not take: O2 reads them class by
+  // class), and the pion as the pairs count it, from the fits of its keys
+  void FitClassOfAll(std::optional<int> multBin)
+  {
+    std::map<std::string, PuritySpectrum> spectra;
+    for (auto& purity : purityFits) {
+      ClassFit fit = FitClass(purity, multBin);
+      if (multBin && purity.h2PurityCCDB)
+        FillCCDBColumn(purity, *multBin, fit.CcdbColumn());
+      spectra.emplace(purity.purityKey, std::move(fit.analysis));
+    }
+    // The pion as the pairs count it combines three of the keys fitted above, the pion_window ones
+    if (countedPion)
+      WriteCountedPion(spectra.at(kPiTPC), spectra.at(kPiTOFInTPC), spectra.at(kPiTPCInTOF), multBin);
+  }
+
+  // The purity of one multiplicity class (none: of the union of the classes), fitted, drawn on the summary canvases
+  // and written into the summary directory. The binning the class is a bin of, the colour and the draw option all
+  // follow from the class.
+  ClassFit FitClass(AnalysisStructures::PurityFit& purity, std::optional<int> multBin)
+  {
+    // The union is a binning of one class, so that it is fitted, named and recorded as a class is.
+    const std::vector<double> classes = multBin ? multBinning : BinningUtils::Whole(multBinning);
+    const int classBin = multBin.value_or(0);
+
+    // Once per binning: fit, draw on the summary canvas, write.
+    auto fitAt = [&](SpectrumBinning which) {
+      PuritySpectrum spectrum = CreatePuritySpectrum(purity, classes, classBin, which);
+      canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(purity.purityKey, which))->cd();
+      CanvasManager::DrawStyledCopy(spectrum.purity.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
+      // The source-binning spectrum in a subdirectory of its own rather than next to the analysis one, created by the
+      // write itself: it exists if and only if something was written into it.
+      RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName, which))->cd();
+      for (const auto& h : {spectrum.purity.get(), spectrum.windowLow.get(), spectrum.windowHigh.get()}) {
+        h->Write(nullptr, TObject::kOverwrite);
+      }
+      return spectrum;
+    };
+    ClassFit fit{fitAt(SpectrumBinning::Analysis), std::nullopt};
+
+    // When 'rebinning_pt' asked for a coarser analysis binning, the purity is produced at the source binning as well.
+    // It is a second full set of fits, not a reshaping of the first: a purity is a ratio, so the fine values cannot be
+    // recovered from the merged ones. It is not what the analysis uses - a per-candidate correction needs the fine
+    // one. Without a merge the analysis spectrum IS at the source binning and fitting it twice would be wasted work.
+    // FillCCDBColumn checks the axis, so that a coarse spectrum can never reach the map.
+    if (purity.rebinningPt)
+      fit.source = fitAt(SpectrumBinning::Source);
+    return fit;
+  }
 
   // Builds one purity spectrum: for every bin, fits the mass distribution obtained
   // by merging the source bins it covers and reads S/(S+B) off the fit. At the
   // source binning each bin covers exactly itself. The same holds on the
   // multiplicity axis: class 'classBin' of 'classes' (multBinning itself, or its union: an index of
   // 'classes', not of multBinning) covers the bins of multBinning between its edges.
-  PuritySpectrum FitPuritySpectrum(AnalysisStructures::ParticleTask& task, std::span<const double> classes, int classBin,
-                                   SpectrumBinning which)
+  PuritySpectrum CreatePuritySpectrum(AnalysisStructures::PurityFit& purity, std::span<const double> classes, int classBin,
+                                      SpectrumBinning which)
   {
     // Every particle's fits in a directory of its own, per binning: they share the file.
-    TDirectory* fitDir = RootIO::MakePath(outputFile.get(), IONames::PurityFitsPath(globalCfgs.binningName, task.purityKey, which));
+    TDirectory* fitDir = RootIO::MakePath(outputFile.get(), IONames::PurityFitsPath(globalCfgs.binningName, purity.purityKey, which));
     const bool atSource = (which == SpectrumBinning::Source);
-    const std::vector<double>& binning = atSource ? task.sourceBinning : task.AnalysisBinning();
+    const std::vector<double>& binning = atSource ? purity.sourceBinning : purity.AnalysisBinning();
     const std::string nameSuffix{IONames::BinningSuffix(which)};
     const std::string titleSuffix = atSource ? ", source binning" : "";
     // The purity_key as a TLatex label: an underscore would make the rest a subscript ("pi_tpc").
-    std::string label = task.purityKey;
+    std::string label = purity.purityKey;
     std::ranges::replace(label, '_', ' ');
 
     const std::string multTag = IONames::MultTag(classes, classBin);
     PuritySpectrum spectrum;
-    spectrum.purity = std::make_unique<TH1F>(IONames::Purity(task.purityKey, multTag, which).c_str(),
+    spectrum.purity = std::make_unique<TH1F>(IONames::Purity(purity.purityKey, multTag, which).c_str(),
                                              "; p_{T} (GeV/#it{c}); S/(S+B)", BinningUtils::NBins(binning), binning.data());
     spectrum.purity->SetDirectory(0);
     // In double: the edges are compared with the online ones, which a float would round.
     auto makeWindowEdge = [&](IONames::WindowEdge edge, const char* title) -> std::unique_ptr<TH1> {
-      auto h = std::make_unique<TH1D>(IONames::PurityWindow(task.purityKey, multTag, edge, which).c_str(), title,
+      auto h = std::make_unique<TH1D>(IONames::PurityWindow(purity.purityKey, multTag, edge, which).c_str(), title,
                                       BinningUtils::NBins(binning), binning.data());
       h->SetDirectory(0);
       return h;
     };
     spectrum.windowLow = makeWindowEdge(IONames::WindowEdge::Low, "; p_{T} (GeV/#it{c}); lower edge of the integrated mass window");
     spectrum.windowHigh = makeWindowEdge(IONames::WindowEdge::High, "; p_{T} (GeV/#it{c}); upper edge of the integrated mass window");
+    spectrum.signalFraction = std::make_unique<TH1D>(std::format("h1{}SignalFraction_{}{}", purity.purityKey, multTag, nameSuffix).c_str(), "",
+                                                     BinningUtils::NBins(binning), binning.data());
+    spectrum.signalFraction->SetDirectory(0);
 
     const BinningUtils::BinRange mult = BinningUtils::MapToSourceBins(multBinning, classes)[classBin];
     for (int ptBin : BinningUtils::BinIndices(binning)) {
       const std::string cell = IONames::CellTag(classes, classBin, binning, ptBin);
-      std::string histName = std::format("h1{}_{}{}", task.purityKey, cell, nameSuffix);
+      std::string histName = std::format("h1{}_{}{}", purity.purityKey, cell, nameSuffix);
 
-      const BinningUtils::BinRange pt = atSource ? BinningUtils::BinRange::Single(ptBin) : task.mappedSourceBins[ptBin];
-      std::unique_ptr<TH1> h1Data(static_cast<TH1D*>(task.h3Source->ProjectionZ(histName.c_str(), mult.first, mult.last, pt.first, pt.last)));
+      const BinningUtils::BinRange pt = atSource ? BinningUtils::BinRange::Single(ptBin) : purity.mappedSourceBins[ptBin];
+      std::unique_ptr<TH1> h1Data(static_cast<TH1D*>(purity.h3Source->ProjectionZ(histName.c_str(), mult.first, mult.last, pt.first, pt.last)));
       h1Data->SetDirectory(0);
 
       // Run Fitter using JSON-based configuration
-      AnalysisStructures::FitConfig cfg = fitConfigManager->GetConfig(task.purityKey, cell);
+      AnalysisStructures::FitConfig cfg = fitConfigManager->GetConfig(purity.purityKey, cell);
       DynamicRooFitter fitter(h1Data.get(), cfg);
 
       fitter.DoFit();
-      fitQuality.Add(task.purityKey, atSource ? FitQualityRecorder::kSourceBinning : FitQualityRecorder::kAnalysisBinning, classes,
+      fitQuality.Add(purity.purityKey, atSource ? FitQualityRecorder::kSourceBinning : FitQualityRecorder::kAnalysisBinning, classes,
                      classBin, binning, ptBin, cfg, fitter.Diagnostics());
 
       auto res = fitter.ExtractYieldsAndPurity();
       HistogramUtils::SetBinValueAndError(spectrum.purity.get(), ptBin, res.purityAndError);
       HistogramUtils::SetBinValueAndError(spectrum.windowLow.get(), ptBin, {res.signalWindow.min, 0.0});
       HistogramUtils::SetBinValueAndError(spectrum.windowHigh.get(), ptBin, {res.signalWindow.max, 0.0});
+      HistogramUtils::SetBinValueAndError(spectrum.signalFraction.get(), ptBin, res.signalFractionAndError);
 
       // The fit's diagnostic canvas, written into the particle's directory and destroyed
       // per fit, as in PhiFitTask: holding them all for the WriteAll in Terminate would
       // only cost memory, since nothing in the run reads a fit canvas back.
-      const std::string cName = IONames::PurityFitCanvas(task.purityKey, cell, which);
+      const std::string cName = IONames::PurityFitCanvas(purity.purityKey, cell, which);
       const std::string title = IONames::CellTitle(label, classes, classBin, binning, ptBin) + titleSuffix;
       TCanvas* cFit = canvasManager.CreateCanvas(cName, title, 800, 800);
       // log: the background under a peak of 1e5-1e8 counts is at 1e-2-1e-4 of it, and it decides the purity
@@ -315,18 +325,265 @@ class PurityTask : public IAnalysisTask
     return spectrum;
   }
 
+  // One purity to fit, from h3Source (mult, pT, observable), 'origin' naming it in the messages. A coarser analysis
+  // binning ('rebinning_pt') is obtained by fitting the MERGED mass distribution of the source bins it covers, not by
+  // merging the purities afterwards: a purity is a ratio, and ratios do not add up. 'ccdbMap': whether its CCDB map is
+  // written, for O2 to apply per candidate. Its cells are declared in the fit configuration, whose configuration of
+  // each is returned.
+  std::map<std::string, AnalysisStructures::FitConfig> AddPurityFit(const std::string& particle, const std::string& purityKey,
+                                                                    std::unique_ptr<TH3> h3Source, const std::string& origin,
+                                                                    std::optional<std::vector<double>> rebinningPt, bool ccdbMap)
+  {
+    // Two sources fill this file with purities: purity_particles, one fit of one histogram per entry, written under its
+    // purity_key (k0s, xi, ..., and pi_tpc or pi_tof where the pion is still fitted that way); and pion_window, which
+    // fits three keys of its own (kPiTPC, kPiTOFInTPC, kPiTPCInTOF) and combines them, bin by bin, into the pion with
+    // the selection the pairs use (the TPC below the producer's TOF threshold, TPC and TOF from it up). That
+    // combination is written under "pi" and is the only purity stamped with the pairs' selection; the correlation
+    // reads "pi" and compares the stamp with the pairs' selection. An entry of purity_particles named "pi" would write,
+    // under that name, a pion selected in one variable only, which the correlation would take for the pion of the
+    // pairs (or, with pion_window on as well, overwrite it, or be overwritten). So "pi" is reserved: pion_window
+    // writes it, purity_particles never does. The pion stays allowed in purity_particles under any other key.
+    if (purityKey == IONames::kCountedPionPurityKey) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the purity key '{}' is reserved for the pion as the pairs count it, which pion_window writes. "
+        "Give this entry of purity_particles another purity_key.",
+        GetName(), purityKey));
+    }
+    // A key stands for one set of names in the file and one section of the fitConfig: a second fit under the same key
+    // overwrites the first's output and reads the same fit settings. This holds for every key, but it is how the pion
+    // usually meets it: pion_window fits pi_tpc itself, so a block that keeps pi_tpc in purity_particles (as the blocks
+    // before pion_window do) and turns pion_window on fits it twice. purity_particles is read first, so this stops on
+    // pion_window's fit.
+    if (std::ranges::any_of(purityFits, [&](const auto& other) { return other.purityKey == purityKey; })) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the purity key '{}' is fitted twice: twice in purity_particles, or in purity_particles and among "
+        "the keys pion_window fits ({}, {}, {}). Rename one of the two.",
+        GetName(), purityKey, kPiTPC, kPiTOFInTPC, kPiTPCInTOF));
+    }
+
+    // The binning comes from the file, never from the configuration: the loops
+    // below address these very bins, and the purity spectrum is built on these
+    // very edges. h3 axes: (mult, pT, invariant mass).
+    multBinning = globalCfgs.ResolveMultBinning(h3Source->GetXaxis(), origin);
+    std::vector<double> sourceBinning = globalCfgs.ResolvePtBinning(particle, h3Source->GetYaxis(), origin);
+
+    // Real bin edges on both axes: the map leaves this framework, so the pT
+    // interval a bin stands for must be readable from the object itself.
+    std::unique_ptr<TH2F> h2CCDB;
+    if (ccdbMap) {
+      h2CCDB = std::make_unique<TH2F>(std::format("h2{}Purity", purityKey).c_str(), ";Multiplicity percentile (%);p_{T} (GeV/#it{c})",
+                                      BinningUtils::NBins(multBinning), multBinning.data(),
+                                      BinningUtils::NBins(sourceBinning), sourceBinning.data());
+      h2CCDB->SetDirectory(0);
+    }
+
+    // The mapping between the two binnings is derived by the constructor, so it
+    // is not passed here: an analysis edge that is not an edge of the source
+    // makes this line throw, before any fit has run.
+    purityFits.emplace_back(purityKey, std::move(h3Source), std::move(sourceBinning), std::move(rebinningPt), std::move(h2CCDB));
+    const AnalysisStructures::PurityFit& purity = purityFits.back();
+
+    // Each summary canvas declares its Y range here; the manager applies it when it writes.
+    canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(purityKey, SpectrumBinning::Analysis),
+                                                           std::format("{} Purity", purityKey), IONames::SummaryPath(globalCfgs.binningName), 800, 600));
+    if (purity.rebinningPt) {
+      canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(purityKey, SpectrumBinning::Source),
+                                                             std::format("{} Purity (source binning)", purityKey),
+                                                             IONames::SummaryPath(globalCfgs.binningName, SpectrumBinning::Source), 800, 600));
+    }
+    return fitConfigManager->DeclareCells(purityKey, BinningUtils::ClassesAndUnion(multBinning), {purity.sourceBinning, purity.AnalysisBinning()});
+  }
+
+  // 'pion_window': the pion as the pairs count it, its purity and its window efficiency ε_win from fits of the data
+  // (DESIGN_NOTES.md section 13, "The ε_win design"). The window and the producer's TOF rule are the pairs', read from
+  // the train record of the input; three purities are fitted, built here from pion-track-producer's histograms of the
+  // pions with TOF (mult, pT, nσ_TPC, nσ_TOF) and without (mult, pT, nσ_TPC):
+  //  - pi_tpc, nσ_TPC of every pion, with TOF or without, the TOF axis whole: the population of h3PionTPCnSigma, so the
+  //    overrides of a pi_tpc section written for it hold. Below the threshold, the pions as counted;
+  //  - pi_tof_in_tpc, nσ_TOF of the pions with TOF in the TPC window; pi_tpc_in_tof, nσ_TPC of those in the TOF window.
+  //    Above the threshold the pions are counted in both windows, and these are its two projections.
+  // Each is fitted at every pT bin and in both binnings, as any purity: restricted to its side of the threshold, the
+  // overrides of the other side would stop the run, or be accepted and never applied. WriteCountedPion takes each bin
+  // from the side it is on. No CCDB map: O2 applies none of them, and the pion as counted is not one fit.
+  void InitPionWindow(const rapidjson::Value& node, TFile* inputFile, const std::string& inputPath)
+  {
+    using Inputs = AnalysisStructures::PionWindowInputs;
+    const std::string ctx = std::format("{}.pion_window", GetName());
+    JsonConfig::RequireKnownKeys(node, {"producer_path", "rebinning_pt"}, ctx);
+    // Where the producer's histograms are: O2Physics paths, so declared (CLAUDE.md, Configuration).
+    const std::string producerPath = JsonConfig::RequireString(node, "producer_path", ctx);
+
+    // The selection of the pairs, the same for every correlation device of the train (SameOnAllDevices): ε_win is the
+    // efficiency of their window, and is stamped with it for the correlation tasks to compare with theirs.
+    const std::vector<TrainConfig::Record> records = TrainConfig::Load(inputPath, ctx);
+    const std::vector<TrainConfig::Device> devices = TrainConfig::DevicesOfTask(records, TrainConfig::kCorrelationTask);
+    provenance[TrainConfig::ProvenanceKey("pion_window")] = TrainConfig::Describe(devices);
+    std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> selection = TrainConfig::OnlinePionSelection(devices, ctx);
+    if (!selection) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the window efficiency is that of the window the pairs were counted in, "
+        "read from the train configuration of '{}': it has none, or no {} device.",
+        ctx, inputPath, TrainConfig::kCorrelationTask));
+    }
+    if (!selection->value.window) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the pairs were counted without the n sigma window ({}): there is "
+        "no window loss to correct. Remove 'pion_window'.",
+        ctx, selection->source));
+    }
+    // Below the threshold every pion is kept in the TPC window, above it every pion has a TOF signal and is kept in
+    // both windows: the two samples the fits describe. With the TOF not required, the pions without it would be
+    // counted above the threshold in the TPC window alone, and no fit here describes them; with the old rule, the TOF
+    // would be in the PID of the pions that have it at any pT.
+    const AnalysisStructures::PionProducerRule& rule = selection->value.producer;
+    if (!rule.tofRequired || rule.tofInPID != AnalysisStructures::TOFInPID::FromMinPt) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the window efficiency from the data needs the TOF required and in "
+        "the PID from one threshold (cfgIsTOFChecked on, minPtTOFInPID): {} ({}).",
+        ctx, TrainConfig::DescribeProducerRule(rule), selection->source));
+    }
+    // That producer_path names the pion producer. Its rule needs no comparison with the selection's, as in mc_task:
+    // both are read from the same records, where one producer is one device (TrainConfig::Detail::FindInAnyWagon).
+    (void)TrainConfig::PionProducerRuleAt(records, producerPath, ctx);
+    Logger::Info("{}: Window efficiency of the pion for the pairs counted with: {} ({}).", GetName(),
+                 TrainConfig::DescribePionSelection(selection->value), selection->source);
+
+    Inputs in(RootIO::GetUniqueOrThrow<THnSparseF>(inputFile, std::format("{}h4PionTPCTOFnSigma", producerPath), GetName()),
+              RootIO::GetUniqueOrThrow<TH3F>(inputFile, std::format("{}h3PionTPCnSigmaNoTOF", producerPath), GetName()),
+              *selection->value.window, rule, ctx);
+    const std::string origin = std::format("the pion window histograms of '{}' in '{}'", producerPath, inputPath);
+    const std::optional<std::vector<double>> rebinningPt = JsonConfig::TryEdges(node, "rebinning_pt", ctx);
+
+    // One fit: the pions with TOF projected on the 'observable' nσ axis, 'cuts' on the others, plus those without TOF
+    // when given; added, and checked against the window on that axis.
+    auto add = [&](const std::string& key, std::vector<HistogramUtils::AxisToCut> cuts, Inputs::Axis observable, const TH3* withoutTOF) {
+      std::unique_ptr<TH3> h3 = HistogramUtils::ProjectTHnSparse<TH3>(in.h4WithTOF.get(), cuts, {Inputs::kAxisMult, Inputs::kAxisPt, observable},
+                                                                      std::format("h3{}", key));
+      h3->SetDirectory(0);
+      if (withoutTOF)
+        h3->Add(withoutTOF);
+      const TAxis* axis = h3->GetZaxis();
+      const auto configs = AddPurityFit(IONames::kPionParticle, key, std::move(h3), origin, rebinningPt, /*ccdbMap=*/false);
+      return CheckPionWindowFit(key, axis, configs, Inputs::kAxisNames[observable], in.WindowMax(observable));
+    };
+    // pi_tpc with no range on the TOF axis: THnBase::IsInRange skips an axis without one, so its under- and overflow are in.
+    std::string differing = add(kPiTPC, {}, Inputs::kAxisNSigmaTPC, in.h3NoTOF.get());
+    differing += add(kPiTOFInTPC, {{Inputs::kAxisNSigmaTPC, in.WindowBins(Inputs::kAxisNSigmaTPC, ctx)}}, Inputs::kAxisNSigmaTOF, nullptr);
+    differing += add(kPiTPCInTOF, {{Inputs::kAxisNSigmaTOF, in.WindowBins(Inputs::kAxisNSigmaTOF, ctx)}}, Inputs::kAxisNSigmaTPC, nullptr);
+    if (!differing.empty()) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: fits other than what the stamp says, each section's observable over the "
+        "producer's nσ axis and every cell integrated in the pairs' window ({}):\n{}"
+        "Set 'observable' and 'integration_range' of these sections in the fit configuration.",
+        ctx, TrainConfig::DescribeWindow(*selection->value.window), differing));
+    }
+
+    // On the binning of the spectra WriteCountedPion fills, pi_tpc's; the other two keys share it: one rebinning_pt, one
+    // pT axis of the producer
+    const std::vector<double>& edges = std::ranges::find(purityFits, kPiTPC, &AnalysisStructures::PurityFit::purityKey)->AnalysisBinning();
+    // Every bin asked, so that one straddling the threshold stops the run here and not after the fits
+    int firstBinWithTOF = BinningUtils::NBins(edges);
+    for (int ptBin : BinningUtils::BinIndices(edges)) {
+      if (rule.UsesTOFInPID(edges[ptBin], edges[ptBin + 1], ctx) && ptBin < firstBinWithTOF)
+        firstBinWithTOF = ptBin;
+    }
+    countedPion = CountedPion{std::move(selection->value), firstBinWithTOF};
+
+    canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(IONames::kCountedPionPurityKey, SpectrumBinning::Analysis),
+                                                           "pi Purity (as counted)", IONames::SummaryPath(globalCfgs.binningName), 800, 600));
+    canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::CorrectionSummaryCanvas(IONames::kPionParticle, IONames::CorrectionMap::WindowEfficiency),
+                                                           "Pi n#sigma Window Efficiency (data)",
+                                                           IONames::CorrectionSummaryPath(globalCfgs.binningName, IONames::CorrectionMap::WindowEfficiency)));
+  }
+
+  // A fit of pion_window measures the window the stamp says: its observable, one per section (FitConfigManager::GetConfig),
+  // is the producer's nσ axis as fitted, 'axis': ε_win is the fraction of the pion inside the window over that range, its
+  // under- and overflow out, in data as in MC (DESIGN_NOTES.md section 13); and every cell integrates the pairs' window
+  // on that axis, |nσ| < max, as a fixed range. Otherwise ε_win and the purity would be those of another window, and the
+  // stamp would not say it. One line per difference, empty when none.
+  static std::string CheckPionWindowFit(const std::string& key, const TAxis* axis,
+                                        const std::map<std::string, AnalysisStructures::FitConfig>& configs, std::string_view axisName, double max)
+  {
+    std::string differing;
+    const AnalysisStructures::ObservableConfig& obs = configs.begin()->second.obs; // the section's
+    if (!AnalysisStructures::SameWindow({obs.min, obs.max}, {axis->GetXmin(), axis->GetXmax()})) {
+      differing += std::format("  {}: observable [{}, {}], the producer's {} axis [{}, {}]\n", key, obs.min, obs.max, axisName,
+                               axis->GetXmin(), axis->GetXmax());
+    }
+    for (const auto& [cell, cfg] : configs) {
+      const auto* integrated = std::get_if<AnalysisStructures::Range>(&cfg.integration.signalWindow);
+      if (!integrated || !AnalysisStructures::SameWindow(*integrated, {-max, max})) {
+        differing += std::format("  {} {}: {}, the window |{}| < {}\n", key, cell,
+                                 integrated ? std::format("integrated in [{}, {}]", integrated->min, integrated->max)
+                                            : std::string("integrated in a window of n sigma of the fit"),
+                                 axisName, max);
+      }
+    }
+    return differing;
+  }
+
+  // The pion as the pairs count it, in one class (none: the union), from the fits of the pion_window keys, bin by bin on
+  // the side of the producer's TOF threshold the bin is on (CountedPion::firstBinWithTOF):
+  //  - below it, the pions are kept in the TPC window alone: purity and ε_win are pi_tpc's;
+  //  - above it, in both windows: ε_win = ε_TPC × ε_TOF, ε_TOF from pi_tof_in_tpc and ε_TPC from pi_tpc_in_tof, the two
+  //    taken independent (on the true pions of the MC the fraction in both windows is the product of the two to 4e-4,
+  //    3 December 2026); the purity is pi_tof_in_tpc's, the purity in the 2D window seen along the TOF axis, which
+  //    separates the kaons and protons better. pi_tpc_in_tof's, seen along the other axis, is written under its own key.
+  // The purity goes next to the other purities; ε_win where mc_task writes ε_win^MC, under the same names, so that the
+  // correlation tasks read either the same way. No window edges: the window is two-dimensional above the threshold, and
+  // the stamp records it (WindowEfficiencyStampPath).
+  void WriteCountedPion(const PuritySpectrum& tpc, const PuritySpectrum& tofInTPC, const PuritySpectrum& tpcInTOF, std::optional<int> multBin)
+  {
+    const std::string multTag = IONames::MultTag(multBinning, multBin);
+
+    // Clones, for the type and the axis of the spectra the readers take
+    auto emptyCopy = [](const TH1* h, const std::string& name, const char* title) {
+      std::unique_ptr<TH1> copy(static_cast<TH1*>(h->Clone(name.c_str())));
+      copy->SetDirectory(0);
+      copy->Reset();
+      copy->SetTitle(title);
+      return copy;
+    };
+    const std::unique_ptr<TH1> purity = emptyCopy(tpc.purity.get(), IONames::Purity(IONames::kCountedPionPurityKey, multTag), "; p_{T} (GeV/#it{c}); S/(S+B)");
+    const std::unique_ptr<TH1> efficiency =
+      emptyCopy(tpc.signalFraction.get(), IONames::CorrectionMapName(IONames::kPionParticle, IONames::CorrectionMap::WindowEfficiency, multTag),
+                "; p_{T} (GeV/#it{c}); #varepsilon_{win}");
+
+    for (int ptBin : BinningUtils::BinIndices(BinningUtils::AxisEdges(purity->GetXaxis()))) {
+      const bool withTOF = ptBin >= countedPion->firstBinWithTOF;
+      const PuritySpectrum& counted = withTOF ? tofInTPC : tpc;
+      HistogramUtils::SetBinValueAndError(purity.get(), ptBin, HistogramUtils::GetBinValueAndError(counted.purity.get(), ptBin));
+      std::pair<double, double> eps = HistogramUtils::GetBinValueAndError(counted.signalFraction.get(), ptBin);
+      if (withTOF) {
+        const auto [tpcEps, tpcErr] = HistogramUtils::GetBinValueAndError(tpcInTOF.signalFraction.get(), ptBin);
+        eps = {eps.first * tpcEps, std::hypot(eps.second * tpcEps, eps.first * tpcErr)};
+      }
+      HistogramUtils::SetBinValueAndError(efficiency.get(), ptBin, eps);
+    }
+
+    canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(IONames::kCountedPionPurityKey, SpectrumBinning::Analysis))->cd();
+    CanvasManager::DrawStyledCopy(purity.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
+    canvasManager.RequireCanvas(IONames::CorrectionSummaryCanvas(IONames::kPionParticle, IONames::CorrectionMap::WindowEfficiency))->cd();
+    CanvasManager::DrawStyledCopy(efficiency.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
+
+    RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName))->cd();
+    purity->Write(nullptr, TObject::kOverwrite);
+    RootIO::MakePath(outputFile.get(), IONames::CorrectionMapPath(globalCfgs.binningName, IONames::CorrectionMap::WindowEfficiency))->cd();
+    efficiency->Write(nullptr, TObject::kOverwrite);
+  }
+
   // Copies one multiplicity column into the CCDB map. The map must stay at the
   // source binning whatever the offline analysis chose: O2 applies it to single
   // candidates, so a coarser binning there would be this framework's choice
   // leaking into a correction that is not its own. Edges are compared, not bin
   // counts: two different binnings can have the same number of bins.
-  static void FillCCDBColumn(AnalysisStructures::ParticleTask& task, int multBin, const TH1* h1Purity)
+  static void FillCCDBColumn(AnalysisStructures::PurityFit& purity, int multBin, const TH1* h1Purity)
   {
-    BinningUtils::RequireSameAxis(h1Purity->GetXaxis(), task.h2PurityCCDB->GetYaxis(),
-                                  std::format("spectrum given to the '{}' CCDB map", task.purityKey),
+    BinningUtils::RequireSameAxis(h1Purity->GetXaxis(), purity.h2PurityCCDB->GetYaxis(),
+                                  std::format("spectrum given to the '{}' CCDB map", purity.purityKey),
                                   "that map's pT axis (the source binning)");
 
     for (int ptBin = 0; ptBin < h1Purity->GetNbinsX(); ++ptBin)
-      HistogramUtils::SetBinValueAndError(task.h2PurityCCDB.get(), multBin, ptBin, HistogramUtils::BinValueAndError(h1Purity, ptBin));
+      HistogramUtils::SetBinValueAndError(purity.h2PurityCCDB.get(), multBin, ptBin, HistogramUtils::GetBinValueAndError(h1Purity, ptBin));
   }
 };

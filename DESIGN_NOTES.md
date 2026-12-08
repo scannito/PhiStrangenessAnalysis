@@ -2201,7 +2201,9 @@ before the long one (one period's ε_win for all of them); and splitting the wag
 (with the medium runs per train it saves no run, and renames the output directories of the online subwagons).
 
 **The ε_win design** (1 December 2026, put to both review agents with a neutral brief and decided with the owner).
-*Done:* the MC side, steps 1-4 (`4e29260`, `5d6a6a7`, `ba16dfd`). *Not started:* ε_win from data. It replaces, where they differ, item 5's *When it fires* and *The purity against the window*, and item 3
+*Done:* the MC side, steps 1-4 (`4e29260`, `5d6a6a7`, `ba16dfd`). *Done (8 December):* ε_win from data in
+`purity_task` (`pion_window`, *How purity_task measures it* below) and the correlation side (`"source": "data"`). It
+replaces, where they differ, item 5's *When it fires* and *The purity against the window*, and item 3
 of *The order of the switch*.
 
 - **Where ε_win comes from.**
@@ -2274,9 +2276,23 @@ of *The order of the switch*.
   - **The rule per track** ("uses the TOF in the PID", `cfgIsTOFChecked` included) in one helper, the same for data
     and MC.
   - **The overflow of the nσ axes (±10).** A TOF mismatch beyond ±10 falls in the overflow, which a fit on data does
-    not see and an MC count does: ε_win from data too high, and the data/MC ratio biased. To be measured on the MC
-    first (the fraction in the overflow per cell), then decided whether the denominator includes it.
+    not see and an MC count does: ε_win from data too high, and the data/MC ratio biased. Decided (the owner,
+    3 December 2026): the denominator is the axis's range, its under- and overflow out, in data as in MC
+    (`PionWindowInputs::DenominatorBins`); in MC the TOF overflow is cut only where the TOF is in the PID. On LowIRae
+    $\varepsilon^{MC}_{win}$ moved by +0.8 % (+1.9 % in 70-100 %).
 - **`pi_tof` as it is today** (TOF over every track) goes, as item 1 says.
+- **How purity_task measures it: `pion_window`** (5 December 2026). The selection (window, TOF rule) is the pairs',
+  the same on every `phi-strange-correlation` device of the input's train record, and must have the TOF required and
+  in the PID from one threshold (`minPtTOFInPID`): those are the two samples the fits describe. Three purities are
+  fitted from the producer's `h4PionTPCTOFnSigma` and `h3PionTPCnSigmaNoTOF`, each at every pT bin, so that one
+  fitConfig section holds for all of them: `pi_tpc` (nσ_TPC of every pion), `pi_tof_in_tpc` (nσ_TOF of those with TOF
+  in the TPC window), `pi_tpc_in_tof` (nσ_TPC of those in the TOF window). Each must fit the producer's whole nσ axis
+  and integrate the pairs' window as a fixed range, checked in Init on every cell. What is written is the π as
+  counted, bin by bin on its side of the threshold: purity `pi` next to the others, ε_win where `mc_task` writes
+  $\varepsilon^{MC}_{win}$ and under its names, and the selection as the `PionSelection` stamp; no window edges for `pi`
+  (the window is 2D above the threshold, and the stamp records it) and no CCDB map for the three fits. Required in
+  every purity block, `null` for none. `purity_base_settings_epswin` copies the strange entries of its parent, an
+  array being replaced whole: transitional, until `pi_tof` goes and `pion_window` moves into the parent.
 
 **Still outside: the K/p rejection.** It acts before every histogram of the producer, the new ones included, so
 nothing measures it. At 2-3 GeV/c the data lose about 25 % more than the MC predicts, where the bands merge. It
@@ -2378,7 +2394,7 @@ piece by piece, and several items are already in Part I.
   run (`CLAUDE.md`, *The rule the whole framework is built on*). This is the best decision in the framework.
 - **Checks throw, provenance never throws**, and the warnings come back in the end-of-run summary.
 - **A configuration that drives the run**, with no physics parameters scattered in the code.
-- **Objects that cannot be half-built.** `ParticleTask` derives `mappedSourceBins` in its constructor, and
+- **Objects that cannot be half-built.** `PurityFit` derives `mappedSourceBins` in its constructor, and
   `MapToSourceBins` throws there, before any fit has run. That is the right style: invariants guaranteed by
   construction rather than checked later.
 - **The task factory in `WorkflowManager`** (a map from name to constructor): simple and sufficient.

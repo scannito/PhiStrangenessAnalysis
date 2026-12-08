@@ -44,6 +44,9 @@ class CorrelationTask : public CorrelationTaskBase
     // Required, as every key a rename left behind (CLAUDE.md, Configuration): input_prefix and input_output_prefix
     // were their fallbacks until 30 October 2026, and a configuration still using them stops here by name.
     purityPrefix = JsonConfig::RequireString(taskConfig, "purity_prefix", GetName());
+    // One file for every particle of a purity production, named by IONames; the window efficiency from the data is in it
+    // too. Here, before InitCorrections reads it (PurityFilePath).
+    purityPath = std::format("{}{}{}", JsonConfig::RequireString(taskConfig, "input_dir_purity", GetName()), purityPrefix, IONames::kPurityFile);
     triggerPrefix = JsonConfig::RequireString(taskConfig, "trigger_prefix", GetName());
 
     // 2. Load Trigger information from PhiFitTask
@@ -93,6 +96,7 @@ class CorrelationTask : public CorrelationTaskBase
     LoadCorrectionsAndExtrapolation(taskConfig);
     if (applyPurity)
       LoadPurities(taskConfig, purityWindows);
+    mapFiles.clear(); // read by the two loaders above, and by nothing after Init
 
     SetupTrendHistograms();
     ClearOwnSection();
@@ -113,6 +117,8 @@ class CorrelationTask : public CorrelationTaskBase
   }
 
  protected:
+  std::optional<std::string> PurityFilePath() const override { return purityPath; }
+
   const TH1* GetPurityHist(const std::string& particle, int multBin) const override
   {
     if (!applyPurity)
@@ -126,7 +132,7 @@ class CorrelationTask : public CorrelationTaskBase
   // The error is the phi fit's (PhiFitTask writes it with the yield).
   std::pair<double, double> GetTriggerSignal(int multBin, int ptPhiBin) override
   {
-    return HistogramUtils::BinValueAndError(h2TriggerSignal.get(), multBin, ptPhiBin);
+    return HistogramUtils::GetBinValueAndError(h2TriggerSignal.get(), multBin, ptPhiBin);
   }
 
   double GetTriggerBkgRatio(int multBin, int ptPhiBin) override
@@ -146,6 +152,7 @@ class CorrelationTask : public CorrelationTaskBase
   bool doMoreQA{false};
 
   std::string purityPrefix{""}, triggerPrefix{""};
+  std::string purityPath;
 
   std::unique_ptr<TH2D> h2TriggerSignal;
   std::unique_ptr<TH2D> h2TriggerBkgRatio;
@@ -158,10 +165,11 @@ class CorrelationTask : public CorrelationTaskBase
     const std::optional<bool> weighted = RootIO::TryReadParameter<bool>(
       RootIO::FindPath(triggerFile, summaryPath), IONames::kPhiWeightedOnline, std::format("trigger file '{}'", triggerPath), GetName());
     if (!weighted) {
-      Logger::Warn("{}: the trigger file '{}' does not say whether its phi was weighted online, so the triggers are not "
-                   "compared with the pairs. Re-run phi_fit_task on it (after Macros/downloadHYOutput.py if its input "
-                   "has no train configuration).",
-                   GetName(), triggerPath);
+      Logger::Warn(
+        "{}: the trigger file '{}' does not say whether its phi was weighted online, so the triggers are not "
+        "compared with the pairs. Re-run phi_fit_task on it (after Macros/downloadHYOutput.py if its input "
+        "has no train configuration).",
+        GetName(), triggerPath);
       return std::nullopt;
     }
     return OnlineWeighting{*weighted, std::format("trigger file '{}'", triggerPath)};
@@ -179,18 +187,20 @@ class CorrelationTask : public CorrelationTaskBase
   void CheckPhiMassWindows(TFile* triggerFile, const std::string& triggerPath, const std::vector<std::string>& summaryPath) const
   {
     if (!onlinePhiMassWindows) {
-      Logger::Warn("{}: the phi mass windows of the triggers are not compared with those of the pairs: not known (no train "
-                   "configuration).",
-                   GetName());
+      Logger::Warn(
+        "{}: the phi mass windows of the triggers are not compared with those of the pairs: not known (no train "
+        "configuration).",
+        GetName());
       return;
     }
     const auto& [online, source] = *onlinePhiMassWindows;
     using IONames::PhiWindow, IONames::WindowEdge;
     // Looked for once: phi_fit_task writes the four with the trigger matrices, after clearing its subtree
     if (!RootIO::FindPath(triggerFile, summaryPath)->GetKey(IONames::PhiMassWindow(PhiWindow::Signal, WindowEdge::Low).c_str())) {
-      Logger::Warn("{}: the trigger file '{}' has no record of the phi mass windows it was integrated in: they are not "
-                   "compared with those of the pairs. Re-run phi_fit_task to have it.",
-                   GetName(), triggerPath);
+      Logger::Warn(
+        "{}: the trigger file '{}' has no record of the phi mass windows it was integrated in: they are not "
+        "compared with those of the pairs. Re-run phi_fit_task to have it.",
+        GetName(), triggerPath);
       return;
     }
     auto readEdge = [&](PhiWindow window, WindowEdge edge) {
@@ -201,8 +211,8 @@ class CorrelationTask : public CorrelationTaskBase
     const std::unique_ptr<TH2D> sidebandLow = readEdge(PhiWindow::Sideband, WindowEdge::Low);
     const std::unique_ptr<TH2D> sidebandHigh = readEdge(PhiWindow::Sideband, WindowEdge::High);
     auto windowAt = [](const TH2D* low, const TH2D* high, int multBin, int ptPhiBin) {
-      return AnalysisStructures::Range{HistogramUtils::BinValueAndError(low, multBin, ptPhiBin).first,
-                                       HistogramUtils::BinValueAndError(high, multBin, ptPhiBin).first};
+      return AnalysisStructures::Range{HistogramUtils::GetBinValueAndError(low, multBin, ptPhiBin).first,
+                                       HistogramUtils::GetBinValueAndError(high, multBin, ptPhiBin).first};
     };
 
     // The cells by the stamps' own axes, the real binnings phi_fit_task fitted on
@@ -223,11 +233,12 @@ class CorrelationTask : public CorrelationTaskBase
       }
     }
     if (!differing.empty()) {
-      throw std::runtime_error(std::format("[FATAL] {}: the phi of the triggers ('{}') was integrated in windows other than "
-                                           "those the correlation device split the pairs with, {} ({}):\n{}"
-                                           "Re-run phi_fit_task with 'integration_range' and 'sideband.range' of 'phi' set "
-                                           "to these windows, or point trigger_prefix at a run of it that integrated in them.",
-                                           GetName(), triggerPath, TrainConfig::DescribePhiMassWindows(online), source, differing));
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the phi of the triggers ('{}') was integrated in windows other than "
+        "those the correlation device split the pairs with, {} ({}):\n{}"
+        "Re-run phi_fit_task with 'integration_range' and 'sideband.range' of 'phi' set "
+        "to these windows, or point trigger_prefix at a run of it that integrated in them.",
+        GetName(), triggerPath, TrainConfig::DescribePhiMassWindows(online), source, differing));
     }
     Logger::Info("{}: Phi mass windows of the triggers: the same as those of the pairs.", GetName());
   }
@@ -240,20 +251,13 @@ class CorrelationTask : public CorrelationTaskBase
   void LoadPurities(const rapidjson::Value& taskConfig, const PurityWindows& windowsToCompare)
   {
 
-    std::string purityDir = JsonConfig::RequireString(taskConfig, "input_dir_purity", GetName());
     auto puritySources = JsonConfig::RequireArray(taskConfig, "purity_sources", GetName());
 
     const std::vector<std::string> summaryPath = IONames::SummaryPath(globalCfgs.binningName);
 
     purityCollection.clear();
 
-    // One file for every particle of a purity production, named by IONames: opened, recorded and checked once.
-    const std::string purityPath = std::format("{}{}{}", purityDir, purityPrefix, IONames::kPurityFile);
-    std::unique_ptr<TFile> purityFile = RootIO::OpenOrThrow(purityPath, "READ", GetName());
-    RootIO::PrintProvenance(purityFile.get(), globalCfgs.binningName, std::format("purity file '{}'", purityPath));
-
-    RootIO::RequireMatchingBinningStamp(RootIO::FindPath(purityFile.get(), {globalCfgs.binningName}), RootIO::kStampMult,
-                                        multBinning, std::format("purity file '{}'", purityPath));
+    MapFile& purityMapFile = MapFileOf(MapFileKind::Purity);
 
     int srcIdx = 0;
     for (const auto& src : puritySources) {
@@ -267,10 +271,9 @@ class CorrelationTask : public CorrelationTaskBase
 
       const std::vector<double>& targetBinning = PtBinningOf(particle, ctx);
 
-
       for (int multBin : BinningUtils::BinIndices(multBinning)) {
         std::string hName = RootIO::ObjectPath(summaryPath, IONames::Purity(purityKey, IONames::MultTag(multBinning, multBin)));
-        std::unique_ptr<TH1F> h1Pur = RootIO::GetUniqueOrThrow<TH1F>(purityFile.get(), hName, GetName());
+        std::unique_ptr<TH1F> h1Pur = RootIO::GetUniqueOrThrow<TH1F>(purityMapFile.file.get(), hName, GetName());
 
         // Verified, NOT rebinned: a purity is a ratio, and merging its bins would
         // sum the ratios. A coarser purity can only be obtained by fitting the
@@ -278,18 +281,23 @@ class CorrelationTask : public CorrelationTaskBase
         const std::string diff = BinningUtils::Compare(targetBinning, BinningUtils::AxisEdges(h1Pur->GetXaxis()),
                                                        "analysis binning (data production)", "purity spectrum");
         if (!diff.empty()) {
-          throw std::runtime_error(std::format("[FATAL] {}: '{}' in '{}' "
-                                               "is not binned like the data being corrected:\n{}"
-                                               "Set 'rebinning_pt' in the purity configuration so the fits are done at this "
-                                               "binning, or re-run the production whose axis does not match.",
-                                               GetName(), hName, purityPath, diff));
+          throw std::runtime_error(std::format(
+            "[FATAL] {}: '{}' in '{}' "
+            "is not binned like the data being corrected:\n{}"
+            "Set 'rebinning_pt' in the purity configuration so the fits are done at this "
+            "binning, or re-run the production whose axis does not match.",
+            GetName(), hName, purityMapFile.path, diff));
         }
 
         purity.h1Purity[multBin] = std::move(h1Pur);
       }
 
       if (const auto window = windowsToCompare.find(particle); window != windowsToCompare.end()) {
-        CheckPurityWindow(purityFile.get(), purityPath, summaryPath, purityKey, targetBinning, particle, window->second);
+        CheckPurityWindow(purityMapFile, summaryPath, purityKey, targetBinning, particle, window->second);
+      }
+
+      if (particle == IONames::kPionParticle) {
+        CheckCountedPionPurity(purityKey);
       }
 
       purityCollection[particle] = std::move(purity);
@@ -297,11 +305,32 @@ class CorrelationTask : public CorrelationTaskBase
     Logger::Info("{}: Purities loaded successfully.", GetName());
   }
 
+  // The purity of the pion describes the pions of its selection: applied to pairs counted in another window, or with
+  // another TOF rule, it corrects pions they do not hold. purity_task's purity of the pion as counted (pion_window) is
+  // stamped with the selection of the pairs of its production, compared here (RequirePairsPionSelection); another key
+  // (pi_tpc, pi_tof: every pion the producer kept, whatever the window) describes no selection, and is applied with a
+  // warning, as the purity when the selection of the pairs is not known.
+  void CheckCountedPionPurity(const std::string& purityKey)
+  {
+    if (purityKey != IONames::kCountedPionPurityKey) {
+      Logger::Warn(
+        "{}: the purity of Pi ('{}' in the {}) is not that of the pions in the window of the pairs ('{}', from "
+        "pion_window of purity_task): it is not compared with their selection.",
+        GetName(), purityKey, MapFileOf(MapFileKind::Purity).where, IONames::kCountedPionPurityKey);
+      return;
+    }
+    if (!onlinePionSelection) {
+      Logger::Warn("{}: the purity of Pi is not compared with the selection of the pairs: not known (no train configuration).", GetName());
+      return;
+    }
+    RequirePairsPionSelection(MapFileKind::Purity, "purity of Pi");
+  }
+
   // A purity describes the candidates in the mass window it was integrated in: applied to pairs kept in another
   // window, or in none, it corrects the wrong ones (DESIGN_NOTES.md section 12). What each purity source becomes, by
   // what is known of its species online (onlineMassWindows says what each case means):
   //  - not a particle of this block: the run stops;
-  //  - no mass window to have (the pion): a warning, not compared;
+  //  - no mass window to have (the pion): not here, CheckCountedPionPurity compares its selection;
   //  - not known (no train configuration): a warning, not compared;
   //  - known, no window: the run stops;
   //  - known, a window: returned, for CheckPurityWindow.
@@ -314,24 +343,23 @@ class CorrelationTask : public CorrelationTaskBase
       const std::string particle = JsonConfig::RequireString(src, "name", ctx);
       RequireKnownParticle(particle, ctx);
       if (!TrainConfig::FindMassWindowOptions(particle)) {
-        Logger::Warn("{}: the purity of {} is not compared with its online selection (not a mass window): "
-                     "not implemented yet.",
-                     GetName(), particle);
-        continue;
+        continue; // the pion: compared through its selection, in LoadPurities (CheckCountedPionPurity)
       }
       if (!onlineMassWindows) {
-        Logger::Warn("{}: the purity of {} is not compared with its online mass window: not known (no train "
-                     "configuration).",
-                     GetName(), particle);
+        Logger::Warn(
+          "{}: the purity of {} is not compared with its online mass window: not known (no train "
+          "configuration).",
+          GetName(), particle);
         continue;
       }
       const auto& online = onlineMassWindows->at(particle);
       if (!online.value) {
-        throw std::runtime_error(std::format("[FATAL] {}: the purity of {} is applied, but the correlation device counted "
-                                             "every mass of it ({}): a purity integrated in a window describes none of "
-                                             "the pairs outside it. Switch 'apply_purity' off, or use an input whose "
-                                             "device kept {} in its signal region.",
-                                             ctx, particle, online.source, particle));
+        throw std::runtime_error(std::format(
+          "[FATAL] {}: the purity of {} is applied, but the correlation device counted "
+          "every mass of it ({}): a purity integrated in a window describes none of "
+          "the pairs outside it. Switch 'apply_purity' off, or use an input whose "
+          "device kept {} in its signal region.",
+          ctx, particle, online.source, particle));
       }
       windows.emplace(particle, TrainConfig::Sourced<AnalysisStructures::Range>{*online.value, online.source});
     }
@@ -341,7 +369,7 @@ class CorrelationTask : public CorrelationTaskBase
   // The mass window each bin of a purity was integrated in, stamped by PurityTask next to it (two histograms per class,
   // one per edge), against the window the species was kept in online. Every cell of every class is compared, and the run stops once, naming all those
   // that differ. A purity file without the stamp, produced before it existed, is warned about and not compared.
-  void CheckPurityWindow(TFile* purityFile, const std::string& purityPath, const std::vector<std::string>& summaryPath,
+  void CheckPurityWindow(const MapFile& purityMapFile, const std::vector<std::string>& summaryPath,
                          const std::string& purityKey, const std::vector<double>& ptBinning, const std::string& particle,
                          const TrainConfig::Sourced<AnalysisStructures::Range>& online) const
   {
@@ -349,15 +377,16 @@ class CorrelationTask : public CorrelationTaskBase
       return IONames::PurityWindow(purityKey, IONames::MultTag(multBinning, multBin), edge);
     };
     auto readEdge = [&](int multBin, IONames::WindowEdge edge) {
-      return RootIO::GetUniqueOrThrow<TH1D>(purityFile, RootIO::ObjectPath(summaryPath, edgeName(multBin, edge)), GetName());
+      return RootIO::GetUniqueOrThrow<TH1D>(purityMapFile.file.get(), RootIO::ObjectPath(summaryPath, edgeName(multBin, edge)), GetName());
     };
 
     // Looked for once: PurityTask writes the stamps with the purities, after clearing its subtree, so a file has them
     // for every class or for none.
-    if (!RootIO::FindPath(purityFile, summaryPath)->GetKey(edgeName(0, IONames::WindowEdge::Low).c_str())) {
-      Logger::Warn("{}: '{}' has no record of the mass window the purity of {} was integrated in: it is not compared "
-                   "with the online one. Re-run purity_task to have it.",
-                   GetName(), purityPath, particle);
+    if (!RootIO::FindPath(purityMapFile.file.get(), summaryPath)->GetKey(edgeName(0, IONames::WindowEdge::Low).c_str())) {
+      Logger::Warn(
+        "{}: '{}' has no record of the mass window the purity of {} was integrated in: it is not compared "
+        "with the online one. Re-run purity_task to have it.",
+        GetName(), purityMapFile.path, particle);
       return;
     }
 
@@ -366,8 +395,8 @@ class CorrelationTask : public CorrelationTaskBase
       const std::unique_ptr<TH1D> low = readEdge(multBin, IONames::WindowEdge::Low);
       const std::unique_ptr<TH1D> high = readEdge(multBin, IONames::WindowEdge::High);
       for (int ptBin : BinningUtils::BinIndices(ptBinning)) {
-        const AnalysisStructures::Range integrated{HistogramUtils::BinValueAndError(low.get(), ptBin).first,
-                                                   HistogramUtils::BinValueAndError(high.get(), ptBin).first};
+        const AnalysisStructures::Range integrated{HistogramUtils::GetBinValueAndError(low.get(), ptBin).first,
+                                                   HistogramUtils::GetBinValueAndError(high.get(), ptBin).first};
         if (!AnalysisStructures::SameWindow(integrated, online.value)) {
           differing += std::format("  {}: {}\n", IONames::CellTag(multBinning, multBin, ptBinning, ptBin),
                                    TrainConfig::DescribeMassWindow(integrated));
@@ -375,12 +404,13 @@ class CorrelationTask : public CorrelationTaskBase
       }
     }
     if (!differing.empty()) {
-      throw std::runtime_error(std::format("[FATAL] {}: the purity of {} ('{}') was integrated in mass windows other than "
-                                           "the one {} was kept in online, {} ({}):\n{}"
-                                           "Set the signal window of '{}' in the fit configuration of the purity production "
-                                           "to the online one and re-run it, or use an input selected in the window of the purity.",
-                                           GetName(), particle, purityPath, particle, TrainConfig::DescribeMassWindow(online.value),
-                                           online.source, differing, purityKey));
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the purity of {} ('{}') was integrated in mass windows other than "
+        "the one {} was kept in online, {} ({}):\n{}"
+        "Set the signal window of '{}' in the fit configuration of the purity production "
+        "to the online one and re-run it, or use an input selected in the window of the purity.",
+        GetName(), particle, purityMapFile.path, particle, TrainConfig::DescribeMassWindow(online.value),
+        online.source, differing, purityKey));
     }
   }
 
@@ -397,18 +427,20 @@ class CorrelationTask : public CorrelationTaskBase
     if (projectionCache == ProjectionCache::Signals) {
       Logger::Info("{}: projection_cache 'signals': reading the cached final signals, skipping the calculator.", GetName());
       // Here, where the numbers are at risk, and not in the run that cannot update the cache.
-      Logger::Warn("{}: projection_cache 'signals' reads the signals an earlier run cached, and nothing records which corrections, "
-                   "purities and background ratios that run applied: they are not verified (DESIGN_NOTES, \"The signal "
-                   "cache records nothing\").",
-                   GetName());
+      Logger::Warn(
+        "{}: projection_cache 'signals' reads the signals an earlier run cached, and nothing records which corrections, "
+        "purities and background ratios that run applied: they are not verified (DESIGN_NOTES, \"The signal "
+        "cache records nothing\").",
+        GetName());
 
       std::vector<TDirectory*> sourceDirs;
       for (size_t pIdx = 0; pIdx < assocParticles.size(); ++pIdx)
         sourceDirs.push_back(ProjectionCacheDir(pIdx, logicalPath));
       // A legacy rebuild empties the same section and writes no final signals
-      const std::string ctx = std::format("{} (projection_cache 'signals'; run once with 'rebuild' and run_mode 'optimized' if the "
-                                          "signals were never cached)",
-                                          GetName());
+      const std::string ctx = std::format(
+        "{} (projection_cache 'signals'; run once with 'rebuild' and run_mode 'optimized' if the "
+        "signals were never cached)",
+        GetName());
 
       for (int multBin : BinningUtils::BinIndices(multBinning)) {
         for (size_t pIdx = 0; pIdx < assocParticles.size(); ++pIdx) {
