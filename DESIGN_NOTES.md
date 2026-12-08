@@ -1479,15 +1479,12 @@ no configuration asks for `"signals"`, so a feature nobody uses would no longer 
 
 ## 11. Cling constraints learned the hard way
 
-- **`std::format` with floating-point specs does not compile.** `{:g}`, `{:.2f}`
-  and friends make the consteval format-string validation fail: for float specs
-  libc++ reaches `__builtin_clzg` through the unicode handling, which the
-  interpreter cannot fold. Plain `{}` placeholders are fine. Hence
-  `BinningUtils::FormatEdge`, which uses `snprintf("%g")`.
-- **The same applies to the chrono specifiers.** `{:%F %T}` and friends go through
-  that same consteval validation, so `RunEnv::TimestampNow` formats the time with
-  `strftime` rather than `std::format`. Assume any non-empty format spec is
-  suspect under Cling, not just the numeric ones.
+- **`std::format` with a format spec did not compile under ROOT 6.36.** `{:g}`, `{:.2f}`, `{:%F %T}` made the
+  consteval format-string validation fail (libc++ reaches `__builtin_clzg`, which that interpreter could not fold),
+  hence `snprintf` in `BinningUtils::FormatEdge` and `std::vformat` in `Logger`. ROOT 6.40 takes them, and both went
+  back to `std::format` on 5 December 2026 (`DESIGN_HISTORY.md`, *ROOT 6.40*). The local time stays on `strftime`
+  (`RunEnvironment::TimestampNow`): `std::format` reaches it only through `std::chrono::zoned_time`, absent from
+  Apple's libc++.
 - **The code already requires C++20** beyond `std::format`: `emplace_back` on an
   aggregate uses parenthesised aggregate initialisation (P0960), which does not
   compile in C++17.
@@ -2431,8 +2428,9 @@ of every cell becomes data instead of a line lost in the log. The HS3 provenance
 ### II.2.5 Compiled mode only
 
 Running under Cling imposed a whole class of constraints: `std::format` limited to what Cling accepts,
-exceptions that cannot be caught in some modules (`root-issue-cling-eh/`), headers that are only checked when
-something loads them. I would keep ROOT as a library inside a compiled executable, and keep macros for quick
+exceptions that cannot be caught in some modules, headers that are only checked when something loads them (the first
+two were ROOT 6.36's and went with 6.40, `CLAUDE.md`, *Cling constraints*). I would keep ROOT as a library inside a
+compiled executable, and keep macros for quick
 plots only. The cost is losing the interactive loop, which the incremental CMake build mostly replaces.
 
 ### II.2.6 Tests with a known truth

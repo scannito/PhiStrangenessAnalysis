@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <format>
 #include <optional>
 #include <ranges>
@@ -47,19 +46,11 @@ inline std::vector<double> AxisEdges(const TAxis* axis)
   return edges;
 }
 
-// Formats a bin edge compactly: 6.4 stays "6.4", 7.0 becomes "7".
-//
-// std::format("{:g}") would be the natural choice, but its consteval validation
-// of the format string cannot be evaluated by Cling: for floating-point specs
-// libc++ reaches __builtin_clzg through the unicode handling, and the macro
-// fails to load with "call to consteval function is not a constant expression".
-// Plain "{}" placeholders are fine - it is only the float spec that breaks.
-inline std::string FormatEdge(double value)
-{
-  char buffer[32];
-  std::snprintf(buffer, sizeof(buffer), "%g", value);
-  return buffer;
-}
+// Formats a bin edge compactly: 6.4 stays "6.4", 7.0 becomes "7". It names the cells, so a change of its form renames
+// every object found by name across tasks and every override of fitConfig.json and extrapConfig.json. snprintf's "%g"
+// until ROOT 6.40, whose Cling took no format spec: the two give the same string on 2.26 million values, every edge of
+// a 0.001 grid up to 200 included (5 December 2026).
+inline std::string FormatEdge(double value) { return std::format("{:g}", value); }
 
 // A bin named by its interval, "10-15", never by its index. An object that crosses a task boundary is
 // found by name, and an index matches whatever binning the reader has: "_multBin3" exists on both sides
@@ -71,14 +62,10 @@ inline std::string BinLabel(std::span<const double> edges, int index)
   return std::format("{}-{}", FormatEdge(edges[index]), FormatEdge(edges[index + 1]));
 }
 
-// A delta-y limit as written in titles and messages, to two decimals ("0.80"). The form used
-// in object names is IONames::DyTag.
-inline std::string FormatDeltaY(double dyLimit)
-{
-  char buffer[32];
-  std::snprintf(buffer, sizeof(buffer), "%.2f", dyLimit);
-  return buffer;
-}
+// A delta-y limit to two decimals ("0.80"), in titles and messages and, through IONames::DyTag, in object names: a
+// change of its form renames them, as FormatEdge's would. snprintf's "%.2f" until ROOT 6.40, checked equal to it on
+// the same values as FormatEdge (5 December 2026).
+inline std::string FormatDeltaY(double dyLimit) { return std::format("{:.2f}", dyLimit); }
 
 // Number of bins described by a sequence of edges. Provided so that the count
 // is never stored alongside the edges: a cached size is state that can go stale,
@@ -145,9 +132,7 @@ inline std::string Compare(std::span<const double> lhs, std::span<const double> 
   const size_t n = std::min(lhs.size(), rhs.size());
   for (size_t i = 0; i < n; ++i) {
     if (std::abs(lhs[i] - rhs[i]) > epsilon)
-      // report += std::format("  - edge {}: {} = {:g}, {} = {:g}\n", i, lhsName, lhs[i], rhsName, rhs[i]);
-      report += std::format("  - edge {}: {} = {}, {} = {}\n", i, lhsName, FormatEdge(lhs[i]),
-                            rhsName, FormatEdge(rhs[i]));
+      report += std::format("  - edge {}: {} = {:g}, {} = {:g}\n", i, lhsName, lhs[i], rhsName, rhs[i]);
   }
 
   return report;
@@ -169,8 +154,8 @@ inline int EdgeIndex(std::span<const double> edges, double x, std::string_view w
   if (const auto index = FindEdgeIndex(edges, x, epsilon))
     return *index;
   const auto above = std::ranges::lower_bound(edges, x);
-  throw std::runtime_error(std::format("[FATAL] {}: {} is not an edge of the binning [{}, {}] (it lies between {} and {}).",
-                                       what, FormatEdge(x), FormatEdge(edges.front()), FormatEdge(edges.back()),
+  throw std::runtime_error(std::format("[FATAL] {}: {:g} is not an edge of the binning [{:g}, {:g}] (it lies between {} and {}).",
+                                       what, x, edges.front(), edges.back(),
                                        above == edges.begin() ? "-" : FormatEdge(*(above - 1)),
                                        above == edges.end() ? "-" : FormatEdge(*above)));
 }

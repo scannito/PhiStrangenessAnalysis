@@ -1,9 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <ctime>
 #include <exception>
-#include <algorithm>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -28,18 +28,20 @@
 // INFO and DEBUG go to stdout, WARN and ERROR to stderr. runAnalysis.sh merges the
 // two with `2>&1 | tee`, so the log file still holds everything, in order.
 //
-// The format string is checked when the line is printed and not when the code is
-// compiled, unlike std::format. That is the price of std::vformat, which is what lets
-// a numeric spec such as {:.2f} work under Cling, where std::format rejects it (see
-// CLAUDE.md, "Cling constraints"). Text that is not a literal goes in as an argument,
-// never as the format string: Logger::Warn("{}", message), because braces in `message`
-// would otherwise be read as placeholders.
+// The format string is a std::format_string, checked against the arguments when the code
+// is compiled, by Cling as by the compiler (ROOT 6.40, 5 December 2026): a {:g} on an
+// integer does not build. Text that is not a literal goes in as an argument:
+// Logger::Warn("{}", message), and a string that is not a constant expression is refused
+// as the format string anyway.
 //
 // Not a replacement for throwing: a failed check still throws, with its message.
 namespace Logger
 {
 
-enum class Level { Debug = 0, Info = 1, Warn = 2, Error = 3 };
+enum class Level { Debug = 0,
+                   Info = 1,
+                   Warn = 2,
+                   Error = 3 };
 
 namespace Detail
 {
@@ -83,8 +85,7 @@ inline const char* Name(Level level)
 
 inline std::string Timestamp()
 {
-  // strftime and not std::format("{:%T}"): the chrono format specs are rejected by
-  // Cling as well.
+  // strftime, for the reason at RunEnvironment::TimestampNow.
   const std::time_t now = std::time(nullptr);
   char buffer[16];
   std::strftime(buffer, sizeof(buffer), "%H:%M:%S", std::localtime(&now));
@@ -124,20 +125,6 @@ inline void Emit(Level level, const std::string& message)
   out << prefix << message << std::endl;
 }
 
-template <class... Args>
-void Dispatch(Level level, std::string_view fmt, Args&... args)
-{
-  std::string message;
-  try {
-    message = std::vformat(fmt, std::make_format_args(args...));
-  } catch (const std::exception& e) {
-    // A logger that throws would turn a diagnostic into a failure. The line is
-    // printed as it was written, and says why it could not be formatted.
-    message = std::format("{}  [LOGGER: could not format this line: {}]", fmt, e.what());
-  }
-  Emit(level, message);
-}
-
 } // namespace Detail
 
 // Messages below the threshold are not printed, but WARN and ERROR are still counted:
@@ -146,27 +133,27 @@ inline void SetLevel(Level level) { Detail::GetState().threshold = level; }
 inline void SetTimestamps(bool enabled) { Detail::GetState().timestamps = enabled; }
 
 template <class... Args>
-void Debug(std::string_view fmt, Args&&... args)
+void Debug(std::format_string<Args...> fmt, Args&&... args)
 {
-  Detail::Dispatch(Level::Debug, fmt, args...);
+  Detail::Emit(Level::Debug, std::format(fmt, std::forward<Args>(args)...));
 }
 
 template <class... Args>
-void Info(std::string_view fmt, Args&&... args)
+void Info(std::format_string<Args...> fmt, Args&&... args)
 {
-  Detail::Dispatch(Level::Info, fmt, args...);
+  Detail::Emit(Level::Info, std::format(fmt, std::forward<Args>(args)...));
 }
 
 template <class... Args>
-void Warn(std::string_view fmt, Args&&... args)
+void Warn(std::format_string<Args...> fmt, Args&&... args)
 {
-  Detail::Dispatch(Level::Warn, fmt, args...);
+  Detail::Emit(Level::Warn, std::format(fmt, std::forward<Args>(args)...));
 }
 
 template <class... Args>
-void Error(std::string_view fmt, Args&&... args)
+void Error(std::format_string<Args...> fmt, Args&&... args)
 {
-  Detail::Dispatch(Level::Error, fmt, args...);
+  Detail::Emit(Level::Error, std::format(fmt, std::forward<Args>(args)...));
 }
 
 // A list in a message, "a, b, c": what a message names when it says what it expected or what it tried, whether

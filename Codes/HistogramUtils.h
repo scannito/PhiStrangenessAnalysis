@@ -62,10 +62,8 @@ inline std::pair<double, double> IntegralAndErrorFractional(const TH1* h, double
   const TAxis* axis = h->GetXaxis();
   // Under- and overflow have no width to take a fraction of: a range beyond the axis would silently lose its part.
   if (!(x1 < x2) || x1 < axis->GetXmin() - tolerance || x2 > axis->GetXmax() + tolerance)
-    throw std::runtime_error(std::format("[FATAL] IntegralAndErrorFractional: [{}, {}] is not a range inside the axis [{}, {}] of '{}'.",
-                                         BinningUtils::FormatEdge(x1), BinningUtils::FormatEdge(x2),
-                                         BinningUtils::FormatEdge(axis->GetXmin()), BinningUtils::FormatEdge(axis->GetXmax()),
-                                         h->GetName()));
+    throw std::runtime_error(std::format("[FATAL] IntegralAndErrorFractional: [{:g}, {:g}] is not a range inside the axis [{:g}, {:g}] of '{}'.",
+                                         x1, x2, axis->GetXmin(), axis->GetXmax(), h->GetName()));
   double integral = 0.0, variance = 0.0;
   for (int bin = 1; bin <= h->GetNbinsX(); ++bin) {
     const double width = axis->GetBinWidth(bin);
@@ -90,15 +88,14 @@ inline std::pair<double, double> IntegralAndErrorWholeBins(const TH1* h, double 
   const auto low = BinningUtils::FindEdgeIndex(edges, x1), up = BinningUtils::FindEdgeIndex(edges, x2);
   if (!low || !up)
     throw std::runtime_error(std::format(
-      "[FATAL] HistogramUtils::IntegralAndErrorWholeBins of '{}': the range [{}, {}] must start and end on bin edges of "
-      "the axis [{}, {}]{}{}. A range that does not come from the binning goes through IntegralAndErrorFractional.",
-      h->GetName(), BinningUtils::FormatEdge(x1), BinningUtils::FormatEdge(x2), BinningUtils::FormatEdge(edges.front()),
-      BinningUtils::FormatEdge(edges.back()), low ? "" : std::format("; {} is not one", BinningUtils::FormatEdge(x1)),
-      up ? "" : std::format("; {} is not one", BinningUtils::FormatEdge(x2))));
+      "[FATAL] HistogramUtils::IntegralAndErrorWholeBins of '{}': the range [{:g}, {:g}] must start and end on bin edges of "
+      "the axis [{:g}, {:g}]{}{}. A range that does not come from the binning goes through IntegralAndErrorFractional.",
+      h->GetName(), x1, x2, edges.front(), edges.back(), low ? "" : std::format("; {:g} is not one", x1),
+      up ? "" : std::format("; {:g} is not one", x2)));
   // An empty range must not reach ROOT: TH1::IntegralAndError with the first bin past the last takes up to the overflow.
   if (!(*low < *up))
-    throw std::runtime_error(std::format("[FATAL] HistogramUtils::IntegralAndErrorWholeBins of '{}': [{}, {}] is an empty range.",
-                                         h->GetName(), BinningUtils::FormatEdge(x1), BinningUtils::FormatEdge(x2)));
+    throw std::runtime_error(std::format("[FATAL] HistogramUtils::IntegralAndErrorWholeBins of '{}': [{:g}, {:g}] is an empty range.",
+                                         h->GetName(), x1, x2));
   double error{0.0};
   const double integral = h->IntegralAndError(BinningUtils::RootBin(*low), BinningUtils::RootBin(*up - 1), error, option);
   return {integral, error};
@@ -301,13 +298,11 @@ inline std::unique_ptr<THType> RebinToTargetBinning(std::unique_ptr<THType> h, s
       errCtx, h->GetName(), mismatches.size());
     for (const auto& m : mismatches) {
       if (m.outOfSourceRange) {
-        msg += std::format("  - target edge {} is outside the source histogram's axis range [{}, {}]\n",
-                           BinningUtils::FormatEdge(m.targetEdge), BinningUtils::FormatEdge(m.sourceBinLowEdge),
-                           BinningUtils::FormatEdge(m.sourceBinUpEdge));
+        msg += std::format("  - target edge {:g} is outside the source histogram's axis range [{:g}, {:g}]\n",
+                           m.targetEdge, m.sourceBinLowEdge, m.sourceBinUpEdge);
       } else {
-        msg += std::format("  - target edge {} falls inside source bin {} [{}, {}] instead of aligning with a bin boundary\n",
-                           BinningUtils::FormatEdge(m.targetEdge), m.sourceBin,
-                           BinningUtils::FormatEdge(m.sourceBinLowEdge), BinningUtils::FormatEdge(m.sourceBinUpEdge));
+        msg += std::format("  - target edge {:g} falls inside source bin {} [{:g}, {:g}] instead of aligning with a bin boundary\n",
+                           m.targetEdge, m.sourceBin, m.sourceBinLowEdge, m.sourceBinUpEdge);
       }
     }
     throw std::runtime_error(msg);

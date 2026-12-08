@@ -15,9 +15,8 @@ writes spectra, multiplicity trends and yield ratios.
 
 Everything is written as C++20 headers, and the whole chain is driven by JSON. It runs as a
 native binary built with CMake (`--compile`, the mode to use) or interpreted by ROOT/Cling
-(`--interpret`, still the script's default). With the ROOT of the ALICE stack (6.36) the
-interpreted mode does not start in the current environment, and on macOS arm64 its error path
-is unreliable (`CLAUDE.md`, *Cling constraints*). Use `--compile` until that changes.
+(`--interpret`, the script's default). It needs ROOT 6.40, the first with which both modes run and
+catch exceptions on macOS arm64 (`CLAUDE.md`, *Cling constraints*).
 
 ## A note on how this was written
 
@@ -60,7 +59,6 @@ consequences in particular:
 | `RooFitKnowledge/` | Notes on RooFit behaviour measured for this analysis. |
 | `OldComparison/` | The comparison with the pre-framework analysis (its own README); its `run.sh` needs `comparison_task`, retired, and waits for the plots. |
 | `MCSimulations/` | Generator-level studies (EPOS, Thermal-FIST). |
-| `root-issue-cling-eh/` | The write-up of the Cling exception problem (`CLAUDE.md`, *Cling constraints*). |
 | `CMakeLists.txt`, `build/` | The compiled build. |
 | `OldCodes/`, `OldDataFile/` | Previous monolithic macros and retired headers (`YieldMean.h`, `FitPhiSignalAndBkg.h`, `ComparisonTask.h`), kept for reference. |
 | `DESIGN_NOTES.md` | What is open: I decided but not done, and known issues; II opinions on the design (Claude); III what is left of the fit work after the RooFit research. |
@@ -89,7 +87,7 @@ status of ROOT or of the binary, and with `--jobs` with 1 if any group failed.
 says it is stale, and `build/` is recreated when the ROOT in the environment is not the one it was
 configured with. The build goes to `Logs/build.log`; a failed build is shown and the analysis is
 not launched. `--interpret` (`-i`) is the default. Both need ROOT in the environment
-(`enterO2P`), and the compiled one needs CMake. To build without running:
+(6.40, `CLAUDE.md`, *How to run it*), and the compiled one needs CMake. To build without running:
 `cmake -B build -S . && cmake --build build`. **The two modes write the same output files**, and
 `mc` writes the `Corrections/` that the data runs read back: copy the outputs before comparing
 the modes. A run ends with every distinct warning and its count, then one verdict.

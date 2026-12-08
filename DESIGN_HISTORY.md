@@ -1940,3 +1940,34 @@ leaves waiting: `OldComparison/run.sh`, the comparison with the preliminary, run
 come (the owner: left as it is until then); its results and its `extrapolation/` study, which reads only the
 configuration, are unaffected. The rules that were the task's stay where they apply: `divide_option` stated, never
 guessed, and a foreign denominator an assertion of comparability (`DESIGN_NOTES.md` section 7).
+
+## ROOT 6.40
+
+**5 December 2026**, the owner's decision. The framework moved to ROOT 6.40.04 (LLVM 22), alidist's PR #6332
+cherry-picked and built alone in `~/alice/sw640`, ahead of the merge: the owner is the framework's only user and the
+merged build will behave the same. O2 and O2Physics stay on 6.36 until then.
+
+*What 6.40 changed, measured that day.* The interpreted mode starts (with 6.36.10 it stopped while loading,
+`Failed to materialize symbols`). A `throw` through Cling's JIT code is caught: `root-issue-cling-eh/fail.C`, which
+terminated under 6.36, prints `caught`, and a `[FATAL]` from `PurityTask::Init` reaches `RunAnalysisChain`'s `catch`.
+`std::format` takes format specs in Cling and checks the format string at load time, as the compiler does.
+`std::chrono::zoned_time` is still absent from Apple's libc++ (Apple clang 21), so the local time stays on `strftime`.
+The compiled build gives no deprecation warnings.
+
+*The fits.* One `phi_fit` block (offline, LowIRae, 70 fits) under 6.40 against 6.36, compiled. `h2TriggerSignal`
+differs in 60 of 108 cells, by at most 1.1e-4 relative; the errors move more, up to 1% on the signal and 6% on the
+background in the signal region (`h2TriggerBkgSigRegion`). Three fits change starting point or status, none for the
+worse: one that ended with status 1 converges (minimum lower by 0.008), one picks another start (lower by 0.004), one
+reaches the same minimum. The NLL at the configured start differs too (the removed RooFit cache or the offset, not
+checked). Files produced with 6.36 and 6.40 are therefore not equal to the last digit, and a comparison between them
+has to allow for it.
+
+*The Cling cleanup.* The three workarounds for the format specs went back to `std::format`: `BinningUtils::FormatEdge`
+(`"%g"`) and `FormatDeltaY` (`"%.2f"`), the header fingerprint of `RunEnvironment` (`"%016llx"`), and `Logger`, whose
+`std::vformat` with a run-time check and a `catch` became a `std::format_string`, so a wrong placeholder no longer
+builds. `FormatEdge` names the cells, the keys across tasks and of the per-cell overrides, so it was checked first:
+`"%g"` and `{:g}` give the same string on 2.26 million values, every edge of a 0.001 grid up to 200 included, and
+`"%.2f"` and `{:.2f}` likewise. Then the mc `verify` group and one `phi_fit` block, compiled and interpreted, were
+compared with the run before the change: 0 differences in the three files (the epswin and updated corrections, the
+phi data histograms), and the same log lines. The write-up of the 6.36 exception problem, `root-issue-cling-eh/`, was
+removed; it is in the git history at `54cb763`.

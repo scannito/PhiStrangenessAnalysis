@@ -21,7 +21,9 @@ terminal on the same checkout has to wait; use another sandbox.
 
 Both modes run the same chain (`RunAnalysisChain.h`) and differ only in the entry
 point: `PhiStrangenessCorrelation.C` for Cling, `main.cpp` for the binary. Either
-needs ROOT in the environment (`enterO2P`); the compiled one needs it for CMake too.
+needs ROOT 6.40 in the environment; the compiled one needs it for CMake too. Until alidist's
+PR #6332 is merged that ROOT is built alone in `~/alice/sw640`:
+`alienv -w ~/alice/sw640 enter ROOT/latest-o2` (*Cling constraints* for why 6.40).
 
 - **Interpreted** has no build step. Its drawback is the one this file used to state
   as "the only compiler this project has": a header is checked only when a run loads
@@ -99,10 +101,9 @@ whoever is investigating wants, `Error` for a failure the run goes on after. A l
 says the run is doing something other than what was asked is a `Warn` even when it is
 printed calmly: that is what the end-of-run summary is for. Text that is not a literal
 goes in as an argument (`Logger::Warn("{}", msg)`), never as the format string. The
-format string is read at run time (`std::vformat`), so a wrong placeholder is found when
-the line is reached and not when the code is compiled; a `{:g}` on an integer is an
-error at that point. Printing a `double` as `cout` did needs `{:g}`: plain `{}` gives the
-shortest round-trip form and the digits change.
+format string is a `std::format_string`, checked against the arguments when the code is
+compiled, in Cling as well: a `{:g}` on an integer does not build. Printing a `double` as
+`cout` did needs `{:g}`: plain `{}` gives the shortest round-trip form and the digits change.
 
 ## Configuration
 
@@ -330,40 +331,25 @@ the files each block opens). The check is per file, so two engines (`Extract1D`,
 
 ## Cling constraints
 
-- `std::format` with any non-empty format spec fails: `{:g}`, `{:.2f}`, `{:%F}`.
-  Plain `{}` is fine. Hence `BinningUtils::FormatEdge` (`snprintf`) and
-  `RunEnvironment::TimestampNow` (`strftime`).
+The framework runs on ROOT 6.40 (LLVM 22) since 5 December 2026, which lifted three constraints of 6.36. What
+6.40 does instead was measured on that day (`DESIGN_HISTORY.md`, *ROOT 6.40*):
+
+- `std::format` takes any format spec in Cling (`{:g}`, `{:.2f}`, `{:016x}`), and the format string is checked
+  against the arguments when the code is loaded, as the compiler does. The local time is still `strftime`
+  (`RunEnvironment::TimestampNow`, `Logger`): `std::format` reaches it only through `std::chrono::zoned_time`,
+  which Apple's libc++ does not have.
+- A `throw` through Cling's JIT code is caught. With 6.36 on macOS arm64 it ended in `terminate` unless the module
+  happened to have a static initialiser ([ROOT #7541](https://github.com/root-project/root/issues/7541),
+  [LLVM #49036](https://github.com/llvm/llvm-project/issues/49036)); the write-up, `root-issue-cling-eh/`, is in
+  the git history (`54cb763`).
+- The interpreted mode starts. With 6.36.10 it stopped while loading (`Failed to materialize symbols` on libc++
+  symbols): ROOT against the system libc++, not the code.
+
+Two constraints remain:
+
 - C++20 is required beyond `std::format`: `emplace_back` on aggregates uses
   parenthesised aggregate initialisation (P0960). CMake takes the standard from
   ROOT (`ROOT_CXX_STANDARD`), so the binary and the headers agree with ROOT's.
-- **In the interpreted mode on macOS arm64 (ROOT 6.36), a `try`/`catch` works only by
-  accident.** A `throw` that Cling's JIT code has to unwind through ends in
-  `libc++abi: terminating due to uncaught exception`. This is a known upstream problem
-  ([ROOT #7541](https://github.com/root-project/root/issues/7541),
-  [LLVM #49036](https://github.com/llvm/llvm-project/issues/49036), reported fixed with
-  LLVM 20 / ROOT 6.38); the ALICE stack's 6.36 is affected. Code compiled ahead of time is
-  not: the binary from `--compile`, or a macro built with ACLiC (`.C+`).
-  What was measured: the JIT emits unwind info (`__eh_frame`) for a module only if one of
-  its functions needs DWARF-mode unwind info, which ordinary functions do not. A module
-  with a static initialiser gets ORC's `__orc_init_func`, which does, so every function of
-  that module gets an FDE and `catch` works. The project's macro has such initialisers
-  (e.g. the global `std::map` of `AnalysisConstants.h`, in the same unit as everything
-  included), which is the only reason `RunAnalysisChain`'s `catch` works; this was checked
-  with a missing configuration. A second hazard exists even when the unwind info is
-  emitted (an alignment hole that stops LLVM's registrar). Data and the full analysis, written
-  up for a ROOT issue, are in `root-issue-cling-eh/`.
-  Consequences: **`--compile` is the safe mode whenever the error path matters.** A small
-  standalone macro written to test exception behaviour proves nothing. Removing every
-  load-time initialiser from the interpreted unit could turn each `throw` into a
-  `terminate`; one global with an initialiser is not a guarantee either.
-- **In this environment the interpreted mode does not start at all (16 October 2026).**
-  `root -l -b -q 'PhiStrangenessCorrelation.C(...)'` stops while loading, before any
-  configuration is read, with `[runStaticInitializersOnce]: Failed to materialize symbols`
-  and `cling JIT session error` on libc++ symbols (the `std::string` constructor, tagged
-  `B9nqe210106`), with ROOT 6.36.10 (`ROOT/latest-master-o2`). Identical with the code before
-  and after the corrections refactoring, so it is the environment (ROOT against the system
-  libc++), not the code. Until it is solved, `--compile` is the only mode that runs; check
-  again before relying on the interpreted one.
 - **Cling is not more lenient than the compiler, here.** Do not assume it is. The
   first compiled build found 14 errors in `CanvasManager.h`, and loading the previous
   version of that header in Cling reports the same two kinds: a nested struct with

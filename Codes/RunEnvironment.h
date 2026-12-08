@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -99,13 +98,11 @@ inline std::string SourcesFingerprint(const std::string& sourceDir = ".")
     hash = Fnv1a(content, hash);
   }
 
-  char buffer[24];
-  std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(hash));
-  return buffer;
+  return std::format("{:016x}", hash);
 }
 
-// Local time through strftime: std::format's chrono specifiers go through the
-// same consteval validation that already forced snprintf on floating-point ones.
+// Local time through strftime: std::format gives the local time only through std::chrono::zoned_time, which Apple's
+// libc++ does not have (Apple clang 21, 5 December 2026).
 inline std::string TimestampNow()
 {
   const std::time_t now = std::time(nullptr);
