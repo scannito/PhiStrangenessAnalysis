@@ -442,3 +442,35 @@ which today sees no resolution for those species and sees it for the π.
 `derivedlambdakzeroanalysis`). A measurement of the φ and the K0S in reconstructed kinematics, the same local test the
 other way round, would give the size of the difference for them.
 
+
+---
+
+## The fraction of primary π: measured on all pions, applied to those associated with a φ
+
+**What it is about.** The π associated with a φ include those from weak decays (K0S, Λ, ...) and from the material,
+which are not part of the measurement (`DESIGN_NOTES.md` section 13). The efficiency maps count primaries only (the
+MC producer drops the secondaries before the pairs), so the π yields need the fraction of primaries $f_{prim}$ among the
+pions counted. The trains record what is needed for it, from every pion the producer selects, with no φ involved:
+`h2PionDCAxy` in data and the three MC templates `h2RecMCDCAxyPrimPi`, `h2RecMCDCAxySecWeakDecayPi`,
+`h2RecMCDCAxySecMaterialPi` (`PionTrackProducer` in `phiStrangeCorrelator.cxx`), in pT and DCA_xy, after the DCA cut,
+without a multiplicity axis.
+
+**Options.**
+1. The inclusive fraction per pT bin, applied as a scale factor to the π yields, as for a single-particle
+   measurement. It assumes that among the pions associated with a φ the share of secondaries is the one among all
+   pions, and that secondary π correlate with the φ as primary ones do.
+2. The fraction among the associated pions: the DCA_xy of the π of the pairs (an axis the correlation does not have
+   today), or the MC fraction counted on the pairs. It keeps whatever the φ changes in the share of secondaries, for
+   example more pions from strange decays in events, or regions of Δφ, with a φ.
+
+**What the answer changes.** The π yields, and with them every ratio to the π (K0S/π, Ξ/π, Ω/π, Λ/π).
+
+**The question.**
+1. Is the inclusive fraction accepted for the associated pions of a correlation measurement, or does PWGLF expect it
+   measured on the associated pions?
+2. With only an inclusive fraction available, is it accepted integrated over multiplicity? The weak-decay share can
+   grow with multiplicity (strangeness enhancement), and the histograms have no multiplicity axis.
+
+**Meanwhile.** Option 1, integrated over multiplicity (the owner, 6 December 2026): the fraction from MC first, a
+template fit of the data DCA_xy with the MC templates next. Not implemented yet; the configuration refuses
+`primary_fraction` until it is.
