@@ -404,6 +404,18 @@ inline bool SameWindow(const Range& a, const Range& b)
   return std::abs(a.min - b.min) <= BinningUtils::kEdgeTolerance && std::abs(a.max - b.max) <= BinningUtils::kEdgeTolerance;
 }
 
+// A window for the messages, "[0.475, 0.515]"
+inline std::string DescribeRange(const Range& range)
+{
+  return std::format("[{}, {}]", range.min, range.max);
+}
+
+// The sideband a phi fit integrated, none when it has none: its sideband pairs are then not subtracted at all.
+inline std::string DescribeFitSideband(const std::optional<Range>& sideband)
+{
+  return sideband ? DescribeRange(*sideband) : "none (the sideband pairs are not subtracted)";
+}
+
 struct NSigma {
   double n{3.0};
 };

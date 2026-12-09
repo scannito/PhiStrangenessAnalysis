@@ -74,7 +74,7 @@ class PhiFitTask : public IAnalysisTask
     // 2. Fit Configuration
     std::string fitCfgPath = JsonConfig::RequireString(taskConfig, "fit_config_file", GetName());
     fitConfigManager = std::make_unique<FitConfigManager>(fitCfgPath);
-    fitConfigManager->DeclareCells(kFitSection, {multBinning}, {ptPhiBinning});
+    CheckFitWindowsAgainstTrain(fitConfigManager->DeclareCells(kFitSection, {multBinning}, {ptPhiBinning}), devices);
 
     // A snapshot, not a path: this is the file being edited while the fits are
     // tuned, so knowing which one it was says nothing about what was in it.
@@ -199,6 +199,32 @@ class PhiFitTask : public IAnalysisTask
   }
 
  private:
+  // The trigger yield and the background ratio R describe the signal and sideband pairs only if every cell was integrated
+  // in the windows the correlation device split the pairs with (TrainConfig::OnlinePhiMassWindows): 'configs',
+  // DeclareCells', against those of 'devices', the device of the input. Here, before any fit, as the binnings are
+  // checked; CorrelationTask compares the stamped windows again with the device whose pairs it reads, which may be
+  // another (CorrelationTask::CheckPhiMassWindows). A cell without a sideband differs from the online one, which always
+  // exists. Without a record there is nothing to compare, and Load has said so. So the windows of the fit are those of
+  // the device it reads: fitting its h3PhiData, filled at every mass, in the windows of another device stops here,
+  // although CorrelationTask would accept it; base_path_data is then that other device's.
+  void CheckFitWindowsAgainstTrain(const std::map<std::string, AnalysisStructures::FitConfig>& configs,
+                                   const std::vector<TrainConfig::Device>& devices) const
+  {
+    const auto online = TrainConfig::OnlinePhiMassWindows(devices, GetName());
+    if (!online)
+      return;
+    const std::string differing = FitConfigManager::CellsNotIntegratedIn(configs, online->value.signal, online->value.sideband, kFitSection);
+    if (!differing.empty()) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the phi is integrated in windows other than those its correlation device split the pairs with, {} ({}):\n{}"
+        "Set 'integration_range' and 'sideband.range' of '{}' in the fit configuration to them, or read the phi from "
+        "the device whose pairs these triggers are for (base_path_data).",
+        GetName(), TrainConfig::DescribePhiMassWindows(online->value), online->source, differing, kFitSection));
+    }
+    Logger::Info("{}: Phi mass windows of the fit: the same as those of the pairs, {} ({}).", GetName(),
+                 TrainConfig::DescribePhiMassWindows(online->value), online->source);
+  }
+
   AnalysisSettings globalCfgs;
 
   CanvasManager canvasManager;

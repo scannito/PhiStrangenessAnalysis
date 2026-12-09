@@ -4,8 +4,7 @@ Offline analysis chain for two-particle correlations between the φ(1020) meson 
 strange hadrons (K⁰ₛ, Λ, Λ̄, Ξ, Ω) and pions in pp collisions, running on the output of the
 ALICE O²Physics task `phiStrangeCorrelation` and of its candidate producers
 (`phiStrangeCorrelator`). The configurations correlate K⁰ₛ, Ξ, Ω and π today. Λ has its MC
-corrections, while its purity and correlations wait for the trains. Λ̄ waits for MC trains in
-which the generated Λ̄ is no longer filed under the Λ, which run now.
+corrections, while its purity and correlations wait for the trains.
 
 The framework takes the O² histograms (`THnSparse`/`TH3`) and turns them into
 corrected per-trigger yields: it fits the φ invariant-mass peak to count triggers,

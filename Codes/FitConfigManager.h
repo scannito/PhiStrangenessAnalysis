@@ -6,7 +6,10 @@
 
 #include <format>
 #include <map>
+#include <optional>
 #include <set>
+#include <string_view>
+#include <variant>
 
 class FitConfigManager : public BaseConfigManager
 {
@@ -19,7 +22,7 @@ class FitConfigManager : public BaseConfigManager
   // source and the analysis one). Declared once per section, before the fits, every binning in the same call: the
   // overrides are checked against the cells of that call, and a call per binning would refuse a key valid for
   // another one. The overrides are fit_setup.bins, checked and read as BaseConfigManager::DeclareTags says.
-  // Returns the configuration of every cell, for what checks them (DataCorrectionTask::CheckPionWindowFit).
+  // Returns the configuration of every cell, for what checks them (CellsNotIntegratedIn).
   std::map<std::string, AnalysisStructures::FitConfig> DeclareCells(const std::string& section, const std::vector<std::vector<double>>& multBinnings,
                     const std::vector<std::vector<double>>& ptBinnings)
   {
@@ -120,6 +123,31 @@ class FitConfigManager : public BaseConfigManager
                                            sectionCtx, cell));
 
     return config;
+  }
+
+  // The cells of 'configs' (one section's, DeclareCells) not integrated in the windows a correlation device counted
+  // online, for the tasks that check their fits against it: the signal in 'signal' as a fixed range and, when
+  // 'sideband' is given (the phi), the sideband in it. One line per cell, under 'section', empty when none. A window of
+  // n sigma follows the fitted peak, so its edges are another window in general and it counts as one; a cell without a
+  // sideband differs from any.
+  static std::string CellsNotIntegratedIn(const std::map<std::string, AnalysisStructures::FitConfig>& configs,
+                                          const AnalysisStructures::Range& signal,
+                                          const std::optional<AnalysisStructures::Range>& sideband, std::string_view section)
+  {
+    std::string differing;
+    for (const auto& [cell, cfg] : configs) {
+      const auto* integrated = std::get_if<AnalysisStructures::Range>(&cfg.integration.signalWindow);
+      const std::optional<AnalysisStructures::Range> fitSideband =
+        cfg.integration.sideband ? std::optional(cfg.integration.sideband->range) : std::nullopt;
+      const bool sameSignal = integrated && AnalysisStructures::SameWindow(*integrated, signal);
+      const bool sameSideband = !sideband || (fitSideband && AnalysisStructures::SameWindow(*fitSideband, *sideband));
+      if (sameSignal && sameSideband)
+        continue;
+      differing += std::format("  {} {}: integrated in {}{}\n", section, cell,
+                               integrated ? AnalysisStructures::DescribeRange(*integrated) : "a window of n sigma of the fit",
+                               sideband ? std::format(", sideband {}", AnalysisStructures::DescribeFitSideband(fitSideband)) : "");
+    }
+    return differing;
   }
 
  private:

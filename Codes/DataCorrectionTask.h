@@ -72,7 +72,12 @@ class DataCorrectionTask : public IAnalysisTask
     provenance["fit_config"] = JsonConfig::ReadFileText(fitCfgPath);
     fitConfigManager = std::make_unique<FitConfigManager>(fitCfgPath);
 
-    // 4. The purities to fit
+    // 4. The train record of the input: the purities and the pion are those of the pairs the correlation devices of this
+    // train counted, so their online selection is read from every one of them, the same for all (SameOnAllDevices).
+    const std::vector<TrainConfig::Record> records = TrainConfig::Load(inputPath, GetName());
+    const std::vector<TrainConfig::Device> pairDevices = TrainConfig::DevicesOfTask(records, TrainConfig::kCorrelationTask);
+
+    // 5. The purities to fit
     auto particles = JsonConfig::RequireArray(taskConfig, "purity_particles", GetName());
 
     int pIdx = 0;
@@ -82,13 +87,15 @@ class DataCorrectionTask : public IAnalysisTask
       std::string particle = JsonConfig::RequireString(entry, "name", ctx);
       std::string purityKey = JsonConfig::RequireString(entry, "purity_key", ctx);
       std::string histName = JsonConfig::RequireString(entry, "hist_name", ctx);
-      AddPurityFit(particle, purityKey, RootIO::GetUniqueOrThrow<TH3F>(inputFile.get(), histName, GetName()),
-                   std::format("{} in '{}'", histName, inputPath), JsonConfig::TryEdges(entry, "rebinning_pt", ctx), /*ccdbMap=*/true);
+      const auto configs = AddPurityFit(particle, purityKey, RootIO::GetUniqueOrThrow<TH3F>(inputFile.get(), histName, GetName()),
+                                        std::format("{} in '{}'", histName, inputPath), JsonConfig::TryEdges(entry, "rebinning_pt", ctx),
+                                        /*ccdbMap=*/true);
+      CheckFitWindowsAgainstTrain(particle, purityKey, configs, pairDevices);
     }
 
     // Required, null for none: a block must be able to switch it off under a parent that has it (CLAUDE.md, Configuration).
     if (const rapidjson::Value* pionNode = JsonConfig::RequireObjectOrNull(taskConfig, "pion_window", GetName()))
-      InitPionWindow(*pionNode, inputFile.get(), inputPath);
+      InitPionWindow(*pionNode, inputFile.get(), inputPath, records, pairDevices);
 
     // Last, once the whole configuration has been read: a mistake in it must not cost the previous production.
     RootIO::ClearPath(outputFile.get(), {globalCfgs.binningName});
@@ -396,6 +403,48 @@ class DataCorrectionTask : public IAnalysisTask
     return fitConfigManager->DeclareCells(purityKey, BinningUtils::ClassesAndUnion(multBinning), {purity.sourceBinning, purity.AnalysisBinning()});
   }
 
+  // A purity is that of the pairs of its species only if every cell was integrated in the mass window the correlation
+  // device kept the species in (TrainConfig::OnlineMassWindow): 'configs', AddPurityFit's, against the window of
+  // 'devices', every correlation device of the train of the input. Here, before any fit, as the binnings are checked;
+  // the correlation tasks compare the stamped windows again with the device whose pairs they read, which may be of
+  // another train (CorrelationTask::CheckPurityWindow). A species not cut in mass online (the pion) has nothing to compare.
+  // The devices must agree, as for pion_window: a train whose devices count a species in different windows (a subwagon
+  // for a systematic) stops here, although the purity's histograms, the producer's, do not depend on them; that case
+  // has no purity per window yet, and would need the block to say which device it is for.
+  void CheckFitWindowsAgainstTrain(const std::string& particle, const std::string& purityKey,
+                                   const std::map<std::string, AnalysisStructures::FitConfig>& configs,
+                                   const std::vector<TrainConfig::Device>& devices) const
+  {
+    const TrainConfig::MassWindowOptions* options = TrainConfig::FindMassWindowOptions(particle);
+    if (!options)
+      return;
+    const auto online = TrainConfig::OnlineMassWindow(devices, *options, GetName());
+    if (!online) {
+      Logger::Warn(
+        "{}: the integration window of '{}' is not compared here with the online mass window of {}: not known (no train "
+        "configuration, or no {} device in it). The correlation tasks compare it.",
+        GetName(), purityKey, particle, TrainConfig::kCorrelationTask);
+      return;
+    }
+    // A warning and not a stop, unlike in the correlation: this purity may never be applied to those pairs, and the
+    // correlation stops the run if it is (CorrelationTask::PurityWindowsToCompare).
+    if (!online->value) {
+      Logger::Warn(
+        "{}: the correlation devices counted every mass of {} ({}): the purity '{}', integrated in a window, "
+        "describes none of their pairs outside it, and cannot be applied to them.",
+        GetName(), particle, online->source, purityKey);
+      return;
+    }
+    if (const std::string differing = FitConfigManager::CellsNotIntegratedIn(configs, *online->value, std::nullopt, purityKey); !differing.empty()) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the purity '{}' is integrated in windows other than the mass window the correlation devices kept {} "
+        "in, {} ({}):\n{}Set 'integration_range' of '{}' in the fit configuration to it.",
+        GetName(), purityKey, particle, TrainConfig::DescribeMassWindow(online->value), online->source, differing, purityKey));
+    }
+    Logger::Info("{}: Integration window of '{}': the same as the online mass window of {}, {} ({}).", GetName(), purityKey,
+                 particle, TrainConfig::DescribeMassWindow(online->value), online->source);
+  }
+
   // 'pion_window': the pion as the pairs count it, its purity and its window efficiency ε_win from fits of the data
   // (DESIGN_NOTES.md section 13, "The ε_win design"). The window and the producer's TOF rule are the pairs', read from
   // the train record of the input; three purities are fitted, built here from pion-track-producer's histograms of the
@@ -407,7 +456,8 @@ class DataCorrectionTask : public IAnalysisTask
   // Each is fitted at every pT bin and in both binnings, as any purity: restricted to its side of the threshold, the
   // overrides of the other side would stop the run, or be accepted and never applied. WriteCountedPion takes each bin
   // from the side it is on. No CCDB map: O2 applies none of them, and the pion as counted is not one fit.
-  void InitPionWindow(const rapidjson::Value& node, TFile* inputFile, const std::string& inputPath)
+  void InitPionWindow(const rapidjson::Value& node, TFile* inputFile, const std::string& inputPath,
+                      const std::vector<TrainConfig::Record>& records, const std::vector<TrainConfig::Device>& devices)
   {
     using Inputs = AnalysisStructures::PionWindowInputs;
     const std::string ctx = std::format("{}.pion_window", GetName());
@@ -417,8 +467,6 @@ class DataCorrectionTask : public IAnalysisTask
 
     // The selection of the pairs, the same for every correlation device of the train (SameOnAllDevices): ε_win is the
     // efficiency of their window, and is stamped with it for the correlation tasks to compare with theirs.
-    const std::vector<TrainConfig::Record> records = TrainConfig::Load(inputPath, ctx);
-    const std::vector<TrainConfig::Device> devices = TrainConfig::DevicesOfTask(records, TrainConfig::kCorrelationTask);
     provenance[TrainConfig::ProvenanceKey("pion_window")] = TrainConfig::Describe(devices);
     std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> selection = TrainConfig::OnlinePionSelection(devices, ctx);
     if (!selection) {
@@ -513,15 +561,8 @@ class DataCorrectionTask : public IAnalysisTask
       differing += std::format("  {}: observable [{}, {}], the producer's {} axis [{}, {}]\n", key, obs.min, obs.max, axisName,
                                axis->GetXmin(), axis->GetXmax());
     }
-    for (const auto& [cell, cfg] : configs) {
-      const auto* integrated = std::get_if<AnalysisStructures::Range>(&cfg.integration.signalWindow);
-      if (!integrated || !AnalysisStructures::SameWindow(*integrated, {-max, max})) {
-        differing += std::format("  {} {}: {}, the window |{}| < {}\n", key, cell,
-                                 integrated ? std::format("integrated in [{}, {}]", integrated->min, integrated->max)
-                                            : std::string("integrated in a window of n sigma of the fit"),
-                                 axisName, max);
-      }
-    }
+    if (const std::string cells = FitConfigManager::CellsNotIntegratedIn(configs, {-max, max}, std::nullopt, key); !cells.empty())
+      differing += std::format("  {}, the window |{}| < {}:\n{}", key, axisName, max, cells);
     return differing;
   }
 

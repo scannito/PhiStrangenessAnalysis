@@ -230,8 +230,8 @@ class CorrelationTask : public CorrelationTaskBase
         }
         differing += std::format("  {}: signal {}, sideband {}\n", IONames::CellTag(mult, multBin, ptPhi, ptPhiBin),
                                  TrainConfig::DescribeMassWindow(signal),
-                                 sideband == AnalysisStructures::Range{} ? "none (the sideband pairs are not subtracted)"
-                                                                         : TrainConfig::DescribeMassWindow(sideband));
+                                 AnalysisStructures::DescribeFitSideband(sideband == AnalysisStructures::Range{} ? std::nullopt
+                                                                                                                 : std::optional(sideband)));
       }
     }
     if (!differing.empty()) {

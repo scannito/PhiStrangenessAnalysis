@@ -385,7 +385,7 @@ struct Sourced {
 // The value's type T is not written anywhere. The caller passes only the callable; the compiler deduces ValueOf from it
 // and takes T as what calling it with a Device gives, T = decltype(valueOf(device)), which is what
 // std::invoke_result_t<ValueOf, const Device&> says; the result is std::optional<Sourced<T>>. So one function serves a
-// set of particles (WeightedOnline), a mass window (CheckOnlineMassWindows) or any later fact, a double for a PID
+// set of particles (WeightedOnline), a mass window (OnlineMassWindow) or any later fact, a double for a PID
 // threshold included, without a line changed here. T must support != and copying, and describe(T) must give something
 // std::format can write; a T that does not fails to compile, not at run time. A template and not a std::function for
 // the same reason: a std::function would fix the return type in advance and hide the callable behind type erasure.
@@ -482,7 +482,7 @@ inline std::optional<AnalysisStructures::Range> OnlineMassWindow(const Device& d
 // "[0.475, 0.515]", or that no window was applied, for the messages.
 inline std::string DescribeMassWindow(const std::optional<AnalysisStructures::Range>& window)
 {
-  return window ? std::format("[{}, {}]", window->min, window->max) : "none (every mass counted)";
+  return window ? AnalysisStructures::DescribeRange(*window) : "none (every mass counted)";
 }
 
 // The phi mass windows of the correlation device: rangeMPhiSignal puts a pair into the signal containers, rangeMPhiSideband
@@ -500,6 +500,18 @@ inline PhiMassWindows OnlinePhiMassWindows(const Device& device)
 inline std::string DescribePhiMassWindows(const PhiMassWindows& windows)
 {
   return std::format("signal {}, sideband {}", DescribeMassWindow(windows.signal), DescribeMassWindow(windows.sideband));
+}
+
+// The mass window of a species, and the phi mass windows, the same on every device (SameOnAllDevices); empty without
+// devices. For the fits that integrate in them and the correlation tasks that read the pairs counted in them.
+inline std::optional<Sourced<std::optional<AnalysisStructures::Range>>> OnlineMassWindow(const std::vector<Device>& devices,
+                                                                                         const MassWindowOptions& options, std::string_view errCtx)
+{
+  return SameOnAllDevices(devices, [&](const Device& device) { return OnlineMassWindow(device, options); }, DescribeMassWindow, std::format("the mass window of {}", options.species), errCtx);
+}
+inline std::optional<Sourced<PhiMassWindows>> OnlinePhiMassWindows(const std::vector<Device>& devices, std::string_view errCtx)
+{
+  return SameOnAllDevices(devices, [](const Device& device) { return OnlinePhiMassWindows(device); }, DescribePhiMassWindows, "the phi mass windows", errCtx);
 }
 
 // The selection of the associated pion, as the options of a train make it (DESIGN_NOTES.md section 13, "The π"): the

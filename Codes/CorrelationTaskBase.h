@@ -970,8 +970,7 @@ class CorrelationTaskBase : public IAnalysisTask
       return;
     }
     onlineMassWindows.emplace();
-    onlinePhiMassWindows = TrainConfig::SameOnAllDevices(devices, TrainConfig::OnlinePhiMassWindows,
-                                                         TrainConfig::DescribePhiMassWindows, "the phi mass windows", GetName());
+    onlinePhiMassWindows = TrainConfig::OnlinePhiMassWindows(devices, GetName());
     if (onlinePhiMassWindows) {
       Logger::Info("{}: Online phi mass windows: {} ({}).", GetName(), TrainConfig::DescribePhiMassWindows(onlinePhiMassWindows->value),
                    onlinePhiMassWindows->source);
@@ -981,9 +980,7 @@ class CorrelationTaskBase : public IAnalysisTask
       if (!options) {
         continue;
       }
-      const auto window = TrainConfig::SameOnAllDevices(
-        devices, [&](const TrainConfig::Device& device) { return TrainConfig::OnlineMassWindow(device, *options); },
-        TrainConfig::DescribeMassWindow, std::format("the mass window of {}", p.name), GetName());
+      const auto window = TrainConfig::OnlineMassWindow(devices, *options, GetName());
       if (window) {
         Logger::Info("{}: Online mass window of {}: {} ({}).", GetName(), p.name, TrainConfig::DescribeMassWindow(window->value), window->source);
         (*onlineMassWindows)[p.name] = *window;

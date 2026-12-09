@@ -1593,6 +1593,14 @@ subtracted) differs from any online sideband that is not empty. A trigger file m
 not compared. The windows are compared within the edge tolerance, which holds because the record is the wagon
 configuration, where they are written as typed ("1.05"); the runtime `dpl-config_<train>.json` has the float
 ("1.04999995"), and records taken from it would stop every run, for the phi and the purity windows alike.
+*Since 8 December 2026* the fits are checked first, in `Init`, before any fit runs, as the binnings are: `data_correction_task`
+compares the integration window of every cell of each purity with the online window of its species on every
+correlation device of the train of its input (none online is a warning), and `phi_fit_task` the signal and sideband
+windows of every cell with those of the device it reads; both `CheckFitWindowsAgainstTrain`, through
+`FitConfigManager::CellsNotIntegratedIn`, which the pion's window check uses too. The correlation checks above stay:
+they compare with the device of the pairs, which may be another. The price: the devices of a train must agree on a
+species' window for its purity (a subwagon varying it for a systematic stops `data_correction_task`), and `phi_fit_task`
+fits in the windows of the device it reads.
 `CorrelationWPDGTask`, reconstructed, counts its triggers over the whole mass axis of `h3PhiData` while its pairs are
 in `rangeMPhiSignal`: right because the candidates are matched to a true phi by PDG code and sit around the peak,
 99.99% of them in [0.999, 1.05] in every pT bin (2026 closure, measured 15 November 2026). The producer does not cut
