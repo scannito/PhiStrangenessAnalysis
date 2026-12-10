@@ -230,8 +230,8 @@ struct LoadedAssocData {
   std::unique_ptr<THnSparseF> h5DataMESideband;
 };
 
-// The pion's n sigma window and pion-track-producer's TOF rule, as a train's options make them (TrainConfig::PionSelection,
-// DESIGN_NOTES.md section 13, "The π"). Here and not in TrainConfig because the window efficiency's inputs carry them.
+// The pion's n sigma window and pion-track-producer's TOF rule, as a train's options make them (PionSelection,
+// DESIGN_NOTES.md section 13, "The π"). Here and not in TrainConfig because what mc_correction_task loads carries them.
 //
 // |nσ_TPC| < tpcMax, and |nσ_TOF| < tofMax where the TOF enters the PID.
 struct PionNSigmaWindow {
@@ -300,30 +300,53 @@ struct PionTOFRule {
   }
 };
 
-// The track selection of pion-track-producer (selectionPion in phiStrangeCorrelator.cxx) that can tell primaries from
-// secondaries, so that the fraction of the primary pions holds only for it (TrainConfig::PionTrackSelectionAt):
-//  - the DCA cut, which removes them: |DCA_xy| < p0 + p1 / pT^p2 (cMaxDCArToPVPion), |DCA_z| below the same form
-//    (cMaxDCAzToPVPion, with cfgIsDCAzParameterized) or a constant c (cMaxDCAzToPVcut). A form with p1 = 0 is held as
-//    {p0, 0, 0}, the same as a constant c = p0 (equal when the record writes the two alike: a float option has digits
-//    a typed value may not, 0.10000000149 against 0.1, and they compare unequal, a stop, not a number let through);
+// The track cuts of pion-track-producer (selectionPion in phiStrangeCorrelator.cxx): what decides which tracks are pions
+// to be counted, before any PID. Each changes the efficiency, and the cuts that tell primaries from secondaries change
+// the fraction of the primary ones:
+//  - the DCA cut, which removes the secondaries: |DCA_xy| < p0 + p1 / pT^p2 (cMaxDCArToPVPion), |DCA_z| below the same
+//    form (cMaxDCAzToPVPion, with cfgIsDCAzParameterized) or a constant c (cMaxDCAzToPVcut). A form with p1 = 0 is held
+//    as {p0, 0, 0}, the same as a constant c = p0 (equal when the record writes the two alike: a float option has
+//    digits a typed value may not, 0.10000000149 against 0.1, and they compare unequal, a stop, not a number let
+//    through);
 //  - the clusters, minITSnCls and minTPCnClsFound: a secondary born outside the inner ITS layers has fewer there;
-//  - the rapidity, cfgYAcceptance: the material a pion crosses grows with its angle;
-//  - the TOF requirement (cfgIsTOFChecked, from minPtTOFInPID): it keeps the tracks matched in the TOF, and a secondary
-//    is matched otherwise. The threshold only when the TOF is required: otherwise it selects nothing.
-// Not the pT threshold (cMinPionPtcut), which changes no fraction inside a pT bin, nor isGlobalTrackWoDCA, which is not
-// configurable, nor the PID: the rejection of the K and p hypotheses (pidHypothesesRejection) and where the TOF enters
-// it (the rest of PionTOFRule) read the PID signal at the track's momentum, the same for a pion wherever it was
-// born.
-struct PionTrackSelection {
+//  - the rapidity, cfgYAcceptance: the material a pion crosses grows with its angle.
+// Not the pT threshold (cMinPionPtcut), which changes nothing inside a pT bin, nor isGlobalTrackWoDCA, which is not
+// configurable. The TOF requirement, which keeps the tracks matched in the TOF, is the producer's TOF rule.
+struct PionTrackCuts {
   std::array<double, 3> maxDCAxy; // p0, p1, p2
   std::array<double, 3> maxDCAz;
   int minITSnCls;
   int minTPCnClsFound;
   double maxRapidity;
-  std::optional<double> tofRequiredFrom; // GeV/c; none when the TOF is not required
   // Exact, as PionTOFRule's: every value is read from the DPL text of a record by the same function, or written
   // from one and read back unchanged.
-  bool operator==(const PionTrackSelection&) const = default;
+  bool operator==(const PionTrackCuts&) const = default;
+};
+
+// What pion-track-producer does to the pions it passes on: its TOF rule and track cuts. The window efficiency and the
+// primary fraction (mc_correction_task, from the producer's histograms) are counted with it and without the window of
+// the correlation task, or with one that is not that MC's, so it is compared apart from the window.
+struct PionProducerSelection {
+  PionTOFRule tof;
+  // Absent only in a stamp written before 10 December 2026, which did not hold them: compared where both sides have
+  // them, and a warning otherwise (CorrelationTaskBase::RequirePairsSelection), so that the files already produced stay
+  // readable. A record always has them.
+  std::optional<PionTrackCuts> cuts;
+  bool operator==(const PionProducerSelection&) const = default;
+};
+
+// The selection of the associated pion, as the options of a train make it (DESIGN_NOTES.md section 13, "The π"): the
+// n sigma window phiStrangeCorrelation counts it in, and what the producer whose tracks it reads does to them. The
+// facts, not their options: the producer's own pidTPCMax and pidTOFMax are arrays of its K/p rejection, not the
+// window, and the rule is told by the name of the threshold's option (O2Physics renamed it when its meaning changed).
+// What is counted holds the selection of the device that counted it, so it is stamped next to it
+// (TrainConfig::WritePionSelection) and the correlation tasks compare it with that of their pairs.
+struct PionSelection {
+  std::optional<PionNSigmaWindow> window; // absent when selectPionInSigRegion is off: every pion the producer passed is counted
+  PionProducerSelection producer;
+  // Exact, as Range's: every value is read from the DPL text of a record by the same function, or written from one
+  // as a double and read back unchanged.
+  bool operator==(const PionSelection&) const = default;
 };
 
 // The pions of pion-track-producer as it fills them for the window efficiency (DESIGN_NOTES.md section 13, "The ε_win
@@ -390,12 +413,10 @@ struct PionWindowInputs {
 };
 
 // The reconstructed true pions of pion-track-producer by origin, for the fraction of the primary ones (DESIGN_NOTES.md
-// section 13, "The π"): (pT, DCA_xy) after its whole selection, the n sigma window of the pairs excepted; with the
-// track selection they passed, when the record of the MC says it.
+// section 13, "The π"): (pT, DCA_xy) after its whole selection, the n sigma window of the pairs excepted.
 struct PrimaryFractionInputs {
-  PrimaryFractionInputs(std::unique_ptr<TH2> primary_, std::unique_ptr<TH2> weakDecay_, std::unique_ptr<TH2> material_,
-                        std::optional<PionTrackSelection> selection_)
-    : primary(std::move(primary_)), weakDecay(std::move(weakDecay_)), material(std::move(material_)), selection(selection_)
+  PrimaryFractionInputs(std::unique_ptr<TH2> primary_, std::unique_ptr<TH2> weakDecay_, std::unique_ptr<TH2> material_)
+    : primary(std::move(primary_)), weakDecay(std::move(weakDecay_)), material(std::move(material_))
   {
     // Added bin by bin in pT; DCA_xy is integrated whole, so its binning does not matter
     for (const TH2* h : {weakDecay.get(), material.get()})
@@ -403,7 +424,6 @@ struct PrimaryFractionInputs {
   }
 
   std::unique_ptr<TH2> primary, weakDecay, material;
-  std::optional<PionTrackSelection> selection;
 };
 
 // Structure to hold the loaded MC data in RAM

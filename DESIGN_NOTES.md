@@ -1961,13 +1961,13 @@ corrections block was checked*); the keys are in `README.md`. What is left of it
 of `mc_particles` (and its `producer_path`, shared with `nsigma_window`), divides the producer's `h2RecMCDCAxyPrimPi` by the sum of it, `h2RecMCDCAxySecWeakDecayPi` and
 `h2RecMCDCAxySecMaterialPi`, each projected on pT over every DCA_xy bin and merged onto the map's binning before the
 ratio, multiplicity-integrated (the histograms have no multiplicity axis), into `PrimFrac/MultBin/
-h1PiPrimaryFraction_<union>`; next to it, at `PrimFrac`, the producer's track selection from the MC record:
-its DCA cuts, its minimum numbers of ITS and TPC clusters, its rapidity window and whether it requires the TOF, and from which pT
-(`TrainConfig::WritePionTrackSelection`; why each, and why not the rest, at `AnalysisStructures::PionTrackSelection`).
+h1PiPrimaryFraction_<union>`; next to it, at `PrimFrac`, the selection of the producer from the MC record, without
+a window: its TOF rule and its track cuts, DCA, minimum numbers of ITS and TPC clusters, rapidity
+(`TrainConfig::WritePionSelection`; why each cut, and why not the rest, at `AnalysisStructures::PionTrackCuts`).
 A secondary born outside the inner ITS layers has fewer clusters there, so the cluster cuts change the fraction as the
 DCA cut does. The correlation tasks multiply the π spectrum by it, as by the purity, with
 `corrections.particles.Pi.primary_fraction` (`"source": "mc"`, `"mult": "integrated"`; `"data"` and `"binned"` stop
-the run), after comparing the stamp with the track selection of the producer of their pairs: different stops, not known
+the run), after comparing the stamp with the selection of the producer of their pairs: different stops, not known
 on either side warns. It is read from `corrections_file`, the MC without trigger, in all three consumers, NoPhi
 included (the owner, 9 December 2026), as the efficiencies are. Its error enters every bin of the spectrum, as the
 window efficiency's does, although it is one map for every class and every Δy limit, so correlated across them
@@ -1976,14 +1976,21 @@ uncertainty is how well the MC describes them, which the template fit on data is
 applied to those associated with a φ, the open question of `QUESTIONS_FOR_EXPERTS.md`. On LowIRae the secondaries are
 0.6 % of the selected true pions.
 
-**Not checked yet: the track cuts of the pion map, ε_win and the π purity (9 December 2026).** Their stamp,
-`TrainConfig::PionSelection`, holds the n sigma window and the producer's TOF rule only; the map is counted after the
-whole selection of the producer, so DCA, cluster or rapidity cuts that differ between the MC and the data change the
-efficiency with no error. Decided with the owner, as a step after the primary fraction: split the cuts out of
-`PionTrackSelection` into a `PionTrackCuts` (DCA, clusters, rapidity) that `PionSelection` holds next to the window and
-the TOF rule, compared whole for the map, ε_win and the purity; the primary fraction compares the cuts and the TOF
-requirement only, and `PionTrackSelection` goes. A stamp written before, without the cuts, gives a warning ("cuts not
-compared"), not a stop, so that the files already produced stay readable.
+**The track cuts in the pion selection (10 December 2026).** Until then the stamp of the pion map, ε_win and the π
+purity (`PionSelection`) held the n sigma window and the producer's TOF rule only, and the primary fraction had a stamp
+of its own with the track cuts; the map is counted after the whole selection of the producer, so DCA, cluster or
+rapidity cuts that differed between the MC and the data changed the efficiency with no error. Now `PionSelection`
+holds the window and the selection of the producer (`PionProducerSelection`: the TOF rule and the track cuts,
+`PionTrackCuts`), read from the record with the rest, and one stamp and one comparison (`CorrelationTaskBase::RequirePairsSelection`) serve all four: whole for ε_win
+and the purity, the producer's part (TOF rule and cuts) for the map, whose window is compared apart, and for the
+primary fraction, counted without a window. The primary fraction compares the whole TOF rule, where it compared the
+requirement alone: a stop that may not be needed, never a number let through, as for `minPtTOF`. A stamp written
+before, without the cuts, gives a warning and they are not compared (the owner, 10 December 2026), so that the files
+already produced stay readable; the primary fraction's of 9 December, in the layout it had, stops the run: re-run
+`mc_correction_task`. `mc_correction_task` stamps ε_win^MC and the primary fraction with the producer's part of the
+selection of the pion map, read from the same records: one producer is one device in a record, so the device at
+`producer_path` is only required to be a `pion-track-producer` (`TrainConfig::RequirePionProducersAt`), in
+`data_correction_task` as well.
 
 The Λ needs a feed-down correction that the framework does not have. The histograms it needs were added to
 the O2Physics task in #18061 ("Added necessary histograms for Lambda feeddown"); nothing reads them here yet.

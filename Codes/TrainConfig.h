@@ -540,27 +540,12 @@ inline std::optional<Sourced<PhiMassWindows>> OnlinePhiMassWindows(const std::ve
   return SameOnAllDevices(devices, [](const Device& device) { return OnlinePhiMassWindows(device); }, DescribePhiMassWindows, "the phi mass windows", errCtx);
 }
 
-// The selection of the associated pion, as the options of a train make it (DESIGN_NOTES.md section 13, "The π"): the
-// n sigma window phiStrangeCorrelation counts it in, and the TOF rule of pion-track-producer, whose tracks it reads.
-// The facts, not their options: the producer's own pidTPCMax and pidTOFMax are arrays of its K/p rejection, not the
-// window, and the rule is told by the name of the threshold's option (O2Physics renamed it when its meaning changed).
-// A correction map holds the selection of the device that filled it, so mc_correction_task stamps it next to the pion
-// map and the correlation tasks compare it with that of their pairs
-// (CorrelationTaskBase::CheckPionWindowCorrectedOnce). Two parts (AnalysisStructures, where the window efficiency's
-// inputs carry them), because they come apart: the window is the correlation task's and is switched off in the MC of
-// the maps, while the producer's rule holds in every production, and the window efficiency (mc_correction_task, from
-// the producer's histograms) is counted with the rule of its MC and a window that is not that MC's.
 using AnalysisStructures::PionNSigmaWindow;
+using AnalysisStructures::PionProducerSelection;
+using AnalysisStructures::PionSelection;
 using AnalysisStructures::PionTOFRule;
-using AnalysisStructures::PionTrackSelection;
+using AnalysisStructures::PionTrackCuts;
 using AnalysisStructures::TOFInPID;
-struct PionSelection {
-  std::optional<PionNSigmaWindow> window; // absent when selectPionInSigRegion is off: every pion the producer passed is counted
-  PionTOFRule tof;
-  // Exact, as Range's: every value is read from the DPL text of a record by the same function, or written from one
-  // as a double and read back unchanged.
-  bool operator==(const PionSelection&) const = default;
-};
 
 inline const std::string kPionProducer{"pion-track-producer"};
 inline const std::string kCorrelationTask{"phi-strange-correlation"};
@@ -605,6 +590,35 @@ inline PionTOFRule ProducerTOFRule(const Device& producer, std::string_view errC
   return rule;
 }
 
+// The track cuts of 'producer', a pion-track-producer device: the options selectionPion reads, the DCA_z ones by
+// cfgIsDCAzParameterized. A parameterisation of other than three numbers stops the run: selectionPion reads at(0..2).
+inline PionTrackCuts ProducerTrackCuts(const Device& producer)
+{
+  const rapidjson::Value& options = *producer.options;
+  const std::string where = Source(producer);
+  auto parameters = [&](const char* key) {
+    const std::vector<double> values = JsonConfig::Dpl::RequireNumbers(options, key, where);
+    if (values.size() != 3) {
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' has {} values, where the producer reads p0 + p1 / pT^p2 from three.",
+                                           where, key, values.size()));
+    }
+    // p1 = 0 is the constant p0, whatever p2 says: held as {p0, 0, 0}, as cMaxDCAzToPVcut is
+    return std::array<double, 3>{values[0], values[1], values[1] == 0.0 ? 0.0 : values[2]};
+  };
+  auto number = [&](const char* key) { return JsonConfig::ToNumber(JsonConfig::RequireMember(options, key, where), key, where); };
+  const std::array<double, 3> maxDCAz = JsonConfig::Dpl::RequireBool(options, "cfgIsDCAzParameterized", where)
+                                          ? parameters("cMaxDCAzToPVPion")
+                                          : std::array<double, 3>{number("cMaxDCAzToPVcut"), 0.0, 0.0};
+  return {parameters("cMaxDCArToPVPion"), maxDCAz, static_cast<int>(number("minITSnCls")), static_cast<int>(number("minTPCnClsFound")),
+          number("cfgYAcceptance")};
+}
+
+// What 'producer', a pion-track-producer device, does to the pions: its TOF rule and track cuts.
+inline PionProducerSelection ProducerSelection(const Device& producer, std::string_view errCtx)
+{
+  return {ProducerTOFRule(producer, errCtx), ProducerTrackCuts(producer)};
+}
+
 // The pion producer of the pairs 'correlation', a phiStrangeCorrelation device, counted: the pion-track-producer of its
 // train.
 inline Device PairsPionProducer(const Device& correlation, std::string_view errCtx)
@@ -620,13 +634,12 @@ inline PionSelection OnlinePionSelection(const Device& correlation, std::string_
   RequireDeltaYvsDeltaPhi(correlation);
   const rapidjson::Value& options = *correlation.options;
   const std::string where = Source(correlation);
-  PionSelection selection{};
+  PionSelection selection{std::nullopt, ProducerSelection(PairsPionProducer(correlation, errCtx), errCtx)};
   if (JsonConfig::Dpl::RequireBool(options, "selectPionInSigRegion", where)) {
     selection.window = PionNSigmaWindow{
       JsonConfig::ToNumber(JsonConfig::RequireMember(options, "pidTPCMax", where), "pidTPCMax", where),
       JsonConfig::ToNumber(JsonConfig::RequireMember(options, "pidTOFMax", where), "pidTOFMax", where)};
   }
-  selection.tof = ProducerTOFRule(PairsPionProducer(correlation, errCtx), errCtx);
   return selection;
 }
 
@@ -678,93 +691,46 @@ inline std::string DescribeTOFRule(const PionTOFRule& tof)
   return std::format("{}; {}", required, rule);
 }
 
-// For the messages: "|nσ_TPC| < 3, |nσ_TOF| < 3 where the TOF is used; TOF required from 0.5 GeV/c; the TOF in the PID
-// from 0.5 GeV/c (minPtTOFInPID)".
 // For the messages: "n sigma window |nσ_TPC| < 3, ...", or "no n sigma window (selectPionInSigRegion off)".
 inline std::string DescribeWindowOrNone(const std::optional<PionNSigmaWindow>& window)
 {
   return window ? std::format("n sigma window {}", DescribeWindow(*window)) : std::string("no n sigma window (selectPionInSigRegion off)");
 }
 
-inline std::string DescribePionSelection(const PionSelection& selection)
+// For the messages: "|DCA_xy| < 0.004000000189989805 + 0.013000000268220901 / pT^1 cm, |DCA_z| < 2 cm, at least 4 ITS
+// and 70 TPC clusters, |y| < 0.5": the values as the record writes them, the floats of the options at full precision,
+// which is what shows two selections apart.
+inline std::string DescribeTrackCuts(const PionTrackCuts& cuts)
 {
-  return std::format("{}; {}", DescribeWindowOrNone(selection.window), DescribeTOFRule(selection.tof));
+  auto form = [](const std::array<double, 3>& p) { return p[1] == 0.0 ? std::format("{}", p[0]) : std::format("{} + {} / pT^{}", p[0], p[1], p[2]); };
+  return std::format("|DCA_xy| < {} cm, |DCA_z| < {} cm, at least {} ITS and {} TPC clusters, |y| < {}", form(cuts.maxDCAxy),
+                     form(cuts.maxDCAz), cuts.minITSnCls, cuts.minTPCnClsFound, cuts.maxRapidity);
 }
 
-namespace Detail
+// For the messages, the producer's part: "TOF required from 0.5 GeV/c; the TOF in the PID from 0.5 GeV/c
+// (minPtTOFInPID); |DCA_xy| < ...".
+inline std::string DescribeProducerSelection(const PionProducerSelection& producer)
 {
-// The devices at 'producerPath' in every record (Devices), each required to be a pion-track-producer: a device there that
-// is not one stops the run, since its histograms are not the pions'.
-inline std::vector<Device> PionProducersAt(const std::vector<Record>& records, std::string_view producerPath, std::string_view errCtx)
+  return std::format("{}; {}", DescribeTOFRule(producer.tof),
+                     producer.cuts ? DescribeTrackCuts(*producer.cuts) : std::string("track cuts not stamped"));
+}
+
+// For the messages: "n sigma window |nσ_TPC| < 3, ...; TOF required from 0.5 GeV/c; ...".
+inline std::string DescribePionSelection(const PionSelection& selection)
 {
-  std::vector<Device> producers = Devices(records, producerPath, errCtx);
-  for (const Device& device : producers) {
+  return std::format("{}; {}", DescribeWindowOrNone(selection.window), DescribeProducerSelection(selection.producer));
+}
+
+// That the devices at 'producerPath' (a path of the input, so the device of that name, or of that wagon) in every record
+// (Devices) are pion-track-producers: a device there that is not one stops the run, since its histograms are not the
+// pions'. Its selection is that of the pairs' producer (PairsPionProducer) in the same records: one producer is one
+// device in a record (Detail::FindInAnyWagon), so it needs no reading of its own.
+inline void RequirePionProducersAt(const std::vector<Record>& records, std::string_view producerPath, std::string_view errCtx)
+{
+  for (const Device& device : Devices(records, producerPath, errCtx)) {
     if (device.name != kPionProducer)
       throw std::runtime_error(std::format("[FATAL] {}: '{}' names {}, not {}.", errCtx, producerPath, Source(device), kPionProducer));
   }
-  return producers;
-}
-} // namespace Detail
-
-// The TOF rule of the pion producer whose histograms are at 'producerPath' (a path of the input, so the device of that
-// name, or of that wagon), the same on every record (SameOnAllDevices); empty without records.
-inline std::optional<Sourced<PionTOFRule>> PionTOFRuleAt(const std::vector<Record>& records,
-                                                         std::string_view producerPath, std::string_view errCtx)
-{
-  return SameOnAllDevices(Detail::PionProducersAt(records, producerPath, errCtx), [&](const Device& device) { return ProducerTOFRule(device, errCtx); }, DescribeTOFRule, "the TOF rule of the pion producer", errCtx);
-}
-
-// The track selection of 'producer', a pion-track-producer device (AnalysisStructures::PionTrackSelection): the options
-// selectionPion reads, the DCA_z ones by cfgIsDCAzParameterized. A parameterisation of other than three numbers stops
-// the run: selectionPion reads at(0..2).
-inline PionTrackSelection ProducerTrackSelection(const Device& producer, std::string_view errCtx)
-{
-  const rapidjson::Value& options = *producer.options;
-  const std::string where = Source(producer);
-  auto parameters = [&](const char* key) {
-    const std::vector<double> values = JsonConfig::Dpl::RequireNumbers(options, key, where);
-    if (values.size() != 3) {
-      throw std::runtime_error(std::format("[FATAL] {}: '{}' has {} values, where the producer reads p0 + p1 / pT^p2 from three.",
-                                           where, key, values.size()));
-    }
-    // p1 = 0 is the constant p0, whatever p2 says: held as {p0, 0, 0}, as cMaxDCAzToPVcut is
-    return std::array<double, 3>{values[0], values[1], values[1] == 0.0 ? 0.0 : values[2]};
-  };
-  auto number = [&](const char* key) { return JsonConfig::ToNumber(JsonConfig::RequireMember(options, key, where), key, where); };
-  const std::array<double, 3> maxDCAz = JsonConfig::Dpl::RequireBool(options, "cfgIsDCAzParameterized", where)
-                                          ? parameters("cMaxDCAzToPVPion")
-                                          : std::array<double, 3>{number("cMaxDCAzToPVcut"), 0.0, 0.0};
-  const PionTOFRule rule = ProducerTOFRule(producer, errCtx);
-  return {parameters("cMaxDCArToPVPion"), maxDCAz, static_cast<int>(number("minITSnCls")), static_cast<int>(number("minTPCnClsFound")),
-          number("cfgYAcceptance"), rule.tofRequired ? std::optional(rule.minPtTOF) : std::nullopt};
-}
-
-// For the messages: "|DCA_xy| < 0.004000000189989805 + 0.013000000268220901 / pT^1 cm, |DCA_z| < 2 cm, at least 4 ITS
-// and 70 TPC clusters, |y| < 0.5, TOF required from 0.5 GeV/c": the values as the record writes them, the floats of the
-// options at full precision, which is what shows two selections apart.
-inline std::string DescribeTrackSelection(const PionTrackSelection& selection)
-{
-  auto form = [](const std::array<double, 3>& p) { return p[1] == 0.0 ? std::format("{}", p[0]) : std::format("{} + {} / pT^{}", p[0], p[1], p[2]); };
-  return std::format("|DCA_xy| < {} cm, |DCA_z| < {} cm, at least {} ITS and {} TPC clusters, |y| < {}, {}", form(selection.maxDCAxy),
-                     form(selection.maxDCAz), selection.minITSnCls, selection.minTPCnClsFound, selection.maxRapidity,
-                     selection.tofRequiredFrom ? std::format("TOF required from {} GeV/c", *selection.tofRequiredFrom) : std::string("TOF not required"));
-}
-
-// The track selection of the pion producer whose histograms are at 'producerPath', the same on every record
-// (SameOnAllDevices); empty without records.
-inline std::optional<Sourced<PionTrackSelection>> PionTrackSelectionAt(const std::vector<Record>& records, std::string_view producerPath,
-                                                                       std::string_view errCtx)
-{
-  return SameOnAllDevices(Detail::PionProducersAt(records, producerPath, errCtx), [&](const Device& device) { return ProducerTrackSelection(device, errCtx); }, DescribeTrackSelection, "the track selection of the pion producer", errCtx);
-}
-
-// The track selection of the pions the correlation devices 'correlations' counted: that of the pion producer of each
-// one's train, the same for all (SameOnAllDevices); empty without devices.
-inline std::optional<Sourced<PionTrackSelection>> PairsPionTrackSelection(const std::vector<Device>& correlations, std::string_view errCtx)
-{
-  return SameOnAllDevices(
-    correlations, [&](const Device& correlation) { return ProducerTrackSelection(PairsPionProducer(correlation, errCtx), errCtx); },
-    DescribeTrackSelection, "the track selection of the pion producer", errCtx);
 }
 
 // The selection of the pion counted by every device, the same for all of them (SameOnAllDevices); empty without devices
@@ -773,18 +739,29 @@ inline std::optional<Sourced<PionSelection>> OnlinePionSelection(const std::vect
   return SameOnAllDevices(devices, [&](const Device& device) { return OnlinePionSelection(device, errCtx); }, DescribePionSelection, "the selection of the pion", errCtx);
 }
 
-// A pion selection stamped next to what was counted with it: in Corrections.root (MCCorrectionTask), at IONames::OnlineSelectionPath
-// the selection the pion map was counted with online, at IONames::CorrectionStampPath the window ε_win^MC was
-// counted in and the producer's rule of its MC; in Purity.root (DataCorrectionTask, pion_window), at
-// IONames::CorrectionStampPath, the selection of the pairs whose window ε_win was fitted for. The correlation tasks
-// read them back and compare them with the selection of their pairs (CorrelationTaskBase::CheckPionWindowCorrectedOnce).
-// One TParameter per fact, named here, next to their writer and reader.
+// A pion selection stamped next to what was counted with it: in Corrections.root (MCCorrectionTask), at
+// IONames::OnlineSelectionPath the selection the pion map was counted with online, and at IONames::CorrectionStampPath
+// the producer's part of it, whose histograms ε_win^MC and the primary fraction were counted from, with the window of
+// ε_win^MC; in Purity.root (DataCorrectionTask, pion_window), at IONames::CorrectionStampPath, the selection of the
+// pairs whose window ε_win was fitted for. The correlation tasks read them back and compare them with the selection of
+// their pairs (CorrelationTaskBase::RequirePairsSelection). One TParameter per fact, named here, next to their writer
+// and reader.
 inline const std::string kStampPionNSigmaWindow{"NSigmaWindow"};
 inline const std::string kStampPionTPCMax{"NSigmaTPCMax"};
 inline const std::string kStampPionTOFMax{"NSigmaTOFMax"};
 inline const std::string kStampPionTOFRequired{"TOFRequired"};
 inline const std::string kStampPionMinPtTOF{"MinPtTOF"};
 inline const std::string kStampPionTOFInPID{"TOFInPID"}; // until 1 December 2026 TOFInPIDFromMinPt, a bool
+// The track cuts, since 10 December 2026: MaxDCAxyP0 ... MaxDCAzP2, MinITSnCls, MinTPCnClsFound, MaxRapidity
+inline const std::string kStampMaxDCAxy{"MaxDCAxy"};
+inline const std::string kStampMaxDCAz{"MaxDCAz"};
+inline const std::string kStampMinITSnCls{"MinITSnCls"};
+inline const std::string kStampMinTPCnClsFound{"MinTPCnClsFound"};
+inline const std::string kStampMaxRapidity{"MaxRapidity"};
+namespace Detail
+{
+inline std::string DCAStampName(const std::string& form, int i) { return std::format("{}P{}", form, i); }
+} // namespace Detail
 
 // The maxima only with the window, which they belong to.
 inline void WritePionSelection(TDirectory* file, const std::vector<std::string>& path, const PionSelection& selection)
@@ -795,15 +772,24 @@ inline void WritePionSelection(TDirectory* file, const std::vector<std::string>&
     RootIO::WriteParameter(dir, kStampPionTPCMax, selection.window->tpcMax);
     RootIO::WriteParameter(dir, kStampPionTOFMax, selection.window->tofMax);
   }
-  RootIO::WriteParameter(dir, kStampPionTOFRequired, selection.tof.tofRequired);
-  RootIO::WriteParameter(dir, kStampPionMinPtTOF, selection.tof.minPtTOF);
-  RootIO::WriteParameter(dir, kStampPionTOFInPID, static_cast<int>(selection.tof.tofInPID));
+  const PionProducerSelection& producer = selection.producer;
+  RootIO::WriteParameter(dir, kStampPionTOFRequired, producer.tof.tofRequired);
+  RootIO::WriteParameter(dir, kStampPionMinPtTOF, producer.tof.minPtTOF);
+  RootIO::WriteParameter(dir, kStampPionTOFInPID, static_cast<int>(producer.tof.tofInPID));
+  if (producer.cuts) {
+    for (int i : {0, 1, 2}) {
+      RootIO::WriteParameter(dir, Detail::DCAStampName(kStampMaxDCAxy, i), producer.cuts->maxDCAxy[i]);
+      RootIO::WriteParameter(dir, Detail::DCAStampName(kStampMaxDCAz, i), producer.cuts->maxDCAz[i]);
+    }
+    RootIO::WriteParameter(dir, kStampMinITSnCls, producer.cuts->minITSnCls);
+    RootIO::WriteParameter(dir, kStampMinTPCnClsFound, producer.cuts->minTPCnClsFound);
+    RootIO::WriteParameter(dir, kStampMaxRapidity, producer.cuts->maxRapidity);
+  }
 }
 
 namespace Detail
 {
-// A fact of a stamp already found (WritePionSelection, WritePionTrackSelection): missing, the stamp is not one they
-// wrote, and the run stops.
+// A fact of a stamp already found (WritePionSelection): missing, the stamp is not one it wrote, and the run stops.
 template <class T>
 T RequireFact(TDirectory* dir, const std::string& name, std::string_view where, std::string_view writer, std::string_view errCtx)
 {
@@ -816,73 +802,41 @@ T RequireFact(TDirectory* dir, const std::string& name, std::string_view where, 
 } // namespace Detail
 
 // The selection WritePionSelection wrote at 'path', or nullopt when there is none: a file from before the stamps, or
-// from an MC input without a train configuration. 'where' names the file in the messages, 'writer' the task to re-run.
+// from an MC input without a train configuration. Without the track cuts when written before them. Facts without
+// NSigmaWindow are a stamp it did not write (the primary fraction's of 9 December 2026), and the run stops. 'where'
+// names the file in the messages, 'writer' the task to re-run.
 inline std::optional<PionSelection> ReadPionSelection(TDirectory* file, const std::vector<std::string>& path, std::string_view where,
                                                       std::string_view writer, std::string_view errCtx)
 {
   TDirectory* dir = RootIO::FindPath(file, path);
   const std::optional<bool> hasWindow = RootIO::TryReadParameter<bool>(dir, kStampPionNSigmaWindow, where, errCtx);
-  if (!hasWindow)
+  if (!hasWindow) {
+    if (RootIO::TryReadParameter<bool>(dir, kStampPionTOFRequired, where, errCtx)) {
+      throw std::runtime_error(std::format("[FATAL] {}: {} has a pion selection stamped without '{}', in a layout it no longer reads. Re-run {}.",
+                                           errCtx, where, kStampPionNSigmaWindow, writer));
+    }
     return std::nullopt;
+  }
   PionSelection selection{};
   if (*hasWindow) {
     selection.window = PionNSigmaWindow{Detail::RequireFact<double>(dir, kStampPionTPCMax, where, writer, errCtx),
                                         Detail::RequireFact<double>(dir, kStampPionTOFMax, where, writer, errCtx)};
   }
-  selection.tof.tofRequired = Detail::RequireFact<bool>(dir, kStampPionTOFRequired, where, writer, errCtx);
-  selection.tof.minPtTOF = Detail::RequireFact<double>(dir, kStampPionMinPtTOF, where, writer, errCtx);
-  selection.tof.tofInPID = AnalysisStructures::ToTOFInPID(Detail::RequireFact<int>(dir, kStampPionTOFInPID, where, writer, errCtx),
-                                                          std::format("{}: '{}' in {} (re-run {})", errCtx, kStampPionTOFInPID, where, writer));
-  return selection;
-}
-
-// The track selection a primary fraction was counted with, stamped next to it by mc_correction_task
-// (IONames::CorrectionStampPath), for the correlation tasks to compare with that of their pairs
-// (CorrelationTaskBase::CheckPrimaryFractionSelection). One TParameter per value, MaxDCAxyP0 ... MaxDCAzP2, MinITSnCls,
-// MinTPCnClsFound, MaxRapidity, TOFRequired, and MinPtTOF when it is.
-inline const std::string kStampMaxDCAxy{"MaxDCAxy"};
-inline const std::string kStampMaxDCAz{"MaxDCAz"};
-inline const std::string kStampMinITSnCls{"MinITSnCls"};
-inline const std::string kStampMinTPCnClsFound{"MinTPCnClsFound"};
-inline const std::string kStampMaxRapidity{"MaxRapidity"};
-namespace Detail
-{
-inline std::string DCAStampName(const std::string& form, int i) { return std::format("{}P{}", form, i); }
-} // namespace Detail
-
-inline void WritePionTrackSelection(TDirectory* file, const std::vector<std::string>& path, const PionTrackSelection& selection)
-{
-  TDirectory* dir = RootIO::MakePath(file, path);
-  for (int i : {0, 1, 2}) {
-    RootIO::WriteParameter(dir, Detail::DCAStampName(kStampMaxDCAxy, i), selection.maxDCAxy[i]);
-    RootIO::WriteParameter(dir, Detail::DCAStampName(kStampMaxDCAz, i), selection.maxDCAz[i]);
+  PionTOFRule& tof = selection.producer.tof;
+  tof.tofRequired = Detail::RequireFact<bool>(dir, kStampPionTOFRequired, where, writer, errCtx);
+  tof.minPtTOF = Detail::RequireFact<double>(dir, kStampPionMinPtTOF, where, writer, errCtx);
+  tof.tofInPID = AnalysisStructures::ToTOFInPID(Detail::RequireFact<int>(dir, kStampPionTOFInPID, where, writer, errCtx),
+                                                std::format("{}: '{}' in {} (re-run {})", errCtx, kStampPionTOFInPID, where, writer));
+  if (RootIO::TryReadParameter<double>(dir, Detail::DCAStampName(kStampMaxDCAxy, 0), where, errCtx)) {
+    PionTrackCuts& cuts = selection.producer.cuts.emplace();
+    for (int i : {0, 1, 2}) {
+      cuts.maxDCAxy[i] = Detail::RequireFact<double>(dir, Detail::DCAStampName(kStampMaxDCAxy, i), where, writer, errCtx);
+      cuts.maxDCAz[i] = Detail::RequireFact<double>(dir, Detail::DCAStampName(kStampMaxDCAz, i), where, writer, errCtx);
+    }
+    cuts.minITSnCls = Detail::RequireFact<int>(dir, kStampMinITSnCls, where, writer, errCtx);
+    cuts.minTPCnClsFound = Detail::RequireFact<int>(dir, kStampMinTPCnClsFound, where, writer, errCtx);
+    cuts.maxRapidity = Detail::RequireFact<double>(dir, kStampMaxRapidity, where, writer, errCtx);
   }
-  RootIO::WriteParameter(dir, kStampMinITSnCls, selection.minITSnCls);
-  RootIO::WriteParameter(dir, kStampMinTPCnClsFound, selection.minTPCnClsFound);
-  RootIO::WriteParameter(dir, kStampMaxRapidity, selection.maxRapidity);
-  RootIO::WriteParameter(dir, kStampPionTOFRequired, selection.tofRequiredFrom.has_value());
-  if (selection.tofRequiredFrom)
-    RootIO::WriteParameter(dir, kStampPionMinPtTOF, *selection.tofRequiredFrom);
-}
-
-// The selection WritePionTrackSelection wrote at 'path', or nullopt when there is none (an MC input without a train
-// configuration). 'where' names the file in the messages, 'writer' the task to re-run.
-inline std::optional<PionTrackSelection> ReadPionTrackSelection(TDirectory* file, const std::vector<std::string>& path, std::string_view where,
-                                                                std::string_view writer, std::string_view errCtx)
-{
-  TDirectory* dir = RootIO::FindPath(file, path);
-  if (!RootIO::TryReadParameter<double>(dir, Detail::DCAStampName(kStampMaxDCAxy, 0), where, errCtx))
-    return std::nullopt;
-  PionTrackSelection selection{};
-  for (int i : {0, 1, 2}) {
-    selection.maxDCAxy[i] = Detail::RequireFact<double>(dir, Detail::DCAStampName(kStampMaxDCAxy, i), where, writer, errCtx);
-    selection.maxDCAz[i] = Detail::RequireFact<double>(dir, Detail::DCAStampName(kStampMaxDCAz, i), where, writer, errCtx);
-  }
-  selection.minITSnCls = Detail::RequireFact<int>(dir, kStampMinITSnCls, where, writer, errCtx);
-  selection.minTPCnClsFound = Detail::RequireFact<int>(dir, kStampMinTPCnClsFound, where, writer, errCtx);
-  selection.maxRapidity = Detail::RequireFact<double>(dir, kStampMaxRapidity, where, writer, errCtx);
-  if (Detail::RequireFact<bool>(dir, kStampPionTOFRequired, where, writer, errCtx))
-    selection.tofRequiredFrom = Detail::RequireFact<double>(dir, kStampPionMinPtTOF, where, writer, errCtx);
   return selection;
 }
 

@@ -485,17 +485,16 @@ class DataCorrectionTask : public IAnalysisTask
     // both windows: the two samples the fits describe. With the TOF not required, the pions without it would be
     // counted above the threshold in the TPC window alone, and no fit here describes them; with the old rule, the TOF
     // would be in the PID of the pions that have it at any pT.
-    const AnalysisStructures::PionTOFRule& rule = selection->value.tof;
+    const AnalysisStructures::PionTOFRule& rule = selection->value.producer.tof;
     if (!rule.tofRequired || rule.tofInPID != AnalysisStructures::TOFInPID::FromMinPt) {
       throw std::runtime_error(std::format(
         "[FATAL] {}: the window efficiency from the data needs the TOF required and in "
         "the PID from one threshold (cfgIsTOFChecked on, minPtTOFInPID): {} ({}).",
         ctx, TrainConfig::DescribeTOFRule(rule), selection->source));
     }
-    // That producer_path names the pion producer. Its rule needs no comparison with the selection's, as in
-    // mc_correction_task: both are read from the same records, where one producer is one device
-    // (TrainConfig::Detail::FindInAnyWagon).
-    (void)TrainConfig::PionTOFRuleAt(records, producerPath, ctx);
+    // The selection of the producer at producer_path is that of the pairs, read from the same records, as in
+    // mc_correction_task.
+    TrainConfig::RequirePionProducersAt(records, producerPath, ctx);
     Logger::Info("{}: Window efficiency of the pion for the pairs counted with: {} ({}).", GetName(),
                  TrainConfig::DescribePionSelection(selection->value), selection->source);
 

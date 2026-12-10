@@ -211,28 +211,23 @@ class MCCorrectionTask : public IAnalysisTask
       multBinning = globalCfgs.ResolveMultBinning(data.h3MCGen->GetXaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
       globalCfgs.ResolvePtBinning(name, data.h3MCGen->GetYaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
 
+      // The producer whose histograms ε_win^MC and the primary fraction are counted from is the pion map's, in the same
+      // records: its selection, stamped next to both for the correlation tasks to compare with their pairs', is that of
+      // the map (TrainConfig::RequirePionProducersAt).
+      if (producerPath)
+        TrainConfig::RequirePionProducersAt(input.records, *producerPath, std::format("{}.producer_path", ctx));
+
       // The window efficiency ε_win^MC (DESIGN_NOTES.md section 13, "The ε_win design"), from the producer's histograms
       // of the same input. Its window is declared here and not read from the MC wagon, whose pidTPCMax and pidTOFMax act
       // on nothing with selectPionInSigRegion off; it is stamped, and the correlation tasks compare it with their pairs'.
-      // The producer's TOF rule is that MC's, read from the record of the device whose histograms are read: without a
-      // record, which pions use the TOF is not known.
+      // The producer's TOF rule is that MC's: without a record, which pions use the TOF is not known.
       if (windowNode) {
         const std::string wctx = std::format("{}.nsigma_window", ctx);
-        const auto rule = TrainConfig::PionTOFRuleAt(input.records, *producerPath, wctx);
-        if (!rule) {
+        if (!pionSelection) {
           throw std::runtime_error(std::format(
             "[FATAL] {}: the window efficiency needs the producer's TOF rule, from the train "
             "configuration of '{}', which has none.",
             wctx, particleInputFile));
-        }
-        // The pion map and the window efficiency are stamped each with its rule: read twice, from the device of the
-        // correlation task and from that of the histograms, they must be one.
-        if (pionSelection && pionSelection->value.tof != rule->value) {
-          throw std::runtime_error(std::format(
-            "[FATAL] {}: the pion producer of the histograms ({}: {}) is not the one of the "
-            "pion map ({}: {}).",
-            wctx, rule->source, TrainConfig::DescribeTOFRule(rule->value), pionSelection->source,
-            TrainConfig::DescribeTOFRule(pionSelection->value.tof)));
         }
         auto requirePositive = [&](const char* key) {
           const double max = JsonConfig::RequireDouble(*windowNode, key, wctx);
@@ -243,26 +238,21 @@ class MCCorrectionTask : public IAnalysisTask
         data.window.emplace(
           RootIO::GetUniqueOrThrow<THnSparseF>(input.file.get(), std::format("{}h4RecMCPionTPCTOFnSigma", *producerPath), GetName()),
           RootIO::GetUniqueOrThrow<TH3F>(input.file.get(), std::format("{}h3RecMCPionTPCnSigmaNoTOF", *producerPath), GetName()),
-          AnalysisStructures::PionNSigmaWindow{requirePositive("tpc_max"), requirePositive("tof_max")}, rule->value, wctx);
-        Logger::Info("{}: Window efficiency of {} counted in {}, with {} ({}).", GetName(), name,
-                     TrainConfig::DescribeWindow(data.window->window), TrainConfig::DescribeTOFRule(rule->value), rule->source);
+          AnalysisStructures::PionNSigmaWindow{requirePositive("tpc_max"), requirePositive("tof_max")}, pionSelection->value.producer.tof, wctx);
+        Logger::Info("{}: Window efficiency of {} counted in {}.", GetName(), name, TrainConfig::DescribeWindow(data.window->window));
       }
 
       // The primary fraction (DESIGN_NOTES.md section 13, "The π"), from the producer's histograms of the true pions by
-      // origin, in the same input. It holds for the track selection they passed, read from the record of the producer
-      // and stamped, for the correlation tasks to compare with their pairs'; without a record it is written unstamped.
+      // origin, in the same input. It holds for the selection of that producer; without a record it is written unstamped.
       if (primaryFraction) {
-        const auto selection = TrainConfig::PionTrackSelectionAt(input.records, *producerPath, std::format("{}.primary_fraction", ctx));
         auto read = [&](const char* origin) {
           return RootIO::GetUniqueOrThrow<TH2F>(input.file.get(), std::format("{}h2RecMCDCAxy{}Pi", *producerPath, origin), GetName());
         };
-        data.primaryFraction.emplace(read("Prim"), read("SecWeakDecay"), read("SecMaterial"), selection ? std::optional(selection->value) : std::nullopt);
-        if (selection) {
-          Logger::Info("{}: Primary fraction of {} counted with {} ({}).", GetName(), name, TrainConfig::DescribeTrackSelection(selection->value), selection->source);
-        } else {
+        data.primaryFraction.emplace(read("Prim"), read("SecWeakDecay"), read("SecMaterial"));
+        if (!pionSelection) {
           Logger::Warn(
-            "{}: the track selection the primary fraction of {} is counted with is not known (no train configuration for "
-            "'{}'): it is not stamped, and the correlation tasks cannot compare it with that of their pairs.",
+            "{}: the selection the primary fraction of {} is counted with is not known (no train configuration for '{}'): "
+            "it is not stamped, and the correlation tasks cannot compare it with that of their pairs.",
             GetName(), name, particleInputFile);
         }
       }
@@ -517,12 +507,15 @@ class MCCorrectionTask : public IAnalysisTask
       TrainConfig::WritePionSelection(outputFile.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, "Pi"), pionSelection->value);
     }
     for (const auto& data : dataCollection) {
+      // ε_win^MC with its window and the selection of its producer, which a window efficiency always has (Init); the
+      // primary fraction with that selection, counted without a window, when known
       if (data.window) {
         TrainConfig::WritePionSelection(outputFile.get(), IONames::CorrectionStampPath(globalCfgs.binningName, IONames::CorrectionMap::WindowEfficiency),
-                                        {data.window->window, data.window->rule});
+                                        {data.window->window, pionSelection->value.producer});
       }
-      if (data.primaryFraction && data.primaryFraction->selection) {
-        TrainConfig::WritePionTrackSelection(outputFile.get(), IONames::CorrectionStampPath(globalCfgs.binningName, IONames::CorrectionMap::PrimaryFraction), *data.primaryFraction->selection);
+      if (data.primaryFraction && pionSelection) {
+        TrainConfig::WritePionSelection(outputFile.get(), IONames::CorrectionStampPath(globalCfgs.binningName, IONames::CorrectionMap::PrimaryFraction),
+                                        {std::nullopt, pionSelection->value.producer});
       }
     }
 

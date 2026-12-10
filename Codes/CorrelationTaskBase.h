@@ -318,14 +318,10 @@ class CorrelationTaskBase : public IAnalysisTask
   // Compared by CorrelationTask with the windows of its triggers.
   std::optional<TrainConfig::Sourced<TrainConfig::PhiMassWindows>> onlinePhiMassWindows;
   // The selection the pion pairs were counted with (CheckOnlineMassWindows), the same on every device read; read whenever
-  // the pion is analysed, since whatever corrects its window (the map, here or online, or the window efficiency) is
-  // compared with it (CheckPionWindowCorrectedOnce, CheckOnlinePionWindow). Empty when the pion is not analysed, when not
-  // known (no train configuration), or for generator-level containers.
+  // the pion is analysed, since what corrects it (the map, here or online, the window efficiency, the primary fraction)
+  // is compared with it (CheckPionWindowCorrectedOnce, CheckOnlinePionWindow, CheckPrimaryFractionSelection). Empty when
+  // the pion is not analysed, when not known (no train configuration), or for generator-level containers.
   std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> onlinePionSelection;
-  // The track selection of the pion producer of the pairs, the same on every device read; read only when the primary
-  // fraction is applied, which is compared with it (CheckPrimaryFractionSelection), since records older than the options
-  // it reads would stop the blocks that do not need it. Empty otherwise, or when not known.
-  std::optional<TrainConfig::Sourced<AnalysisStructures::PionTrackSelection>> onlinePionTrackSelection;
   std::vector<AnalysisStructures::LoadedAssocData> loadedDataCollection;
 
   // Read from the input files in Init(), never from the configuration
@@ -479,10 +475,41 @@ class CorrelationTaskBase : public IAnalysisTask
     }
   }
 
-  // The selection stamped at IONames::CorrectionStampPath of the map file of 'kind', which must be that of the
-  // pairs, known: what was counted in another window, or with another TOF rule, describes pions the pairs do not hold.
-  // The pion's window efficiency and its purity as counted are both stamped there, so it is compared once per file;
-  // 'what' is what asked.
+  // Which facts of a pion selection a stamp is compared on: all, or the producer's alone, its TOF rule and track cuts
+  // (the window of a pion map is RequireWindowCorrectedOnce's, and the primary fraction is counted without it)
+  enum class PionFacts { All,
+                         Producer };
+  // A pion selection stamped next to 'what' in the 'where', against that of the pairs, on 'facts'. Different, the run
+  // stops: it describes other pions than the pairs hold, by a few percent and silently ("The π"); 'remedy' says what to
+  // do. Track cuts not stamped (a file written before 10 December 2026): a warning, they are not compared, and re-running
+  // 'writer' stamps them.
+  void RequirePairsSelection(const TrainConfig::PionSelection& stamped, PionFacts facts, std::string_view what, std::string_view where,
+                             std::string_view writer, std::string_view remedy) const
+  {
+    const TrainConfig::PionSelection& pairs = onlinePionSelection->value;
+    TrainConfig::PionProducerSelection known = pairs.producer;
+    if (!stamped.producer.cuts)
+      known.cuts.reset();
+    const bool all = facts == PionFacts::All;
+    auto describe = [&](const TrainConfig::PionSelection& selection) {
+      return all ? TrainConfig::DescribePionSelection(selection) : TrainConfig::DescribeProducerSelection(selection.producer);
+    };
+    if (stamped.producer != known || (all && stamped.window != pairs.window)) {
+      throw std::runtime_error(std::format("[FATAL] {}: the {} of the {} was counted with\n  {}\nand the pairs with\n  {} ({}).\n{}",
+                                           GetName(), what, where, describe(stamped), describe(pairs), onlinePionSelection->source, remedy));
+    }
+    if (!stamped.producer.cuts) {
+      Logger::Warn(
+        "{}: the {} has the selection of the {} stamped without the track cuts (written before 10 December 2026): "
+        "they are not compared with those of the pairs. Re-run {}.",
+        GetName(), where, what, writer);
+    }
+    Logger::Info("{}: The {} was counted with the selection of the pairs: {}.", GetName(), what, describe(stamped));
+  }
+
+  // The selection stamped at IONames::CorrectionStampPath of the map file of 'kind', which must be that of the pairs,
+  // and known. The pion's window efficiency and its purity as counted are both stamped there, so it is compared once
+  // per file; 'what' is what asked.
   void RequirePairsPionSelection(MapFileKind kind, std::string_view what)
   {
     MapFile& from = MapFileOf(kind);
@@ -498,16 +525,9 @@ class CorrelationTaskBase : public IAnalysisTask
                                            GetName(), from.where, what, what,
                                            writer, purityFile ? "'pion_window'" : "'nsigma_window' in the pion's block"));
     }
-    if (*stamp != onlinePionSelection->value) {
-      throw std::runtime_error(std::format(
-        "[FATAL] {}: the {} of the {} was counted with\n  {}\nand the pairs with\n  {} ({}).\nIt describes the pions of the "
-        "pairs only if counted in their window, with their rule: {}",
-        GetName(), what, from.where, TrainConfig::DescribePionSelection(*stamp), TrainConfig::DescribePionSelection(onlinePionSelection->value),
-        onlinePionSelection->source,
-        purityFile ? std::format("run {} on the production of the pairs, whose train record gives the window.", writer)
-                   : std::format("set 'nsigma_window' of {} to the window of the pairs, on an MC whose pion-track-producer ran like that of the data.", writer)));
-    }
-    Logger::Info("{}: The {} was counted in the window of the pairs, with their TOF rule.", GetName(), what);
+    RequirePairsSelection(*stamp, PionFacts::All, what, from.where, writer,
+                          purityFile ? std::format("Run {} on the production of the pairs, whose train record gives the window.", writer)
+                                     : std::format("Set 'nsigma_window' of {} to the window of the pairs, on an MC whose pion-track-producer ran like that of the data.", writer));
     from.pionSelectionCompared = true;
   }
 
@@ -760,8 +780,6 @@ class CorrelationTaskBase : public IAnalysisTask
     // the online pion map
     CheckOnlineMassWindows(inputs.devices);
     CheckOnlineCorrections(inputs.devices, triggerPhi);
-    onlinePionTrackSelection = corrections && corrections->AppliesPrimaryFraction() ? TrainConfig::PairsPionTrackSelection(inputs.devices, GetName())
-                                                                                    : std::nullopt;
   }
 
   void LoadCorrectionsAndExtrapolation(const rapidjson::Value& taskConfig)
@@ -1037,8 +1055,8 @@ class CorrelationTaskBase : public IAnalysisTask
 
   // The pion map applied online, "corrections": null included: what it holds is told by its CCDB path
   // (TrainConfig::OnlinePionMapWindow), the same on every device read, and must correct the window of the pairs once
-  // with the window efficiency (RequireWindowCorrectedOnce). Its producer's TOF rule cannot be compared with the
-  // pairs': nothing of it reaches the train.
+  // with the window efficiency (RequireWindowCorrectedOnce). The selection of its producer (TOF rule and track cuts)
+  // cannot be compared with the pairs': nothing of it reaches the train.
   void CheckOnlinePionWindow(const std::vector<TrainConfig::Device>& devices) const
   {
     const auto mapWindow = TrainConfig::SameOnAllDevices(devices, TrainConfig::OnlinePionMapWindow, TrainConfig::DescribeWindowOrNone,
@@ -1047,16 +1065,16 @@ class CorrelationTaskBase : public IAnalysisTask
     RequireWindowCorrectedOnce(mapWindow.value, std::format("the pion map applied online ({}) holds, as its CCDB path says,", mapWindow.source),
                                corrections && corrections->AppliesWindowEfficiency());
     Logger::Warn(
-      "{}: the producer's TOF rule of the pion map applied online ({}) is not compared with that of the pairs: "
-      "nothing of it reaches the train.",
+      "{}: the selection of the producer (TOF rule and track cuts) of the pion map applied online ({}) is not compared "
+      "with that of the pairs: nothing of it reaches the train.",
       GetName(), mapWindow.source);
   }
 
   // The mass window each associated species was kept in online (TrainConfig::OnlineMassWindow), the same for every device
   // read, said in the log; compared with the purity windows by CorrelationTask (DESIGN_NOTES.md section 12). Generator-
   // level containers are filled without isAssocValid, so no window applies to them. The pion has none: its online cut
-  // is in n sigma, with the producer's TOF rule (TrainConfig::OnlinePionSelection), read here as well and compared with
-  // what corrects its window (CheckPionWindowCorrectedOnce, CheckOnlinePionWindow). The phi windows too, signal and sideband (TrainConfig::OnlinePhiMassWindows):
+  // is in n sigma, after the producer's TOF rule and track cuts (TrainConfig::OnlinePionSelection), read here as well and
+  // compared with what corrects it (onlinePionSelection). The phi windows too, signal and sideband (TrainConfig::OnlinePhiMassWindows):
   // the same on every device, or the pairs mix two selections, whichever task reads them; compared with the triggers
   // by CorrelationTask.
   void CheckOnlineMassWindows(const std::vector<TrainConfig::Device>& devices)
@@ -1132,10 +1150,10 @@ class CorrelationTaskBase : public IAnalysisTask
   // What this block applies to the pion, against the selection of its pairs, each read through the stamp written next
   // to it:
   //  - the window efficiency, from the file of its source (mc_correction_task's corrections file, or
-  //    data_correction_task's purity file): counted in the window of the pairs, with their producer's TOF rule
-  //    (RequirePairsPionSelection);
+  //    data_correction_task's purity file): counted in the window of the pairs, with the selection of their producer
+  //    (TOF rule and track cuts, RequirePairsPionSelection);
   //  - the pion map, from the corrections file: the window corrected once (RequireWindowCorrectedOnce), and the
-  //    producer's TOF rule of the pairs. A map with another selection corrects pairs it did not count, by a few percent
+  //    selection of the pairs' producer. A map with another selection corrects pairs it did not count, by a few percent
   //    and silently ("The π").
   // Each file is opened when what it holds is applied. A fact not known (no train configuration, a file from before the
   // stamps) is a warning without the window efficiency, and nothing is compared; with it, the run stops, since nothing
@@ -1185,48 +1203,35 @@ class CorrelationTaskBase : public IAnalysisTask
         return;
       }
       RequireWindowCorrectedOnce(mapSelection->window, std::format("the pion map of the {} was counted with", mapFile.where), pi.windowEfficiency.has_value());
-      if (mapSelection->tof != pairs.tof) {
-        throw std::runtime_error(std::format(
-          "[FATAL] {}: the pion map of the {} was counted with the producer's rule\n  {}\nand the pairs with\n  {} ({}).\n"
-          "Re-run mc_correction_task on an MC production whose pion-track-producer ran like that of the data (DESIGN_NOTES.md section "
-          "13, \"The π\").",
-          GetName(), mapFile.where, TrainConfig::DescribeTOFRule(mapSelection->tof),
-          TrainConfig::DescribeTOFRule(pairs.tof), onlinePionSelection->source));
-      }
+      RequirePairsSelection(*mapSelection, PionFacts::Producer, "pion map", mapFile.where, WriterOf(mapFileKind),
+                            "Re-run mc_correction_task on an MC production whose pion-track-producer ran like that of the data "
+                            "(DESIGN_NOTES.md section 13, \"The π\").");
     }
   }
 
-  // The primary fraction holds for the track selection it was counted with (DESIGN_NOTES.md section 13, "The π"): the
-  // secondaries are what the DCA cut removes, have fewer clusters, and are matched in the TOF otherwise. Its stamp in
-  // 'file', the one it is read from, against the selection of the producer of the pairs (onlinePionTrackSelection):
-  // different, the run stops; not known on either side (no train configuration, of the pairs or of the input of the
-  // file), a warning, and nothing is compared.
+  // The primary fraction holds for the selection of the producer it was counted from (DESIGN_NOTES.md section 13, "The
+  // π"): the secondaries are what the DCA cut removes, have fewer clusters, and are matched in the TOF otherwise. Its
+  // stamp in 'file', the one it is read from, against the selection of the pairs (RequirePairsSelection); not known on
+  // either side (no train configuration, of the pairs or of the input of the file), a warning, and nothing is compared.
   void CheckPrimaryFractionSelection(MapFileKind file)
   {
     const MapFile& mapFile = MapFileOf(file);
-    const std::optional<AnalysisStructures::PionTrackSelection> stamped = TrainConfig::ReadPionTrackSelection(
+    const std::optional<TrainConfig::PionSelection> stamped = TrainConfig::ReadPionSelection(
       mapFile.file.get(), IONames::CorrectionStampPath(globalCfgs.binningName, IONames::CorrectionMap::PrimaryFraction), mapFile.where, WriterOf(file), GetName());
-    if (!stamped || !onlinePionTrackSelection) {
+    if (!stamped || !onlinePionSelection) {
       std::vector<std::string> unknown;
-      if (!onlinePionTrackSelection)
+      if (!onlinePionSelection)
         unknown.push_back("the pairs");
       if (!stamped)
         unknown.push_back(std::format("the {}", mapFile.where));
       Logger::Warn(
-        "{}: the track selection of the primary fraction is not compared with that of the pion pairs: not known "
-        "for {} (no train configuration).",
+        "{}: the selection of the primary fraction is not compared with that of the pion pairs: not known for {} (no "
+        "train configuration).",
         GetName(), Logger::Join(unknown, " nor for "));
       return;
     }
-    if (*stamped != onlinePionTrackSelection->value) {
-      throw std::runtime_error(std::format(
-        "[FATAL] {}: the primary fraction of the {} was counted with the track selection\n  {}\nand the pion pairs with\n  {} ({}).\n"
-        "Re-run {} on a production whose pion-track-producer selected the tracks like that of the pairs.",
-        GetName(), mapFile.where, TrainConfig::DescribeTrackSelection(*stamped), TrainConfig::DescribeTrackSelection(onlinePionTrackSelection->value),
-        onlinePionTrackSelection->source, WriterOf(file)));
-    }
-    Logger::Info("{}: Primary fraction counted with the track selection of the pion pairs, {} ({}).", GetName(),
-                 TrainConfig::DescribeTrackSelection(*stamped), onlinePionTrackSelection->source);
+    RequirePairsSelection(*stamped, PionFacts::Producer, "primary fraction", mapFile.where, WriterOf(file),
+                          std::format("Re-run {} on a production whose pion-track-producer selected the tracks like that of the pairs.", WriterOf(file)));
   }
 
   // -------------------------------------------------------------------------

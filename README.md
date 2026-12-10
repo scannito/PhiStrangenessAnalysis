@@ -351,12 +351,12 @@ silently ignored.
 | ↳ `rebinning_pt` | optional | Per particle. Merges counts *before* dividing. |
 | ↳ `producer_path` | required with `nsigma_window` or `primary_fraction` | π only: where the histograms of `pion-track-producer` are in the input, read by both. |
 | ↳ `nsigma_window` | optional | π only: `{"tpc_max", "tof_max"}`. Computes the window efficiency ε_win^MC, the fraction of true pions inside \|nσ_TPC\| < `tpc_max` and \|nσ_TOF\| < `tof_max` where the producer uses the TOF, from the producer's histograms under `producer_path`. Needs the train record, for the producer's TOF rule. |
-| ↳ `primary_fraction` | optional | π only: `true` or `false`. Computes the fraction of primary π among the true ones `pion-track-producer` selects, multiplicity-integrated, from its `h2RecMCDCAxy{PrimPi,SecWeakDecayPi,SecMaterialPi}` under `producer_path`; stamped with the producer's track selection (DCA, clusters, rapidity, TOF required from which pT) from the train record (unstamped, with a warning, without one). |
+| ↳ `primary_fraction` | optional | π only: `true` or `false`. Computes the fraction of primary π among the true ones `pion-track-producer` selects, multiplicity-integrated, from its `h2RecMCDCAxy{PrimPi,SecWeakDecayPi,SecMaterialPi}` under `producer_path`; stamped with the producer's selection (TOF rule; track cuts: DCA, clusters, rapidity) from the train record (unstamped, with a warning, without one). |
 
 When the input has its train record, the pion map is stamped with the selection it was counted with (the nσ
-window and the producer's TOF rule), which the correlation tasks compare with that of their pairs. The window
-efficiency, at the pT binning of the pion map, is stamped with its own window and rule (DESIGN_NOTES.md section 13,
-"The ε_win design").
+window, and the producer's TOF rule and track cuts), which the correlation tasks compare with that of their pairs. The
+window efficiency, at the pT binning of the pion map, is stamped with its own window and the producer's selection
+(DESIGN_NOTES.md section 13, "The ε_win design").
 
 **`data_correction_task`** — the corrections measured on the data. It fits candidate-mass distributions to get purity
 per pT and multiplicity class, and of the union of the classes (`mult0-100`), fitted on its own merged distribution; the
@@ -431,7 +431,7 @@ it, a particle corrected in both places stops the run). A particle that is not l
 | `acceptance_efficiency` | optional | Object with `mult`, required: `binned` (per multiplicity class) or `integrated`. |
 | `signal_loss` | optional | `true`; always per multiplicity class. |
 | `window_efficiency` | optional | π only, reconstructed pairs only. Object with `source` and `mult`, both required. `source`: `mc` (ε_win^MC of `mc_correction_task`, written with `nsigma_window`) or `data` (ε_win from the data, written by `data_correction_task` with `pion_window`). The spectrum is divided by it cell by cell, like the purity, so its error enters the bin. The window of the pairs must be corrected exactly once, by the π map or by this key, and the run stops otherwise (below). |
-| `primary_fraction` | optional | π only, pairs that can hold secondaries (not the WPDG task). Object with `source` and `mult`, both required; only `mc` and `integrated` exist yet, the others stop the run. The fraction of primary π among those the producer selects, from `mc_correction_task` with `primary_fraction`; the spectrum is multiplied by it, like the purity. Read from `corrections_file`, also in the NoPhi blocks. Its track selection (DCA, clusters, rapidity, TOF required from which pT), stamped, must be that of the pairs' producer. |
+| `primary_fraction` | optional | π only, pairs that can hold secondaries (not the WPDG task). Object with `source` and `mult`, both required; only `mc` and `integrated` exist yet, the others stop the run. The fraction of primary π among those the producer selects, from `mc_correction_task` with `primary_fraction`; the spectrum is multiplied by it, like the purity. Read from `corrections_file`, also in the NoPhi blocks. The selection of its producer (TOF rule; track cuts: DCA, clusters, rapidity), stamped, must be that of the pairs' producer. |
 | `feed_down` | — | Reserved for Λ/Λ̄; not implemented, so it stops the run. |
 
 **The π's n σ window is corrected exactly once.** When the π pairs were counted in the n σ window (the train record
@@ -441,8 +441,9 @@ were not, neither. Checked for every block that analyses reconstructed π, `"cor
 - a π map applied online: its CCDB path says it. Every map under `Users/s/scannito/Efficiencies/` was counted in
   |nσ| < 3; under `Users/s/scannito/EffMaps/`, where only `Macros/uploadToCCDB.py` writes, it was counted without the
   window (the script refuses a π map with the window or without the stamp); any other path stops the run, as not
-  known. Its producer's TOF rule cannot be compared with the pairs' (a warning);
-- `window_efficiency`: its stamp must hold the window and the producer's TOF rule of the pairs.
+  known. Its producer's selection (TOF rule and track cuts) cannot be compared with the pairs' (a warning);
+- `window_efficiency`: its stamp must hold the window of the pairs and the selection of their producer (TOF rule and
+  track cuts).
 
 `particles` is required: `{}` when only the event loss is applied here, since an absent key could
 equally be a block that replaced `corrections` and forgot its particles.

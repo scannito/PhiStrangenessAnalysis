@@ -216,8 +216,8 @@ inline std::vector<std::string> CorrectionMapPath(const std::string& binningName
   const Detail::CorrectionMapNames names = Detail::NamesOf(map);
   return BinningPath({binningName, std::string(names.dir), std::string(names.objectsDir)}, binning);
 }
-// What a map was counted with, stamped in its directory: for the window efficiency the selection
-// (TrainConfig::WritePionSelection), for the primary fraction the track selection (TrainConfig::WritePionTrackSelection).
+// What a map was counted with, stamped in its directory: for the window efficiency and the primary fraction the pion
+// selection (TrainConfig::WritePionSelection).
 inline std::vector<std::string> CorrectionStampPath(const std::string& binningName, CorrectionMap map)
 {
   return {binningName, std::string(Detail::NamesOf(map).dir)};
