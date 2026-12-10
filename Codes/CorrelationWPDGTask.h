@@ -142,6 +142,7 @@ class CorrelationWPDGTask : public CorrelationTaskBase
   bool isPureGen{false};
 
   bool ReadsOnlineWeightedContainers() const override { return !isPureGen; }
+  bool PairsHoldSecondaries() const override { return false; }
 
   std::unique_ptr<TH3F> h3PhiData;
 };

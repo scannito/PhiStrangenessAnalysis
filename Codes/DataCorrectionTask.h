@@ -131,7 +131,7 @@ class DataCorrectionTask : public IAnalysisTask
     // The selection the window efficiency is of, for the correlation tasks to compare with their pairs'
     // (CorrelationTaskBase::CheckPionWindowCorrectedOnce), where mc_correction_task stamps ε_win^MC's
     if (countedPion)
-      TrainConfig::WritePionSelection(outputFile.get(), IONames::WindowEfficiencyStampPath(globalCfgs.binningName), countedPion->selection);
+      TrainConfig::WritePionSelection(outputFile.get(), IONames::CorrectionStampPath(globalCfgs.binningName, IONames::CorrectionMap::WindowEfficiency), countedPion->selection);
 
     // 2. Write the CCDB-ready maps, one file per particle, object named "ccdb_object"
     for (auto& purity : purityFits) {
@@ -485,17 +485,17 @@ class DataCorrectionTask : public IAnalysisTask
     // both windows: the two samples the fits describe. With the TOF not required, the pions without it would be
     // counted above the threshold in the TPC window alone, and no fit here describes them; with the old rule, the TOF
     // would be in the PID of the pions that have it at any pT.
-    const AnalysisStructures::PionProducerRule& rule = selection->value.producer;
+    const AnalysisStructures::PionTOFRule& rule = selection->value.tof;
     if (!rule.tofRequired || rule.tofInPID != AnalysisStructures::TOFInPID::FromMinPt) {
       throw std::runtime_error(std::format(
         "[FATAL] {}: the window efficiency from the data needs the TOF required and in "
         "the PID from one threshold (cfgIsTOFChecked on, minPtTOFInPID): {} ({}).",
-        ctx, TrainConfig::DescribeProducerRule(rule), selection->source));
+        ctx, TrainConfig::DescribeTOFRule(rule), selection->source));
     }
     // That producer_path names the pion producer. Its rule needs no comparison with the selection's, as in
     // mc_correction_task: both are read from the same records, where one producer is one device
     // (TrainConfig::Detail::FindInAnyWagon).
-    (void)TrainConfig::PionProducerRuleAt(records, producerPath, ctx);
+    (void)TrainConfig::PionTOFRuleAt(records, producerPath, ctx);
     Logger::Info("{}: Window efficiency of the pion for the pairs counted with: {} ({}).", GetName(),
                  TrainConfig::DescribePionSelection(selection->value), selection->source);
 
@@ -575,7 +575,7 @@ class DataCorrectionTask : public IAnalysisTask
   //    separates the kaons and protons better. pi_tpc_in_tof's, seen along the other axis, is written under its own key.
   // The purity goes next to the other purities; ε_win where mc_correction_task writes ε_win^MC, under the same names,
   // so that the correlation tasks read either the same way. No window edges: the window is two-dimensional above the
-  // threshold, and the stamp records it (WindowEfficiencyStampPath).
+  // threshold, and the stamp records it (IONames::CorrectionStampPath).
   void WriteCountedPion(const PuritySpectrum& tpc, const PuritySpectrum& tofInTPC, const PuritySpectrum& tpcInTOF, std::optional<int> multBin)
   {
     const std::string multTag = IONames::MultTag(multBinning, multBin);

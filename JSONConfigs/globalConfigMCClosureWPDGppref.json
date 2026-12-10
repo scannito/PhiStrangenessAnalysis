@@ -96,7 +96,7 @@
         "inherits": "correlation_wpdg_task_online_efficiency_no_phi",
         "input_data_file": "../DataFile/pp_ref/DeltaY/MCClosure/AnalysisResultsMCclosure_wpdg_536_PtMod_Bneg_4agosto.root",
         "input_me_file": "../DataFile/pp_ref/DeltaY/MCClosure/AnalysisResultsMCclosure_wpdg_536_PtMod_Bneg_4agosto.root",
-        "corrections_file": "../DataFile/pp_ref/DeltaY/Corrections/Bneg_WTrigger_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp_ref/DeltaY/Corrections/Bneg_WTrigger_Corrections.root",
         "output_prefix": "MCClosurewPDG_OnlineEff_NoPhi_Bneg_"
     },
     "correlation_wpdg_task_offline_efficiency_Bpos": {
@@ -116,7 +116,7 @@
         "inherits": "correlation_wpdg_task_online_efficiency_no_phi",
         "input_data_file": "../DataFile/pp_ref/DeltaY/MCClosure/AnalysisResultsMCclosure_wpdg_536_PtMod_Bpos_4agosto.root",
         "input_me_file": "../DataFile/pp_ref/DeltaY/MCClosure/AnalysisResultsMCclosure_wpdg_536_PtMod_Bpos_4agosto.root",
-        "corrections_file": "../DataFile/pp_ref/DeltaY/Corrections/Bpos_WTrigger_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp_ref/DeltaY/Corrections/Bpos_WTrigger_Corrections.root",
         "output_prefix": "MCClosurewPDG_OnlineEff_NoPhi_Bpos_"
     },
     "correlation_wpdg_task_offline_efficiency_strinj": {
@@ -136,7 +136,7 @@
         "inherits": "correlation_wpdg_task_online_efficiency_no_phi",
         "input_data_file": "../DataFile/pp_ref/DeltaY/MCClosure/AnalysisResultsMCclosure_wpdg_536_PtMod_strinj_4agosto.root",
         "input_me_file": "../DataFile/pp_ref/DeltaY/MCClosure/AnalysisResultsMCclosure_wpdg_536_PtMod_strinj_4agosto.root",
-        "corrections_file": "../DataFile/pp_ref/DeltaY/Corrections/Strinj_WTrigger_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp_ref/DeltaY/Corrections/Strinj_WTrigger_Corrections.root",
         "output_prefix": "MCClosurewPDG_OnlineEff_NoPhi_strinj_"
     }
 }

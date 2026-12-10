@@ -2,6 +2,7 @@
 
 #include "AnalysisConstants.h"
 #include "BinningUtils.h"
+#include "IONames.h"
 
 #include "TFile.h"
 #include "TH1.h"
@@ -80,6 +81,11 @@ struct LoadedCorrections {
   // 'mult' integrated every class has the map of the union, read once, where a unique_ptr would need a copy per class.
   // Per class, each pointer is the only one to its map. const: a divisor, which nobody changes.
   std::vector<std::shared_ptr<const TH1>> h1WindowEfficiency;
+  // Per multiplicity class, the primary fraction the spectrum is multiplied by (the pion's, with 'primary_fraction'):
+  // today one map, of pT alone, the same in every class ('mult' integrated, the only form the producer's histograms
+  // allow), shared as the window efficiency's is; per class for when 'binned' exists (a fit of the DCA templates in data
+  // per class).
+  std::vector<std::shared_ptr<const TH1>> h1PrimaryFraction;
 };
 
 // ---------------------------------------------------------------------------
@@ -99,23 +105,33 @@ struct EfficiencyCorrection {
 // Always per multiplicity class, so there is nothing to choose.
 struct SignalLossCorrection {};
 
-// The efficiency of the pion's n sigma window (DESIGN_NOTES.md section 13, "The ε_win design"): the spectrum is divided
-// by it, cell by cell. From the MC, mc_correction_task's ε_win^MC, in the corrections file; from the data, data_correction_task's ε_win from
-// fits of the data (pion_window), in the purity file.
-enum class WindowEfficiencySource { MC,
-                                    Data };
+// Where a correction of the pion is measured: in the MC, by mc_correction_task, in the corrections file; in the data, by
+// data_correction_task, in the purity file.
+enum class CorrectionSource { MC,
+                              Data };
 
+// The efficiency of the pion's n sigma window (DESIGN_NOTES.md section 13, "The ε_win design"): the spectrum is divided
+// by it, cell by cell. From the MC, ε_win^MC; from the data, ε_win from fits of the data (pion_window).
 struct WindowEfficiencyCorrection {
   MultDependence mult; // No default: it changes a number, so the JSON says it
-  WindowEfficiencySource source;
+  CorrectionSource source;
+};
+
+// The fraction of the primary pions among those the pairs count (DESIGN_NOTES.md section 13, "The π"): the spectrum is
+// multiplied by it, cell by cell, as by a purity. From the MC only, multiplicity-integrated, so far: the producer's
+// histograms have no multiplicity axis, and the template fit of the data is to come.
+struct PrimaryFractionCorrection {
+  MultDependence mult;
+  CorrectionSource source;
 };
 
 struct ParticleCorrections {
   std::optional<EfficiencyCorrection> efficiency;
   std::optional<SignalLossCorrection> signalLoss;
   std::optional<WindowEfficiencyCorrection> windowEfficiency; // the pion only
-  // Λ feed-down and π primary fraction belong here as well, once implemented. Until then
-  // the parser refuses them instead of carrying a field nobody reads.
+  std::optional<PrimaryFractionCorrection> primaryFraction;   // the pion only
+  // The Λ feed-down belongs here as well, once implemented. Until then the parser refuses it instead of carrying a field
+  // nobody reads.
 };
 
 // What a bin at or below zero, or not a number, in a map that is applied does ('on_invalid_correction_bin'). Warn: the
@@ -125,17 +141,20 @@ enum class InvalidBinPolicy { Warn,
                               Stop };
 
 struct CorrectionsConfig {
-  std::string file;
+  std::optional<std::string> file;                        // corrections_file: mc_correction_task's on the MC without trigger
+  std::optional<std::string> wtriggerFile;                // wtrigger_corrections_file: on the WTrigger MC, for signal and event loss
   std::map<std::string, ParticleCorrections> perParticle; // "Phi" or an associated species; absent = not corrected here
   bool eventLoss{false};                                  // Per event, not per particle
   InvalidBinPolicy onInvalidBin;                          // Set by InitCorrections from the required key
 
-  // Whether the pion's n sigma window efficiency is applied here (the pion alone has one)
-  bool AppliesWindowEfficiency() const
+  // The pion's corrections, which alone has a window efficiency and a primary fraction; none when it is not corrected
+  const ParticleCorrections* Pion() const
   {
-    const auto pi = perParticle.find("Pi");
-    return pi != perParticle.end() && pi->second.windowEfficiency.has_value();
+    const auto pi = perParticle.find(IONames::kPionParticle);
+    return pi == perParticle.end() ? nullptr : &pi->second;
   }
+  bool AppliesWindowEfficiency() const { return Pion() && Pion()->windowEfficiency; }
+  bool AppliesPrimaryFraction() const { return Pion() && Pion()->primaryFraction; }
 
   // The particles whose efficiency is applied here, compared with those of the train (CheckOnlineCorrections).
   std::set<std::string> ParticlesWithEfficiency() const
@@ -246,13 +265,13 @@ inline TOFInPID ToTOFInPID(int value, std::string_view what)
 // What pion-track-producer does with the TOF: two facts on one threshold, independent of each other. tofRequired says
 // which tracks are kept (from minPtTOF up, those without TOF are rejected); tofInPID says where the TOF of a track that
 // has it is used.
-struct PionProducerRule {
+struct PionTOFRule {
   bool tofRequired; // cfgIsTOFChecked
   // The producer's threshold. Compared even where it acts on nothing (the old rule with the TOF not required, in no
   // train so far): a stop that was not needed, never a number let through.
   double minPtTOF;
   TOFInPID tofInPID;
-  bool operator==(const PionProducerRule&) const = default;
+  bool operator==(const PionTOFRule&) const = default;
 
   // Whether the pions with a TOF signal in the pT interval [ptLow, ptHigh] use it in the PID: the producer's column
   // UseTOFInPID, which the window (InNSigmaRegion) and the K/p rejection read, asked of an interval because the
@@ -281,6 +300,32 @@ struct PionProducerRule {
   }
 };
 
+// The track selection of pion-track-producer (selectionPion in phiStrangeCorrelator.cxx) that can tell primaries from
+// secondaries, so that the fraction of the primary pions holds only for it (TrainConfig::PionTrackSelectionAt):
+//  - the DCA cut, which removes them: |DCA_xy| < p0 + p1 / pT^p2 (cMaxDCArToPVPion), |DCA_z| below the same form
+//    (cMaxDCAzToPVPion, with cfgIsDCAzParameterized) or a constant c (cMaxDCAzToPVcut). A form with p1 = 0 is held as
+//    {p0, 0, 0}, the same as a constant c = p0 (equal when the record writes the two alike: a float option has digits
+//    a typed value may not, 0.10000000149 against 0.1, and they compare unequal, a stop, not a number let through);
+//  - the clusters, minITSnCls and minTPCnClsFound: a secondary born outside the inner ITS layers has fewer there;
+//  - the rapidity, cfgYAcceptance: the material a pion crosses grows with its angle;
+//  - the TOF requirement (cfgIsTOFChecked, from minPtTOFInPID): it keeps the tracks matched in the TOF, and a secondary
+//    is matched otherwise. The threshold only when the TOF is required: otherwise it selects nothing.
+// Not the pT threshold (cMinPionPtcut), which changes no fraction inside a pT bin, nor isGlobalTrackWoDCA, which is not
+// configurable, nor the PID: the rejection of the K and p hypotheses (pidHypothesesRejection) and where the TOF enters
+// it (the rest of PionTOFRule) read the PID signal at the track's momentum, the same for a pion wherever it was
+// born.
+struct PionTrackSelection {
+  std::array<double, 3> maxDCAxy; // p0, p1, p2
+  std::array<double, 3> maxDCAz;
+  int minITSnCls;
+  int minTPCnClsFound;
+  double maxRapidity;
+  std::optional<double> tofRequiredFrom; // GeV/c; none when the TOF is not required
+  // Exact, as PionTOFRule's: every value is read from the DPL text of a record by the same function, or written
+  // from one and read back unchanged.
+  bool operator==(const PionTrackSelection&) const = default;
+};
+
 // The pions of pion-track-producer as it fills them for the window efficiency (DESIGN_NOTES.md section 13, "The ε_win
 // design"), the true primary ones in MC (mc_correction_task) or every one in data (data_correction_task): with a TOF
 // signal in (multiplicity, pT, nσ_TPC, nσ_TOF), without one in (multiplicity, pT, nσ_TPC); with the window they are
@@ -301,7 +346,7 @@ struct PionWindowInputs {
   static constexpr std::array<std::string_view, kDimensions> kAxisNames{"multiplicity", "pT", "nσ_TPC", "nσ_TOF"};
 
   PionWindowInputs(std::unique_ptr<THnSparseF> withTOF, std::unique_ptr<TH3F> noTOF, PionNSigmaWindow window_,
-                   PionProducerRule rule_, std::string_view errCtx)
+                   PionTOFRule rule_, std::string_view errCtx)
     : h4WithTOF(std::move(withTOF)), h3NoTOF(std::move(noTOF)), window(window_), rule(rule_)
   {
     // Counted together, so binned alike.
@@ -320,7 +365,7 @@ struct PionWindowInputs {
   std::unique_ptr<THnSparseF> h4WithTOF;
   std::unique_ptr<TH3F> h3NoTOF;
   PionNSigmaWindow window;
-  PionProducerRule rule;
+  PionTOFRule rule;
 
   // The bins of the producer's axis that the interval [low, high] covers, nothing rebinned. The axis may be finer than
   // the interval, never coarser: an end that is not one of its edges stops the run, the message saying 'what' it is.
@@ -344,6 +389,23 @@ struct PionWindowInputs {
   BinningUtils::BinRange DenominatorBins(Axis axis) const { return BinningUtils::AxisBins(h4WithTOF->GetAxis(axis)); }
 };
 
+// The reconstructed true pions of pion-track-producer by origin, for the fraction of the primary ones (DESIGN_NOTES.md
+// section 13, "The π"): (pT, DCA_xy) after its whole selection, the n sigma window of the pairs excepted; with the
+// track selection they passed, when the record of the MC says it.
+struct PrimaryFractionInputs {
+  PrimaryFractionInputs(std::unique_ptr<TH2> primary_, std::unique_ptr<TH2> weakDecay_, std::unique_ptr<TH2> material_,
+                        std::optional<PionTrackSelection> selection_)
+    : primary(std::move(primary_)), weakDecay(std::move(weakDecay_)), material(std::move(material_)), selection(selection_)
+  {
+    // Added bin by bin in pT; DCA_xy is integrated whole, so its binning does not matter
+    for (const TH2* h : {weakDecay.get(), material.get()})
+      BinningUtils::RequireSameAxis(primary->GetXaxis(), h->GetXaxis(), std::format("{} pT", primary->GetName()), std::format("{} pT", h->GetName()));
+  }
+
+  std::unique_ptr<TH2> primary, weakDecay, material;
+  std::optional<PionTrackSelection> selection;
+};
+
 // Structure to hold the loaded MC data in RAM
 struct LoadedMC {
   std::string name;
@@ -351,7 +413,8 @@ struct LoadedMC {
   std::unique_ptr<THnSparseF> h4MCGenAssocReco;
   std::unique_ptr<THnSparseF> h4MCReco;
   std::optional<std::vector<double>> rebinningPt;
-  std::optional<PionWindowInputs> window; // the pion's, with 'nsigma_window'
+  std::optional<PionWindowInputs> window;               // the pion's, with 'nsigma_window'
+  std::optional<PrimaryFractionInputs> primaryFraction; // the pion's, with 'primary_fraction'
 };
 
 // ============================================================================

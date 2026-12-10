@@ -231,6 +231,15 @@ class EfficiencyCalculator
     return h2RelError;
   }
 
+  // The pT binning of the analysis maps of 'data': 'rebinning_pt' when given (RebinCountsIfRequested), otherwise the pT
+  // axis of the reconstructed counts, the numerator the efficiency takes its bins from (Compute1DMaps, DivideCounts).
+  // That of the window efficiency and of the primary fraction too, so that they fall on the bins of the map they go
+  // with.
+  static std::vector<double> AnalysisPtBinning(const AnalysisStructures::LoadedMC& data)
+  {
+    return data.rebinningPt.value_or(BinningUtils::AxisEdges(data.h4MCReco->GetAxis(2)));
+  }
+
   // Computes 1D Efficiency and Signal Loss for a specific multiplicity bin
   // Rebins the COUNTS, before any division. Merging bins of a ratio would sum
   // the ratios - two bins of efficiency 0.5 would give 1.0 - so the only correct
@@ -413,18 +422,20 @@ class EfficiencyCalculator
   }
 
   // ε_win^MC: the fraction of the true pions inside the n sigma window, in one multiplicity class (none: the union of
-  // multBinning) and at the pT binning ptBinning, the counts merged before they are divided. The denominator holds the
-  // pions of the class and pT bin inside the range of the n sigma axes the selection uses (PionWindowInputs::DenominatorBins):
+  // multBinning) and at the pT binning of the efficiency (AnalysisPtBinning), the counts merged before they are divided.
+  // The denominator holds the pions of the class and pT bin inside the range of the n sigma axes the selection uses
+  // (PionWindowInputs::DenominatorBins):
   // the under- and overflow out, as in the window efficiency from data, whose fits do not see them (the owner, 3 December
   // 2026; until then they were in, the owner's choice of 1 December: 0.6-1 % of the true pions beyond ±10 in nσ_TOF in
   // the 2026 MC, a TOF mismatch the window loses, which the data cannot measure; to be revisited). Below the TOF
   // threshold the TOF is no part of the selection, and a pion beyond its axis is counted. The window must fall on
-  // edges of the n sigma axes, and the classes and ptBinning on edges of the producer's axes: otherwise the run stops.
+  // edges of the n sigma axes, and the classes and the pT binning on edges of the producer's axes: otherwise the run stops.
   // The axes of the two histograms are checked against each other when PionWindowInputs is built. A cell with no pion
   // gives 0, which the consumer treats as any map bin that is not positive (on_invalid_correction_bin).
   static std::unique_ptr<TH1> ComputeWindowEfficiency(const AnalysisStructures::LoadedMC& data, std::span<const double> multBinning,
-                                                      std::optional<int> multBin, std::span<const double> ptBinning)
+                                                      std::optional<int> multBin)
   {
+    const std::vector<double> ptBinning = AnalysisPtBinning(data);
     using Inputs = AnalysisStructures::PionWindowInputs;
     const Inputs& in = *data.window;
     const std::string multTag = IONames::MultTag(multBinning, multBin);
@@ -501,6 +512,36 @@ class EfficiencyCalculator
                                                IONames::CorrectionMapName(data.name, IONames::CorrectionMap::WindowEfficiency, multTag),
                                                EmptyDenominator::Fatal, ctx);
     ratio->SetTitle(";p_{T} (GeV/#it{c});n#sigma window efficiency");
+    return ratio;
+  }
+
+  // The fraction of the primary pions among the true ones pion-track-producer selects, multiplicity-integrated (its
+  // histograms have no multiplicity axis), named after the union of the classes, at the pT binning of the efficiency
+  // (AnalysisPtBinning): primary over primary + secondary from weak decay + secondary from material, the counts merged
+  // before they are divided. Each over every DCA_xy bin, its under- and overflow in: the pions have passed the DCA cut,
+  // and the axis is the producer's QA range, not a selection. A pT bin with no pion gives 0, which the consumer treats as
+  // any map bin that is not positive (on_invalid_correction_bin).
+  static std::unique_ptr<TH1> ComputePrimaryFraction(const AnalysisStructures::LoadedMC& data, std::span<const double> multBinning)
+  {
+    const AnalysisStructures::PrimaryFractionInputs& in = *data.primaryFraction;
+    const std::string multTag = IONames::MultUnionTag(multBinning);
+    const std::vector<double> ptBinning = AnalysisPtBinning(data);
+    const std::string ctx = std::format("EfficiencyCalculator: {} primary fraction {}", data.name, multTag);
+    auto projected = [&](const TH2* h, const char* what) {
+      std::unique_ptr<TH1> p(h->ProjectionX(std::format("h{}PrimFrac{}_{}", data.name, what, multTag).c_str(), 0, h->GetNbinsY() + 1, "e"));
+      p->SetDirectory(0);
+      return p;
+    };
+    std::unique_ptr<TH1> hPrimary = projected(in.primary.get(), "Primary");
+    std::unique_ptr<TH1> hAll = projected(in.primary.get(), "All");
+    hAll->Add(projected(in.weakDecay.get(), "WeakDecay").get());
+    hAll->Add(projected(in.material.get(), "Material").get());
+
+    hPrimary = HistogramUtils::RebinToTargetBinning(std::move(hPrimary), ptBinning, ctx);
+    hAll = HistogramUtils::RebinToTargetBinning(std::move(hAll), ptBinning, ctx);
+    std::unique_ptr<TH1> ratio = BinomialRatio(hPrimary.get(), hAll.get(), IONames::CorrectionMapName(data.name, IONames::CorrectionMap::PrimaryFraction, multTag),
+                                               EmptyDenominator::Fatal, ctx);
+    ratio->SetTitle(";p_{T} (GeV/#it{c});primary fraction");
     return ratio;
   }
 };

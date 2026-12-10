@@ -587,6 +587,12 @@ inline std::pair<double, double> RequirePair(const rapidjson::Value& node, std::
   return {ToNumber(RequireMember(node, first.c_str(), errCtx), first, errCtx),
           ToNumber(RequireMember(node, second.c_str(), errCtx), second, errCtx)};
 }
+
+// A std::vector of numbers as DPL writes it, {"values": [...]}, each a number or a string holding one.
+inline std::vector<double> RequireNumbers(const rapidjson::Value& node, const char* key, std::string_view errCtx)
+{
+  return ReadNumberArray(RequireArray(RequireObject(node, key, errCtx), "values", errCtx), std::format("{}.values", key), errCtx);
+}
 } // namespace Dpl
 
 } // namespace JsonConfig

@@ -431,7 +431,7 @@ r.RequireAllRead();   // any key present and never asked for stops the run
 One source of truth, and the same mechanism on the merged block of a task, at the end of
 `Init`, would close the task-level case above: what the task did not read is unknown. The point
 to design is the keys a task reads only conditionally (`extrapolation_config_file` with the
-extrapolation off, `corrections_file` with `"corrections": null`): they must count as read, or
+extrapolation off, `corrections_file` where no map is read from it): they must count as read, or
 be declared as known-but-unused, or every configuration that switches a feature off would be
 refused.
 
@@ -1747,11 +1747,25 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
    one without trigger (`eventSelectionType` 0), for the efficiencies, and `WTrigger` (`eventSelectionType` 1,
    the producer's `...WPhi` processes), for the signal loss and event loss in events with a φ.
 
-   | data consumer | corrected | efficiency | signal loss, event loss |
-   |---|---|---|---|
-   | offline efficiency | φ and associated | here, from the MC without trigger | none |
-   | online efficiency | φ and associated | online, maps from the MC without trigger | none |
-   | online efficiency NoPhi | associated only | online, the same maps | here, `WTrigger` MC |
+   | data consumer | corrected | efficiency | signal loss, event loss | π primary fraction |
+   |---|---|---|---|---|
+   | offline efficiency | φ and associated | here, from the MC without trigger | none | here, MC without trigger |
+   | online efficiency | φ and associated | online, maps from the MC without trigger | none | here, MC without trigger |
+   | online efficiency NoPhi | associated only | online, the same maps | here, `WTrigger` MC | here, MC without trigger |
+
+   In the configuration (9 December 2026): `corrections_file` is always the file of the MC without trigger, and
+   the `WTrigger` one is `wtrigger_corrections_file`, required where signal loss or event loss is applied;
+   `corrections_file` too is required only where a map is read from it (an efficiency, or ε_win or f_prim with
+   `"source": "mc"`; since 10 December 2026, before always), so that a block's provenance names no file that gave none
+   of its numbers: a NoPhi block with only the signal and event loss here needs none. Until then
+   the NoPhi blocks pointed `corrections_file` at the `WTrigger` file, so that whatever else they read from it came
+   from the `WTrigger` MC; a block of that time stops at the missing key.
+   *Checked since 9 December 2026*: swapped, or the same file in both, the NoPhi blocks would take their signal and
+   event loss from the MC without trigger, or the primary fraction from the `WTrigger` one, with no error, and only the
+   names typed in the MC and data configurations said which is which. `mc_correction_task` stamps whether its MC
+   counted only the events with a φ (`PhiTriggeredMC`, from `eventSelectionType` of the correlation devices it reads,
+   the same in all its inputs), and `CorrelationTaskBase::MapFileOf` requires it false for `corrections_file` and true
+   for `wtrigger_corrections_file`; unstamped, a warning.
 
    "NoPhi" means no efficiency for the φ: the φ trigger enters through the signal loss and event loss of the
    associated particles in φ events. The online maps are the same for the two online consumers, never ones made
@@ -1941,7 +1955,35 @@ corrections block was checked*); the keys are in `README.md`. What is left of it
   a build directory configured for the other's sources, not checked), so the plan is one checkout, Sapling
   only. `brew install sapling` upgrades `openssl@3` and `python@3.13`: not while a build runs.
 
-### Species-specific corrections not implemented: Λ feed-down, π primary fraction
+### Species-specific corrections not implemented: Λ feed-down (π primary fraction from MC done)
+
+**The π primary fraction from MC (8 December 2026).** `mc_correction_task`, with `"primary_fraction": true` on the π entry
+of `mc_particles` (and its `producer_path`, shared with `nsigma_window`), divides the producer's `h2RecMCDCAxyPrimPi` by the sum of it, `h2RecMCDCAxySecWeakDecayPi` and
+`h2RecMCDCAxySecMaterialPi`, each projected on pT over every DCA_xy bin and merged onto the map's binning before the
+ratio, multiplicity-integrated (the histograms have no multiplicity axis), into `PrimFrac/MultBin/
+h1PiPrimaryFraction_<union>`; next to it, at `PrimFrac`, the producer's track selection from the MC record:
+its DCA cuts, its minimum numbers of ITS and TPC clusters, its rapidity window and whether it requires the TOF, and from which pT
+(`TrainConfig::WritePionTrackSelection`; why each, and why not the rest, at `AnalysisStructures::PionTrackSelection`).
+A secondary born outside the inner ITS layers has fewer clusters there, so the cluster cuts change the fraction as the
+DCA cut does. The correlation tasks multiply the π spectrum by it, as by the purity, with
+`corrections.particles.Pi.primary_fraction` (`"source": "mc"`, `"mult": "integrated"`; `"data"` and `"binned"` stop
+the run), after comparing the stamp with the track selection of the producer of their pairs: different stops, not known
+on either side warns. It is read from `corrections_file`, the MC without trigger, in all three consumers, NoPhi
+included (the owner, 9 December 2026), as the efficiencies are. Its error enters every bin of the spectrum, as the
+window efficiency's does, although it is one map for every class and every Δy limit, so correlated across them
+(CLAUDE.md, *Physics*): a choice, not a right treatment, small while the secondaries are below 1 %, where the larger
+uncertainty is how well the MC describes them, which the template fit on data is for. Refused for the WPDG task, whose pions are primary. Measured on all the selected pions and
+applied to those associated with a φ, the open question of `QUESTIONS_FOR_EXPERTS.md`. On LowIRae the secondaries are
+0.6 % of the selected true pions.
+
+**Not checked yet: the track cuts of the pion map, ε_win and the π purity (9 December 2026).** Their stamp,
+`TrainConfig::PionSelection`, holds the n sigma window and the producer's TOF rule only; the map is counted after the
+whole selection of the producer, so DCA, cluster or rapidity cuts that differ between the MC and the data change the
+efficiency with no error. Decided with the owner, as a step after the primary fraction: split the cuts out of
+`PionTrackSelection` into a `PionTrackCuts` (DCA, clusters, rapidity) that `PionSelection` holds next to the window and
+the TOF rule, compared whole for the map, ε_win and the purity; the primary fraction compares the cuts and the TOF
+requirement only, and `PionTrackSelection` goes. A stamp written before, without the cuts, gives a warning ("cuts not
+compared"), not a stop, so that the files already produced stay readable.
 
 The Λ needs a feed-down correction that the framework does not have. The histograms it needs were added to
 the O2Physics task in #18061 ("Added necessary histograms for Lambda feeddown"); nothing reads them here yet.

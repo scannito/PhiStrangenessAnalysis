@@ -58,6 +58,11 @@ inline const std::string kPurityFile{"Purity.root"};             // DataCorrecti
 // had no train configuration. CorrelationTask compares it with the weight of its own pairs, which must be the same for
 // the per-trigger yield to be right (CorrelationTaskBase::CheckOnlineCorrections).
 inline const std::string kPhiWeightedOnline{"PhiWeightedOnline"};
+// MCCorrectionTask -> the correlation tasks: whether the MC of a corrections file counted only the events with a phi
+// (TrainConfig::PhiTriggered), a TParameter<bool> in {binningName}, next to the binning stamp; absent when its inputs had
+// no train configuration. corrections_file must be of an MC without it, wtrigger_corrections_file of one with it
+// (CorrelationTaskBase::MapFileOf).
+inline const std::string kPhiTriggeredMC{"PhiTriggeredMC"};
 // MCCorrectionTask -> CorrelationTask: the selection the map of a particle was counted with online (TrainConfig::WritePionSelection,
 // which names its facts), next to the maps of the binning.
 inline std::vector<std::string> OnlineSelectionPath(const std::string& binningName, std::string_view particle)
@@ -167,11 +172,13 @@ inline std::string CellTitle(std::string_view particle, std::span<const double> 
 // the analysis binning or at the source one (SpectrumBinning::Source: the suffix on the name, SourceBinning/ on the
 // path). The signal loss over the event loss is drawn as a summary and read by nothing else in the chain. The window
 // efficiency is the pion's alone: the fraction of the true pions inside the n sigma window, for a map counted without
-// it (DESIGN_NOTES.md section 13, "The ε_win design").
+// it (DESIGN_NOTES.md section 13, "The ε_win design"). So is the primary fraction: the fraction of the primary pions
+// among the true ones the producer selects ("The π").
 enum class CorrectionMap { Efficiency,
                            SignalLoss,
                            SignalLossOverEventLoss,
-                           WindowEfficiency };
+                           WindowEfficiency,
+                           PrimaryFraction };
 namespace Detail
 {
 // One row per map, the only place its names are spelled: the directory of the map, the subdirectory of its objects,
@@ -191,6 +198,8 @@ inline CorrectionMapNames NamesOf(CorrectionMap map)
       return {"SigLossOverEvLoss", "MultBin", "SigLossOverEvLoss", "SignalLossOverEventLoss"};
     case CorrectionMap::WindowEfficiency:
       return {"WinEff", "MultBin", "WindowEfficiency", "WindowEfficiency"};
+    case CorrectionMap::PrimaryFraction:
+      return {"PrimFrac", "MultBin", "PrimaryFraction", "PrimaryFraction"};
   }
   throw std::runtime_error(std::format("[FATAL] IONames: CorrectionMap {} has no names.", static_cast<int>(map)));
 }
@@ -207,10 +216,11 @@ inline std::vector<std::string> CorrectionMapPath(const std::string& binningName
   const Detail::CorrectionMapNames names = Detail::NamesOf(map);
   return BinningPath({binningName, std::string(names.dir), std::string(names.objectsDir)}, binning);
 }
-// The selection the window efficiency was counted with, stamped in the directory of its map (TrainConfig::WritePionSelection).
-inline std::vector<std::string> WindowEfficiencyStampPath(const std::string& binningName)
+// What a map was counted with, stamped in its directory: for the window efficiency the selection
+// (TrainConfig::WritePionSelection), for the primary fraction the track selection (TrainConfig::WritePionTrackSelection).
+inline std::vector<std::string> CorrectionStampPath(const std::string& binningName, CorrectionMap map)
 {
-  return {binningName, std::string(Detail::NamesOf(CorrectionMap::WindowEfficiency).dir)};
+  return {binningName, std::string(Detail::NamesOf(map).dir)};
 }
 inline const std::string kEventLoss{"hEventLoss"};
 inline std::vector<std::string> EventLossPath(const std::string& binningName) { return {binningName, "EvLoss"}; }
@@ -222,7 +232,7 @@ inline const std::string kTriggerBkgRatio{"h2TriggerBkgRatio"};
 inline const std::string kPionParticle{"Pi"};
 // DataCorrectionTask -> CorrelationTask, by purity_key.
 // The purity of the pion as the pairs count it, from pion_window: the one key stamped with the pairs' selection
-// (WindowEfficiencyStampPath), which CorrelationTask compares with theirs.
+// (CorrectionStampPath), which CorrelationTask compares with theirs.
 inline const std::string kCountedPionPurityKey{"pi"};
 inline std::string Purity(std::string_view purityKey, std::string_view multTag, SpectrumBinning binning = SpectrumBinning::Analysis)
 {

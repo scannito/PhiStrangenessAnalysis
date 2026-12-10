@@ -472,5 +472,5 @@ without a multiplicity axis.
    grow with multiplicity (strangeness enhancement), and the histograms have no multiplicity axis.
 
 **Meanwhile.** Option 1, integrated over multiplicity (the owner, 6 December 2026): the fraction from MC first, a
-template fit of the data DCA_xy with the MC templates next. Not implemented yet; the configuration refuses
-`primary_fraction` until it is.
+template fit of the data DCA_xy with the MC templates next. The fraction from MC is in since 8 December 2026
+(`primary_fraction`, `"source": "mc"`, `"mult": "integrated"`); the data one is not, and the configuration refuses it.

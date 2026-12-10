@@ -218,7 +218,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66809/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_HighIRac_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66809/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_HighIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_HighIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_HighIR_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_HighIR_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_HighIR_updated_"
@@ -257,7 +257,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66811/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_HighIRac_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66811/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_HighIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_HighIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_HighIR_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_HighIR_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_StrInj_HighIR_updated_"
@@ -303,7 +303,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRad_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRad_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRad_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_LowIRad_updated_"
@@ -342,7 +342,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRad_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRad_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRad_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_StrInj_LowIRad_updated_"
@@ -388,7 +388,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRae_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRae_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRae_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_LowIRae_updated_"
@@ -427,7 +427,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRae_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRae_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRae_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_StrInj_LowIRae_updated_"
@@ -473,7 +473,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRaf_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRaf_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRaf_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_LowIRaf_updated_"
@@ -512,7 +512,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRaf_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRaf_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRaf_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_StrInj_LowIRaf_updated_"
@@ -558,7 +558,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRag_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRag_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRag_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_LowIRag_updated_"
@@ -597,7 +597,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRag_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRag_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRag_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_StrInj_LowIRag_updated_"
@@ -643,7 +643,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRai_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRai_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRai_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_LowIRai_updated_"
@@ -682,7 +682,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRai_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIRai_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIRai_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_StrInj_LowIRai_updated_"
@@ -728,7 +728,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66240/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2023_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66240/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2023_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2023_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2023_updated_",
         "trigger_prefix": "Data_OfflineEff_2023_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2023_updated_"
@@ -767,7 +767,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66307/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2023_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66307/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2023_StrInj_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2023_StrInj_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2023_updated_",
         "trigger_prefix": "Data_OfflineEff_2023_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2023_StrInj_updated_"
@@ -813,7 +813,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRall_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66810/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIR_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIR_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_LowIR_updated_"
@@ -852,7 +852,7 @@
         "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
         "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRall_PtMod_22ottobre.root",
         "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi_id66812/phiStrangenessCorrelation/",
-        "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
+        "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_StrInj_LowIR_WTrigger_updated_Corrections.root",
         "purity_prefix": "Data_2026_LowIR_updated_",
         "trigger_prefix": "Data_OfflineEff_2026_LowIR_updated_",
         "output_prefix": "Data_OnlineEff_NoPhi_2026_StrInj_LowIR_updated_"
@@ -890,7 +890,7 @@
             "inherits": "correlation_task_online_efficiency_no_phi",
             "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_5agosto.root",
             "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_5agosto.root",
-            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_WTrigger_Corrections.root",
+            "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_WTrigger_Corrections.root",
             "purity_prefix": "Data_2024_",
             "trigger_prefix": "Data_OfflineEff_2024_",
             "output_prefix": "Data_OnlineEff_NoPhi_2024_"
@@ -927,7 +927,7 @@
             "inherits": "correlation_task_online_efficiency_no_phi",
             "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_PtMod_6agosto.root",
             "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_PtMod_6agosto.root",
-            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_WTrigger_Corrections.root",
+            "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2026_WTrigger_Corrections.root",
             "purity_prefix": "Data_2026_",
             "trigger_prefix": "Data_OfflineEff_2026_",
             "output_prefix": "Data_OnlineEff_NoPhi_2026_"

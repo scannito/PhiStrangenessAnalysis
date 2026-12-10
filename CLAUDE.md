@@ -228,6 +228,8 @@ strings.
     and signal loss and event loss here from `WTrigger`.
 
   Only NoPhi applies signal loss and event loss. Confused twice in one day: do not reason it out again, read the table.
+  In the configuration `corrections_file` is always the MC without trigger, and the `WTrigger` file is
+  `wtrigger_corrections_file`, read for signal loss and event loss alone (9 December 2026).
 - **A correction that cannot be computed is not a correction of 1.** A zero efficiency
   or a zero event-loss bin replaced by 1, or skipped, gives a number that is wrong and
   says nothing. At the very least it is counted and goes through `Logger::Warn`.
@@ -400,6 +402,9 @@ turned straight back into a `std::string`, and constants that made every caller 
 - Every finding is either fixed or answered with the reason it does not apply; the report to the owner says
   which, next to what was checked by running.
 - Below the threshold (a rename, a comment, a one-line fix) no review: it would cost more than it finds.
+- **A change planned in several steps is reviewed once, when every step is done**, on the whole diff, not step by
+  step (the owner, 9 December 2026): a review of each intermediate state is redone at the next step, and the change
+  never moves forward.
 - **A design that brings in something new** (a ROOT class the framework has not used, a new kind of output, a new
   file) is put to both agents **before any code is written**, with a neutral brief: purpose, readers, candidates,
   the question; not the author's preference. The existing idiom is one of the candidates and not the default: what
