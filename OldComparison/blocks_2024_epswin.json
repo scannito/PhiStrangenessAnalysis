@@ -1,0 +1,96 @@
+{
+    "globalConfigMCpp.json": {
+        "active_tasks": {
+            "2024_epswin": [
+                "mc_correction_task_2024_epswin",
+                "mc_correction_task_2024_wtrigger_epswin"
+            ]
+        },
+        "mc_correction_task_2024_epswin": {
+            "inherits": "mc_base_settings_epswin",
+            "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2024_PtMod_DATE.root",
+            "output_prefix": "2024_epswin_"
+        },
+        "mc_correction_task_2024_wtrigger_epswin": {
+            "inherits": "mc_base_settings_epswin",
+            "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2024_PtMod_WTrigger_DATE.root",
+            "output_prefix": "2024_WTrigger_epswin_"
+        }
+    },
+    "globalConfigPuritypp.json": {
+        "active_tasks": {
+            "2024_epswin": [
+                "data_correction_task_2024_epswin"
+            ]
+        },
+        "data_correction_task_2024_epswin": {
+            "inherits": "data_correction_base_settings_epswin",
+            "fit_config_file": "../JSONConfigs/fitConfig_2024.json",
+            "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "output_prefix": "Data_2024_epswin_"
+        }
+    },
+    "globalConfigDatapp.json": {
+        "active_tasks": {
+            "2024_epswin": [
+                "phi_fit_task_offline_efficiency_2024_epswin",
+                "phi_fit_task_online_efficiency_2024_epswin",
+                "correlation_task_offline_efficiency_2024_epswin",
+                "correlation_task_online_efficiency_2024_epswin",
+                "correlation_task_online_efficiency_no_phi_2024_epswin"
+            ],
+            "2024_epswin_offline": [
+                "phi_fit_task_offline_efficiency_2024_epswin",
+                "correlation_task_offline_efficiency_2024_epswin"
+            ]
+        },
+        "phi_fit_task_offline_efficiency_2024_epswin": {
+            "inherits": "phi_fit_base_settings",
+            "fit_config_file": "../JSONConfigs/fitConfig_2024.json",
+            "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_data": "phi-strange-correlation/phiStrangenessCorrelation/",
+            "output_prefix": "Data_OfflineEff_2024_epswin_"
+        },
+        "phi_fit_task_online_efficiency_2024_epswin": {
+            "inherits": "phi_fit_base_settings",
+            "fit_config_file": "../JSONConfigs/fitConfig_2024.json",
+            "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_data": "phi-strange-correlation_OnlineEfficiency/phiStrangenessCorrelation/",
+            "output_prefix": "Data_OnlineEff_2024_epswin_"
+        },
+        "correlation_task_offline_efficiency_2024_epswin": {
+            "inherits": "correlation_task_offline_efficiency_epswin",
+            "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_data": "phi-strange-correlation/phiStrangenessCorrelation/",
+            "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_me": "phi-strange-correlation/phiStrangenessCorrelation/",
+            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_epswin_Corrections.root",
+            "purity_prefix": "Data_2024_epswin_",
+            "trigger_prefix": "Data_OfflineEff_2024_epswin_",
+            "output_prefix": "Data_OfflineEff_2024_epswin_"
+        },
+        "correlation_task_online_efficiency_2024_epswin": {
+            "inherits": "correlation_task_online_efficiency_epswin",
+            "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_data": "phi-strange-correlation_OnlineEfficiency/phiStrangenessCorrelation/",
+            "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_me": "phi-strange-correlation_OnlineEfficiency/phiStrangenessCorrelation/",
+            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_epswin_Corrections.root",
+            "purity_prefix": "Data_2024_epswin_",
+            "trigger_prefix": "Data_OnlineEff_2024_epswin_",
+            "output_prefix": "Data_OnlineEff_2024_epswin_"
+        },
+        "correlation_task_online_efficiency_no_phi_2024_epswin": {
+            "inherits": "correlation_task_online_efficiency_no_phi_epswin",
+            "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi/phiStrangenessCorrelation/",
+            "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
+            "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi/phiStrangenessCorrelation/",
+            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_epswin_Corrections.root",
+            "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_WTrigger_epswin_Corrections.root",
+            "purity_prefix": "Data_2024_epswin_",
+            "trigger_prefix": "Data_OfflineEff_2024_epswin_",
+            "output_prefix": "Data_OnlineEff_NoPhi_2024_epswin_"
+        }
+    }
+}

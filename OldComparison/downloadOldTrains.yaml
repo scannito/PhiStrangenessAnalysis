@@ -1,0 +1,33 @@
+# The trains of the pre-framework 2024 analysis (the preliminary), for the comparison old vs new (README.md).
+# Batch file of Macros/downloadHYOutput.py: each file is saved with its train record next to it (X.train.json, the
+# configuration of every wagon as it was when the train was composed), which holds the windows and cuts of the time.
+# Datasets, package tag and dates from Hyperloop (trains/train.jsp, wagons_timestamp), read on 10 December 2026.
+# All five trains ran with VO_ALICE@O2Physics::daily-20250312-0000-1.
+# The files go under data/, which is not in git.
+#
+#   cd ~/alice/Analysis && python3 Macros/downloadHYOutput.py --batch-file OldComparison/downloadOldTrains.yaml
+
+# LHC24_pass1_MinBias (pp) Data, wagons of 12 March 2025
+- train_id: 369237
+  output_dir: "/Users/scannito/alice/Analysis/OldComparison/data/trains/Data"
+  output_name: "AnalysisResults_2024_Old_369237_12marzo2025.root"
+
+# LHC24_pass1_MinBias (pp) Data, wagons of 22 March 2025
+- train_id: 377819
+  output_dir: "/Users/scannito/alice/Analysis/OldComparison/data/trains/Data"
+  output_name: "AnalysisResults_2024_Old_377819_22marzo2025.root"
+
+# LHC24f4d (pp) MC, wagons of 12 March 2025
+- train_id: 369417
+  output_dir: "/Users/scannito/alice/Analysis/OldComparison/data/trains/MC"
+  output_name: "AnalysisResultsMC_2024_Old_369417_12marzo2025.root"
+
+# LHC24f4d (pp) MC, wagons of 12 March 2025
+- train_id: 369418
+  output_dir: "/Users/scannito/alice/Analysis/OldComparison/data/trains/MC"
+  output_name: "AnalysisResultsMC_2024_Old_369418_12marzo2025.root"
+
+# LHC24f4d (pp) MC, wagons of 22 March 2025
+- train_id: 377169
+  output_dir: "/Users/scannito/alice/Analysis/OldComparison/data/trains/MC"
+  output_name: "AnalysisResultsMC_2024_Old_377169_22marzo2025.root"
