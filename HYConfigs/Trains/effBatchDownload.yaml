@@ -420,3 +420,33 @@
     - "AnalysisResultsMC_136_2026_LowIRaf_PtMod_WTrigger_02dicembre.root"
     - "AnalysisResultsMC_136_2026_LowIRag_PtMod_WTrigger_02dicembre.root"
     - "AnalysisResultsMC_136_2026_LowIRai_PtMod_WTrigger_02dicembre.root"
+
+# LHC25b7 (strangeness-injected pp, 2023) MC with phi trigger
+- train_id: 820114
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/MC"
+  output_name: "AnalysisResultsMC_136_2023_StrInj_PtMod_WTrigger_02dicembre.root"
+
+# LHC25b7 (strangeness-injected pp, 2023) MC
+- train_id: 820113
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/MC"
+  output_name: "AnalysisResultsMC_136_2023_StrInj_PtMod_02dicembre.root"
+
+# LHC23k4i (pp) MC
+- train_id: 821163
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/MC"
+  output_name: "AnalysisResultsMC_136_2023_PtMod_03dicembre.root"
+
+# LHC23k4i (pp) MC with phi trigger
+- train_id: 821164
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/MC"
+  output_name: "AnalysisResultsMC_136_2023_PtMod_WTrigger_03dicembre.root"
+
+# LHC24f4d (pp, 2024) MC
+- train_id: 827124
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/MC"
+  output_name: "AnalysisResultsMC_136_2024_PtMod_10dicembre.root"
+
+# LHC24f4d (pp, 2024) MC with phi trigger
+- train_id: 827125
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/MC"
+  output_name: "AnalysisResultsMC_136_2024_PtMod_WTrigger_10dicembre.root"
