@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import functools
 import glob
@@ -30,6 +31,7 @@ token_cert = os.path.join(tmpdir, f"tokencert_{uid}.pem")
 token_key = os.path.join(tmpdir, f"tokenkey_{uid}.pem")
 voms_proxy = os.path.join(tmpdir, f"x509up_u{uid}")
 
+GRID_TOKEN = True  # False when the PEM passphrase is asked at every connection, which a batch refuses
 if os.path.exists(token_cert) and os.path.exists(token_key):
     # JAliEn python client token (from 'alien.py token-init')
     CERT_FILE = token_cert
@@ -45,6 +47,7 @@ else:
     print("Tip: Run 'alien.py token-init' before running this script.\n")
     KEY_FILE = os.path.expanduser("~/.globus/userkey.pem")
     CERT_FILE = os.path.expanduser("~/.globus/usercert.pem")
+    GRID_TOKEN = False
 
 # --- FUNCTIONS ---
 def positive_int(value):
@@ -71,8 +74,13 @@ def parse_arguments():
     parser.add_argument("--per-run", action="store_true",
                     help="Disable unified download and download files for each individual run.")
     parser.add_argument("-j", "--jobs", type=positive_int, default=4,
-                        help="Per-run download: how many run files are copied at once (default 4; 1 copies them one "
-                             "after the other).")
+                        help="How many Grid copies at once (default 4; 1 copies one file after the other): the run "
+                             "files of a per-run download. A batch downloads its trains of merged files N at a time, "
+                             "then its per-run trains one after the other with N copies each; each train in a process "
+                             "of its own, a line printed when it starts and its lines when it is done.")
+    # A batch's train, in a process of its own (download_train_in_process): its entries, and how it went
+    parser.add_argument("--train-entries", default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--report-file", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--run-list", default=None,
                         help="Optional: Comma-separated list of specific run numbers to download (only in --per-run mode).")
     parser.add_argument("--overwrite", action="store_true",
@@ -308,6 +316,18 @@ def download_run(job, train_id, target_file, output_base_dir):
         files.append(local_file_path)
     return files, lines, ok
 
+def as_done(workers, calls):
+    """Runs the calls {key: (function, *args)} `workers` at a time and yields (count, total, key, result) as each one
+    finishes. However the loop is left (a Ctrl-C, an exception from a call), the calls not started do not start; after
+    a complete loop there are none."""
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
+        futures = {pool.submit(*call): key for key, call in calls.items()}
+        for count, future in enumerate(as_completed(futures), 1):
+            yield count, len(futures), futures[future], future.result()
+    finally:
+        pool.shutdown(cancel_futures=True)
+
 def download_and_merge_per_run_files(train_id, target_file, output_base_dir, custom_name=None, run_list=None,
                                      overwrite=False, *, copies):
     """Reads the JSON and downloads the files PER RUN for successfully merged runs, `copies` runs at a time."""
@@ -359,21 +379,15 @@ def download_and_merge_per_run_files(train_id, target_file, output_base_dir, cus
     # 2026 a copy of 2-3 s now and then took a minute, and those minutes were 70% of a sequential download). Each
     # copy is an alien.py process, so threads are enough.
     print(f"\n-> {len(to_copy)} runs to copy, {copies} at a time")
-    pool = ThreadPoolExecutor(max_workers=copies)
-    try:
-        futures = {pool.submit(download_run, job, train_id, target_file, output_base_dir): job["run"]
-                   for job in to_copy}
-        for count, future in enumerate(as_completed(futures), 1):
-            _, lines, _ = future.result()
-            print("\n".join([f"[{count}/{len(futures)}] Run {futures[future]}", *lines]))
-    finally:
-        # However the loop is left (a Ctrl-C, which stops the copies running too; an exception from a copy), the
-        # copies not started do not start; after a complete loop there are none
-        pool.shutdown(cancel_futures=True)
+    done = {}
+    calls = {job["run"]: (download_run, job, train_id, target_file, output_base_dir) for job in to_copy}
+    for count, total, run, result in as_done(copies, calls):
+        print("\n".join([f"[{count}/{total}] Run {run}", *result[1]]))
+        done[run] = result
 
     # In the order of the runs, whichever copy finished first: hadd is then given the files in the same order as a
     # sequential download, and the merged file does not depend on how the copies went
-    results = [future.result() for future in futures]
+    results = [done[job["run"]] for job in to_copy]
     files_to_merge = [path for files, _, _ in results for path in files]
     has_errors = not all(ok for _, _, ok in results)
 
@@ -455,6 +469,38 @@ def download_unified_file(train_id, target_file, output_base_dir, custom_name=No
     print(f"-> Error: Could not download the unified file from {alien_file_path}")
     print(f"-> The JSON file has been kept for debugging: {json_path}")
     return None
+
+def download_entries(entries, copies):
+    """The downloads of the batch entries of one train, one after the other in this process: they share the train's
+    summary file (download_train_json) and its cache (fetch_train). Returns [(label, problem, not_merged)], one per
+    file, as process_single_train."""
+    results = []
+    for item in entries:
+        for task in batch_tasks(item):
+            label = f"train {item['train_id']} -> {task.output_name}"
+            print(f"\n--- {label} | Target File: {task.target_file} | Per-Run: {task.per_run} | Run List: {task.run_list} ---")
+            problem, not_merged = process_single_train(item["train_id"], task.target_file,
+                                                       item.get("output_dir", DEFAULT_OUTPUT_DIR), task.output_name,
+                                                       task.per_run, task.run_list, task.overwrite, copies=copies)
+            results.append((label, problem, not_merged))
+    return results
+
+def download_train_in_process(train_id, entries, copies):
+    """The batch entries of one train (download_entries) in a process of this script of its own, handed over as they
+    are: its output is captured whole, the copies of a per-run download included, and a Ctrl-C stops it with the
+    batch. Returns (its output, [(label, problem, not_merged)]); stopped before its report, it is one failure."""
+    print(f"-> Started: train {train_id}", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        entries_path, report_path = os.path.join(tmp, "entries.json"), os.path.join(tmp, "report.json")
+        with open(entries_path, "w") as f:
+            json.dump(entries, f)
+        res = subprocess.run([sys.executable, os.path.abspath(__file__), "--train-entries", entries_path,
+                              "--report-file", report_path, "--jobs", str(copies)],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not os.path.isfile(report_path):
+            return res.stdout, [(f"train {train_id}", f"stopped before its end (exit code {res.returncode})", None)]
+        with open(report_path) as f:
+            return res.stdout, [tuple(result) for result in json.load(f)]
 
 def process_single_train(train_id, target_file, output_dir, output_name, per_run=False, run_list=None, overwrite=False,
                          *, copies):
@@ -546,6 +592,7 @@ def batch_errors(trains_list):
         return errors
 
     declared = {}
+    records = set()
     for index, item in enumerate(trains_list, start=1):
         if "train_id" not in item:
             continue
@@ -556,6 +603,13 @@ def batch_errors(trains_list):
             continue
         directory = os.path.abspath(item.get("output_dir", DEFAULT_OUTPUT_DIR))
         declared.setdefault(directory, set()).update(task.output_name for task in tasks)
+        # One file, one download: the trains are downloaded at once (--jobs), and two writing one file would write
+        # its temporary file and its record together. As the default macOS file system does, case ignored.
+        for task in tasks:
+            record = config_path_for(os.path.join(directory, task.output_name)).lower()
+            if record in records:
+                errors.append(f"entry #{index}: '{task.output_name}' is written by another download of this batch")
+            records.add(record)
     for index, item in enumerate(trains_list, start=1):
         if "sum" not in item:
             continue
@@ -674,17 +728,34 @@ if __name__ == "__main__":
         failures = []
         notes = []
         if not args.sums_only:
-            for index, item in enumerate(downloads):
-                t_id = item["train_id"]
-                o_dir = item.get("output_dir", DEFAULT_OUTPUT_DIR)
-                extractions = list(batch_tasks(item))
-                print(f"\n=== Processing Batch Item {index+1}/{len(downloads)} [Train: {t_id} | {len(extractions)} tasks] ===")
-
-                for task_idx, (t_file, o_name, is_per_run, run_list, overwrite) in enumerate(extractions):
-                    print(f"\n--- Task {task_idx+1}/{len(extractions)}: Train {t_id} | Target File: {t_file} | Output Name: {o_name} | Per-Run: {is_per_run} | Run List: {run_list} ---")
-                    problem, not_merged = process_single_train(t_id, t_file, o_dir, o_name, is_per_run, run_list, overwrite,
-                                                            copies=args.jobs)
-                    label = f"train {t_id} -> {o_name}"
+            # The trains are downloaded several at once: one served slowly holds back one of them, not the whole batch
+            # (on 11 Dec 2026 a batch of five merged files was 13 minutes into the first, served at 0.5 MB/s, when the
+            # other four, started apart, came in under a minute). --jobs bounds the copies at once: the trains of
+            # merged files, one copy each, N at a time; then the per-run trains one at a time with N copies, the
+            # parallel copies of their runs (2 Dec) kept whole. The children would ask for the passphrase together.
+            if not GRID_TOKEN:
+                print("Error: a batch downloads several trains at once, each of which would ask for the PEM passphrase "
+                      "at the same time: run 'alien.py token-init' first.")
+                exit(1)
+            by_train = collections.defaultdict(list)
+            for item in downloads:
+                by_train[int(item["train_id"])].append(item)
+            per_run = [t for t, entries in by_train.items()
+                       if any(task.per_run for item in entries for task in batch_tasks(item))]
+            merged = [t for t in by_train if t not in per_run]
+            done = {}
+            for trains, workers, copies, title in ((merged, min(args.jobs, len(merged)), 1, "of merged files"),
+                                                   (per_run, 1, args.jobs, "per run")):
+                if not trains:
+                    continue
+                print(f"\n=== {len(trains)} trains {title}: {workers} at a time, {copies} copies each ===")
+                calls = {t: (download_train_in_process, t, by_train[t], copies) for t in trains}
+                for count, total, t, (output, results) in as_done(workers, calls):
+                    print(f"\n=== [{count}/{total}] Train {t} ===\n{output}")
+                    done[t] = results
+            # In the order of the batch, whichever train finished first
+            for t in by_train:
+                for label, problem, not_merged in done[t]:
                     if problem:
                         failures.append(f"{label}: {problem}")
                     if not_merged:
@@ -704,6 +775,14 @@ if __name__ == "__main__":
             for entry in failures:
                 print(f"  {entry}")
             exit(1)
+
+    # A train of a batch, in a process of its own (download_train_in_process)
+    elif args.train_entries:
+        with open(args.train_entries) as f:
+            results = download_entries(json.load(f), args.jobs)
+        with open(args.report_file, "w") as f:
+            json.dump(results, f)
+        exit(1 if any(problem for _, problem, _ in results) else 0)
 
     # Standard Mode (Single Train via CLI parameters)
     else:
