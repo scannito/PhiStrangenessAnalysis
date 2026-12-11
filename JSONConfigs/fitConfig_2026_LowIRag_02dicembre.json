@@ -6764,7 +6764,24 @@
                 },
                 "mult0-1_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult0-1_pt0.8-0.85": {
                     "sig_model": "DSCB",
@@ -6788,7 +6805,24 @@
                 },
                 "mult0-100_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult0-100_pt0.85-0.9": {
                     "sig_model": "DSCB",
@@ -6804,7 +6838,24 @@
                 },
                 "mult1-5_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult1-5_pt2-2.2": {
                     "sig_model": "DSCB",
@@ -6812,7 +6863,24 @@
                 },
                 "mult10-15_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult10-15_pt0.85-0.9": {
                     "sig_model": "DSCB",
@@ -6836,7 +6904,24 @@
                 },
                 "mult20-30_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult20-30_pt0.8-0.85": {
                     "sig_model": "DSCB",
@@ -6852,7 +6937,24 @@
                 },
                 "mult30-40_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Gaussian"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult30-40_pt0.8-0.85": {
                     "sig_model": "DSCB",
@@ -6868,7 +6970,24 @@
                 },
                 "mult40-50_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Gaussian"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult40-50_pt0.8-0.85": {
                     "sig_model": "DSCB",
@@ -6884,7 +7003,24 @@
                 },
                 "mult5-10_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult5-10_pt1.9-2": {
                     "sig_model": "DSCB",
@@ -6892,7 +7028,24 @@
                 },
                 "mult50-70_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult50-70_pt1.9-2": {
                     "sig_model": "DSCB",
@@ -6908,7 +7061,24 @@
                 },
                 "mult70-100_pt0.3-0.35": {
                     "sig_model": "DSCB",
-                    "bkg_model": "Exponential"
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 },
                 "mult70-100_pt1.9-2": {
                     "sig_model": "DSCB",
@@ -6917,6 +7087,466 @@
                 "mult70-100_pt2-2.2": {
                     "sig_model": "DSCB",
                     "bkg_model": "Gaussian"
+                },
+                "mult0-1_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult0-1_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult1-5_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult1-5_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult5-10_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult5-10_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult10-15_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult10-15_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult15-20_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult15-20_pt0.3-0.35": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult15-20_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult20-30_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult20-30_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult30-40_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult30-40_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult40-50_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult40-50_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult50-70_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult50-70_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult70-100_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult70-100_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult0-100_pt0.3-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
+                },
+                "mult0-100_pt0.35-0.4": {
+                    "bkg_model": "Gaussian+Exponential",
+                    "params": {
+                        "mean_bkg_0": [
+                            -3.5,
+                            -4.5,
+                            -2.5
+                        ],
+                        "sigma_bkg_0": [
+                            1.0,
+                            0.7,
+                            1.3
+                        ],
+                        "frac_bkg_0": [
+                            0.5,
+                            0.0,
+                            1.0
+                        ]
+                    }
                 }
             }
         }
