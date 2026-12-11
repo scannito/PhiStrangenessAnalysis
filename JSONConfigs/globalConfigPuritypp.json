@@ -267,6 +267,27 @@
             ],
             "2026_lowIR": [
                 "data_correction_task_2026_lowIR_updated"
+            ],
+            "2026_highIR_epswin": [
+                "data_correction_task_2026_highIR_epswin"
+            ],
+            "2026_lowIRad_epswin": [
+                "data_correction_task_2026_lowIRad_epswin"
+            ],
+            "2026_lowIRae_epswin": [
+                "data_correction_task_2026_lowIRae_epswin"
+            ],
+            "2026_lowIRaf_epswin": [
+                "data_correction_task_2026_lowIRaf_epswin"
+            ],
+            "2026_lowIRag_epswin": [
+                "data_correction_task_2026_lowIRag_epswin"
+            ],
+            "2026_lowIRai_epswin": [
+                "data_correction_task_2026_lowIRai_epswin"
+            ],
+            "2026_lowIR_epswin": [
+                "data_correction_task_2026_lowIR_epswin"
             ]
         },
         "inactive_tasks": [
@@ -276,37 +297,79 @@
     },
     "data_correction_task_2026_highIR_updated": {
         "inherits": "data_correction_base_settings_updated",
-        "fit_config_file": "../JSONConfigs/fitConfig_2026_HighIRac.json",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_HighIRac_22ottobre.json",
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_HighIRac_PtMod_22ottobre.root",
         "output_prefix": "Data_2026_HighIR_updated_"
     },
     "data_correction_task_2026_lowIRad_updated": {
         "inherits": "data_correction_base_settings_updated",
-        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRad.json",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRad_22ottobre.json",
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRad_PtMod_22ottobre.root",
         "output_prefix": "Data_2026_LowIRad_updated_"
     },
     "data_correction_task_2026_lowIRae_updated": {
         "inherits": "data_correction_base_settings_updated",
-        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRae.json",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRae_22ottobre.json",
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRae_PtMod_22ottobre.root",
         "output_prefix": "Data_2026_LowIRae_updated_"
     },
+    "data_correction_task_2026_lowIRae_epswin": {
+        "inherits": "data_correction_base_settings_epswin",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRae_02dicembre.json",
+        "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRae_PtMod_02dicembre.root",
+        "output_prefix": "Data_2026_LowIRae_epswin_"
+    },
+    "data_correction_task_2026_highIR_epswin": {
+        "inherits": "data_correction_base_settings_epswin",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_HighIRac_02dicembre.json",
+        "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_HighIRac_PtMod_03dicembre.root",
+        "output_prefix": "Data_2026_HighIR_epswin_"
+    },
+    "data_correction_task_2026_lowIRad_epswin": {
+        "inherits": "data_correction_base_settings_epswin",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRad_02dicembre.json",
+        "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRad_PtMod_03dicembre.root",
+        "output_prefix": "Data_2026_LowIRad_epswin_"
+    },
+    "data_correction_task_2026_lowIRaf_epswin": {
+        "inherits": "data_correction_base_settings_epswin",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRaf_02dicembre.json",
+        "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRaf_PtMod_02dicembre.root",
+        "output_prefix": "Data_2026_LowIRaf_epswin_"
+    },
+    "data_correction_task_2026_lowIRag_epswin": {
+        "inherits": "data_correction_base_settings_epswin",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRag_02dicembre.json",
+        "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRag_PtMod_02dicembre.root",
+        "output_prefix": "Data_2026_LowIRag_epswin_"
+    },
+    "data_correction_task_2026_lowIRai_epswin": {
+        "inherits": "data_correction_base_settings_epswin",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRai_02dicembre.json",
+        "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRai_PtMod_02dicembre.root",
+        "output_prefix": "Data_2026_LowIRai_epswin_"
+    },
+    "data_correction_task_2026_lowIR_epswin": {
+        "inherits": "data_correction_base_settings_epswin",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIR_02dicembre.json",
+        "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRall_PtMod_02dicembre.root",
+        "output_prefix": "Data_2026_LowIR_epswin_"
+    },
     "data_correction_task_2026_lowIRaf_updated": {
         "inherits": "data_correction_base_settings_updated",
-        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRaf.json",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRaf_22ottobre.json",
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRaf_PtMod_22ottobre.root",
         "output_prefix": "Data_2026_LowIRaf_updated_"
     },
     "data_correction_task_2026_lowIRag_updated": {
         "inherits": "data_correction_base_settings_updated",
-        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRag.json",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRag_22ottobre.json",
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRag_PtMod_22ottobre.root",
         "output_prefix": "Data_2026_LowIRag_updated_"
     },
     "data_correction_task_2026_lowIRai_updated": {
         "inherits": "data_correction_base_settings_updated",
-        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRai.json",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIRai_22ottobre.json",
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRai_PtMod_22ottobre.root",
         "output_prefix": "Data_2026_LowIRai_updated_"
     },
@@ -318,7 +381,7 @@
     },
     "data_correction_task_2026_lowIR_updated": {
         "inherits": "data_correction_base_settings_updated",
-        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIR.json",
+        "fit_config_file": "../JSONConfigs/fitConfig_2026_LowIR_22ottobre.json",
         "input_data_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2026_LowIRall_PtMod_22ottobre.root",
         "output_prefix": "Data_2026_LowIR_updated_"
     },

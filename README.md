@@ -47,14 +47,14 @@ consequences in particular:
 | Directory | Contents |
 |---|---|
 | `Codes/` | The framework. Header-only, plus the two entry points (`PhiStrangenessCorrelation.C`, `main.cpp`), the run script and the vendored `rapidjson/`. |
-| `JSONConfigs/` | One configuration per mode and collision system (`globalConfigDatapp.json`, `globalConfigMCppref.json`, …), with the periods as groups inside; the shared `globalConfigBase<system>.json`; one fit configuration per dataset (`fitConfig_<dataset>.json`, `fitConfig.json` kept for bookkeeping) and `extrapConfig.json`. |
+| `JSONConfigs/` | One configuration per mode and collision system (`globalConfigDatapp.json`, `globalConfigMCppref.json`, …), with the periods as groups inside; the shared `globalConfigBase<system>.json`; one fit configuration per dataset and data production (`fitConfig_<dataset>_<production>.json`, older ones without the production; `fitConfig.json` kept for bookkeeping) and `extrapConfig.json`. |
 | `Macros/` | Standalone tools: Hyperloop download, CCDB upload, file comparison, diagnostics; independent of the chain. |
 | `HYConfigs/` | Hyperloop: the batches of train outputs `Macros/downloadHYOutput.py` downloads (`Trains/`), and what `Macros/uploadToCCDB.py` uploads (`CCDB/`). |
 | `O2Workflow/` | How the O²Physics producer and task are run on a local AO2D: the run script and its configurations (`O2Workflow/README.md`). |
 | `DataFile/` | Input `AnalysisResults*.root` from O² and the produced outputs. |
 | `Logs/` | One log per run, named after the configuration; `build.log`; one `run_<config>_<time>/` per `--jobs` run; the lock. |
 | `Figures/` | Plots and documents for the owner, one directory per date. Not tracked. |
-| `FitModelSelection/` | How each `fitConfig_<dataset>.json` was chosen (its own README). |
+| `FitModelSelection/` | How each `fitConfig_<dataset>_<production>.json` was chosen (its own README). |
 | `RooFitKnowledge/` | Notes on RooFit behaviour measured for this analysis. |
 | `OldComparison/` | The comparison with the pre-framework analysis (its own README); its `run.sh` needs `comparison_task`, retired, and waits for the plots. |
 | `MCSimulations/` | Generator-level studies (EPOS, Thermal-FIST). |
@@ -274,7 +274,13 @@ the output. A key that names no cell of the binnings the task fits stops the run
 fit, since it would never be applied; so a binning scheme with its own edges, sharing these
 files with another, needs its own `fit_config_file` and `extrapolation_config_file`.
 
-### The fit configuration (`fitConfig_<dataset>.json`)
+### The fit configuration (`fitConfig_<dataset>_<production>.json`)
+
+A fit model is chosen on the data it fits, so the file is named after the dataset and the production of the data
+file it was chosen on, the date in that file's name (`fitConfig_2026_LowIRae_02dicembre.json` for
+`AnalysisResults_136_2026_LowIRae_PtMod_02dicembre.root`; one date for a series of trains run over two days).
+A new production gets a new file and the blocks of the older one keep theirs: overwriting would change the fits of
+blocks still in `active_tasks` without a word. The files made before 11 December 2026 carry no production.
 
 One section per fitted species, named by the `purity_key` of `data_correction_task` (`k0s`, `xi`, `omega`, `pi_tpc`, …),
 plus `phi` for `phi_fit_task`. A section the task asks for and the file does not have stops the run: there is no
@@ -378,7 +384,7 @@ It also writes one CCDB-ready purity map per particle under `output_dir/<binning
 | Key | | Notes |
 |---|---|---|
 | `input_data_file`, `base_path_data` | required | |
-| `fit_config_file` | required | Per-cell fit model: one file per dataset, `JSONConfigs/fitConfig_<dataset>.json`, chosen as `FitModelSelection/README.md` describes. |
+| `fit_config_file` | required | Per-cell fit model: one file per dataset and data production, `JSONConfigs/fitConfig_<dataset>_<production>.json`, chosen as `FitModelSelection/README.md` describes. |
 | `projections_dir` | required | The directory of the trigger file this task writes (`…PhiDataHistograms.root`), the same key the correlation tasks read it from. |
 | `output_prefix` | optional | |
 

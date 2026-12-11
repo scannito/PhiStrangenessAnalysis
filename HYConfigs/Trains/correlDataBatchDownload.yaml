@@ -103,3 +103,43 @@
     - "AnalysisResults_136_2026_LowIRaf_PtMod_22ottobre.root"
     - "AnalysisResults_136_2026_LowIRag_PtMod_22ottobre.root"
     - "AnalysisResults_136_2026_LowIRai_PtMod_22ottobre.root"
+
+# LHC26ae_pass1_Thin_medium (pp) Data
+- train_id: 819517
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Data"
+  output_name: "AnalysisResults_136_2026_LowIRae_PtMod_02dicembre.root"
+
+# LHC26ai_pass1_Thin_medium (pp) Data
+- train_id: 819784
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Data"
+  output_name: "AnalysisResults_136_2026_LowIRai_PtMod_02dicembre.root"
+
+# LHC26af_pass1_Thin_medium (pp) Data
+- train_id: 819836
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Data"
+  output_name: "AnalysisResults_136_2026_LowIRaf_PtMod_02dicembre.root"
+
+# LHC26ag_pass1_Thin_small (pp) Data
+- train_id: 820036
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Data"
+  output_name: "AnalysisResults_136_2026_LowIRag_PtMod_02dicembre.root"
+
+# LHC26ad_pass1_Thin_medium (pp) Data
+- train_id: 820205
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Data"
+  output_name: "AnalysisResults_136_2026_LowIRad_PtMod_03dicembre.root"
+
+# LHC26ac_pass1_Thin_medium (pp) Data
+- train_id: 820208
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Data"
+  output_name: "AnalysisResults_136_2026_HighIRac_PtMod_03dicembre.root"
+
+# The five LowIR periods of 2026, trains of 2-3 December: the sum of the five downloads above
+- sum: "AnalysisResults_136_2026_LowIRall_PtMod_02dicembre.root"
+  output_dir: "/Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Data"
+  parts:
+    - "AnalysisResults_136_2026_LowIRad_PtMod_03dicembre.root"
+    - "AnalysisResults_136_2026_LowIRae_PtMod_02dicembre.root"
+    - "AnalysisResults_136_2026_LowIRaf_PtMod_02dicembre.root"
+    - "AnalysisResults_136_2026_LowIRag_PtMod_02dicembre.root"
+    - "AnalysisResults_136_2026_LowIRai_PtMod_02dicembre.root"

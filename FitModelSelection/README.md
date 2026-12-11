@@ -1,6 +1,6 @@
 # Fit-model selection per data period
 
-How each `JSONConfigs/fitConfig_<dataset>.json` was chosen, repeatable on a new period. The method and the outcome of
+How each `JSONConfigs/fitConfig_<dataset>_<production>.json` was chosen, repeatable on a new period. The method and the outcome of
 9 November 2026 are in `DESIGN_HISTORY.md`, *One fit configuration per period, selected on its own data*.
 
 ## What it does
@@ -33,7 +33,7 @@ environment:
 ```bash
 FitModelSelection/run.sh 2026_LowIRag data_correction_task_2026_lowIRag_updated \
   phi_fit_task_offline_efficiency_2026_lowIRag_updated phi_fit_task_online_efficiency_2026_lowIRag_updated \
-  phi_fit_task_online_efficiency_2026_strange_injected_lowIRag_updated JSONConfigs/fitConfig_2026_HighIRac.json
+  phi_fit_task_online_efficiency_2026_strange_injected_lowIRag_updated JSONConfigs/fitConfig_2026_HighIRac_22ottobre.json
 ```
 
 About 7 minutes per period. The results go to `output/<period>/` (not tracked, ~100 MB), which is emptied first; outside
@@ -43,8 +43,9 @@ there (`fitsel_<period>_*.json`: the base and the master as they are, plus one b
 production block and overrides its fit configuration and output directory), and its output in `*.out` next to it.
 
 If the selection is to be kept: copy `output/<period>/fitConfig_selected.json` to
-`JSONConfigs/fitConfig_<dataset>.json` and set it as `fit_config_file` of the period's purity and φ blocks, after
-`inherits`.
+`JSONConfigs/fitConfig_<dataset>_<production>.json` (README, *The fit configuration*) and set it as
+`fit_config_file` of the purity and φ blocks of that production, after `inherits`; the blocks of other productions keep
+theirs.
 
 ## Files
 

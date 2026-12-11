@@ -1186,7 +1186,7 @@ together is not wanted: avoiding it is why the modes are separate.
 
 **`JSONConfigs/` in folders per collision system — a possibility, not a decision (20 November 2026).** Today the
 directory holds 27 files: the workflow configurations with the system as a suffix (`globalConfigDatapp.json`,
-`globalConfigDatappref.json`), the `fitConfig_<dataset>.json` (all pp) and `extrapConfig.json`. With two systems the
+`globalConfigDatappref.json`), the `fitConfig_<dataset>_<production>.json` (all pp) and `extrapConfig.json`. With two systems the
 suffix sorts them as folders would, so a split buys little now. It becomes worth it with a third system (OO, for which
 `MCSimulations/` already has scripts), or when the per-dataset fit configurations make the listing hard to read
 (a `fit/` subfolder would then separate fit configurations from workflow ones). Two things to handle when it is done:
@@ -2011,7 +2011,7 @@ already hold what it needs, `v0-reduced-cand-producer/k0sReducedCandidates/h2Lam
   (818909/818910) have the fix: the generated Λ and anti-Λ are about equal and sum to the Λ of before. Anti-Λ is back
   in `mc_base_settings_epswin` and in `h2EffMapsUpload.yaml`; the `_updated` blocks, on the older MC, stay without it.
 - Purity: a fit-model study per period on `h3LambdaCandidatesMass` / `h3AntiLambdaCandidatesMass` first, then their
-  models in the `fitConfig_<dataset>.json` and the purity keys in `purity_particles` / `purity_sources`.
+  models in the `fitConfig_<dataset>_<production>.json` and the purity keys in `purity_particles` / `purity_sources`.
 - Correlation blocks (`associated_particles`, `corrections.particles`, `yield_ratios` Λ/π, anti-Λ/π, Λ/K0S) once the
   data trains have Λ and anti-Λ switched on in `activeCorrelationTypes`.
 
@@ -2705,7 +2705,7 @@ whether they need code or choices.
   and background integrals are integrals of the pdfs and need no bin edges, and widening the window to a bin takes it
   away from the train's;
 - the model-study fit configuration in the repository (was B1): superseded on 9 November 2026 by one fit configuration
-  per dataset, chosen on its own data (`fitConfig_<dataset>.json`; *One fit configuration per period, selected on its own
+  per dataset, chosen on its own data (`fitConfig_<dataset>_<production>.json`; *One fit configuration per period, selected on its own
   data*);
 - `apply_purity` (was B2): `true` in `correlation_base_settings` since the chain run of 9 November 2026.
 
