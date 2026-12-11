@@ -188,6 +188,36 @@
                 ]
             },
             {
+                "name": "Lambda",
+                "purity_key": "lambda",
+                "hist_name": "v0-reduced-cand-producer/k0sReducedCandidates/h3LambdaCandidatesMass",
+                "rebinning_pt": [
+                    "0.8",
+                    "1.2",
+                    "1.6",
+                    "2.0",
+                    "2.4",
+                    "3.0",
+                    "4.2",
+                    "6.4"
+                ]
+            },
+            {
+                "name": "AntiLambda",
+                "purity_key": "antilambda",
+                "hist_name": "v0-reduced-cand-producer/k0sReducedCandidates/h3AntiLambdaCandidatesMass",
+                "rebinning_pt": [
+                    "0.8",
+                    "1.2",
+                    "1.6",
+                    "2.0",
+                    "2.4",
+                    "3.0",
+                    "4.2",
+                    "6.4"
+                ]
+            },
+            {
                 "name": "Xi",
                 "purity_key": "xi",
                 "hist_name": "cascade-reduced-cand-producer/xiReducedCandidates/h3XiCandidatesMass",
@@ -774,10 +804,44 @@
     },
     "correlation_base_settings_epswin": {
         "inherits": "correlation_base_settings_updated",
+        "associated_particles": [
+            {
+                "name": "K0S",
+                "me_mult": "binned"
+            },
+            {
+                "name": "Lambda",
+                "me_mult": "binned"
+            },
+            {
+                "name": "AntiLambda",
+                "me_mult": "binned"
+            },
+            {
+                "name": "Xi",
+                "me_mult": "integrated"
+            },
+            {
+                "name": "Omega",
+                "me_mult": "integrated"
+            },
+            {
+                "name": "Pi",
+                "me_mult": "binned"
+            }
+        ],
         "purity_sources": [
             {
                 "name": "K0S",
                 "purity_key": "k0s"
+            },
+            {
+                "name": "Lambda",
+                "purity_key": "lambda"
+            },
+            {
+                "name": "AntiLambda",
+                "purity_key": "antilambda"
             },
             {
                 "name": "Xi",
@@ -790,6 +854,38 @@
             {
                 "name": "Pi",
                 "purity_key": "pi"
+            }
+        ],
+        "yield_ratios": [
+            {
+                "numerator": "K0S",
+                "denominator": "Pi",
+                "label": "2K^{0}_{S}/(#pi^{+}+#pi^{-})"
+            },
+            {
+                "numerator": "Xi",
+                "denominator": "Pi",
+                "label": "(#Xi^{-}+#bar{#Xi}^{+})/(#pi^{+}+#pi^{-})"
+            },
+            {
+                "numerator": "Omega",
+                "denominator": "Pi",
+                "label": "(#Omega^{-}+#bar{#Omega}^{+})/(#pi^{+}+#pi^{-})"
+            },
+            {
+                "numerator": "Lambda",
+                "denominator": "Pi",
+                "label": "#Lambda/#pi"
+            },
+            {
+                "numerator": "AntiLambda",
+                "denominator": "Pi",
+                "label": "#bar{#Lambda}/#pi"
+            },
+            {
+                "numerator": "Lambda",
+                "denominator": "K0S",
+                "label": "#Lambda/K^{0}_{S}"
             }
         ]
     },
@@ -804,6 +900,16 @@
                     }
                 },
                 "K0S": {
+                    "acceptance_efficiency": {
+                        "mult": "integrated"
+                    }
+                },
+                "Lambda": {
+                    "acceptance_efficiency": {
+                        "mult": "integrated"
+                    }
+                },
+                "AntiLambda": {
                     "acceptance_efficiency": {
                         "mult": "integrated"
                     }
@@ -858,6 +964,12 @@
             "event_loss": true,
             "particles": {
                 "K0S": {
+                    "signal_loss": true
+                },
+                "Lambda": {
+                    "signal_loss": true
+                },
+                "AntiLambda": {
                     "signal_loss": true
                 },
                 "Xi": {
