@@ -47,7 +47,8 @@ class CorrelationTask : public CorrelationTaskBase
     // were their fallbacks until 30 October 2026, and a configuration still using them stops here by name.
     purityPrefix = JsonConfig::RequireString(taskConfig, "purity_prefix", GetName());
     // One file for every particle of a purity production, named by IONames; the window efficiency from the data is in it
-    // too. Here, before InitCorrections reads it (PurityFilePath).
+    // too. Here, before InitAssocParticles (purity_key is a known key only where it is set) and InitCorrections read it
+    // (PurityFilePath).
     purityPath = std::format("{}{}{}", JsonConfig::RequireString(taskConfig, "input_dir_purity", GetName()), purityPrefix, IONames::kPurityFile);
     triggerPrefix = JsonConfig::RequireString(taskConfig, "trigger_prefix", GetName());
 
@@ -83,7 +84,7 @@ class CorrelationTask : public CorrelationTaskBase
     CheckPhiMassWindows(triggerFile.get(), triggerPath, summaryPath);
     // Here, before the containers are loaded: it needs only the configuration and the train record, and a block that
     // cannot be right stops before the expensive part. The comparison itself waits for the binnings, in LoadPurities.
-    const PurityWindows purityWindows = applyPurity ? PurityWindowsToCompare(taskConfig) : PurityWindows{};
+    const PurityWindows purityWindows = applyPurity ? PurityWindowsToCompare() : PurityWindows{};
 
     LoadAssocData(taskConfig,
                   {.signal = "DataSignal", .sideband = "DataSideband", .meSignal = "DataMESignal", .meSideband = "DataMESideband"});
@@ -97,7 +98,7 @@ class CorrelationTask : public CorrelationTaskBase
     //    was just resolved from the data
     LoadCorrectionsAndExtrapolation(taskConfig);
     if (applyPurity)
-      LoadPurities(taskConfig, purityWindows);
+      LoadPurities(purityWindows);
     mapFiles.clear(); // read by the two loaders above, and by nothing after Init
 
     SetupTrendHistograms();
@@ -123,12 +124,8 @@ class CorrelationTask : public CorrelationTaskBase
 
   const TH1* GetPurityHist(const std::string& particle, int multBin) const override
   {
-    if (!applyPurity)
-      return nullptr;
-    auto it = purityCollection.find(particle);
-    if (it == purityCollection.end())
-      throw std::runtime_error(std::format("[FATAL] {}: Missing purity data for particle '{}'", GetName(), particle));
-    return it->second.h1Purity[multBin].get();
+    // With apply_purity every associated species has one (LoadPurities)
+    return applyPurity ? purityCollection.at(particle)[multBin].get() : nullptr;
   }
 
   // The error is the phi fit's (PhiFitTask writes it with the yield).
@@ -245,42 +242,35 @@ class CorrelationTask : public CorrelationTaskBase
     Logger::Info("{}: Phi mass windows of the triggers: the same as those of the pairs.", GetName());
   }
 
-  std::map<std::string, AnalysisStructures::LoadedPurity> purityCollection;
+  // The purity of each associated species, per multiplicity class
+  std::map<std::string, std::vector<std::unique_ptr<TH1>>> purityCollection;
 
-  // The purity sources to compare with the online selection, by species, with the window it was kept in online.
+  // The species whose purity is compared with the online selection, with the window each was kept in online.
   using PurityWindows = std::map<std::string, TrainConfig::Sourced<AnalysisStructures::Range>>;
 
-  void LoadPurities(const rapidjson::Value& taskConfig, const PurityWindows& windowsToCompare)
+  // One purity per associated species, by its purity_key (AssocParticleConfig): with apply_purity every species gets
+  // one, so none can be left out, and the key is written in the configuration only where it is not the default.
+  void LoadPurities(const PurityWindows& windowsToCompare)
   {
-
-    auto puritySources = JsonConfig::RequireArray(taskConfig, "purity_sources", GetName());
-
     const std::vector<std::string> summaryPath = IONames::SummaryPath(globalCfgs.binningName);
 
     purityCollection.clear();
 
     MapFile& purityMapFile = MapFileOf(MapFileKind::Purity);
 
-    int srcIdx = 0;
-    for (const auto& src : puritySources) {
-      const std::string ctx = std::format("{} purity_sources[{}]", GetName(), srcIdx++);
-      std::string particle = JsonConfig::RequireString(src, "name", ctx);
-      std::string purityKey = JsonConfig::RequireString(src, "purity_key", ctx);
-
-      AnalysisStructures::LoadedPurity purity;
-      purity.name = particle;
-      purity.h1Purity.resize(BinningUtils::NBins(multBinning));
-
-      const std::vector<double>& targetBinning = PtBinningOf(particle, ctx);
+    for (const AnalysisStructures::AssocParticleConfig& assoc : assocParticles) {
+      // The key is not in the configuration where it is the default: said here, so the log keeps which purity was used
+      Logger::Info("{}: purity of {}: '{}'.", GetName(), assoc.name, assoc.purityKey);
+      std::vector<std::unique_ptr<TH1>> purity(BinningUtils::NBins(multBinning));
 
       for (int multBin : BinningUtils::BinIndices(multBinning)) {
-        std::string hName = RootIO::ObjectPath(summaryPath, IONames::Purity(purityKey, IONames::MultTag(multBinning, multBin)));
+        std::string hName = RootIO::ObjectPath(summaryPath, IONames::Purity(assoc.purityKey, IONames::MultTag(multBinning, multBin)));
         std::unique_ptr<TH1F> h1Pur = RootIO::GetUniqueOrThrow<TH1F>(purityMapFile.file.get(), hName, GetName());
 
         // Verified, NOT rebinned: a purity is a ratio, and merging its bins would
         // sum the ratios. A coarser purity can only be obtained by fitting the
         // merged mass distribution - see 'rebinning_pt' in the purity config.
-        const std::string diff = BinningUtils::Compare(targetBinning, BinningUtils::AxisEdges(h1Pur->GetXaxis()),
+        const std::string diff = BinningUtils::Compare(assoc.binning, BinningUtils::AxisEdges(h1Pur->GetXaxis()),
                                                        "analysis binning (data production)", "purity spectrum");
         if (!diff.empty()) {
           throw std::runtime_error(std::format(
@@ -291,18 +281,18 @@ class CorrelationTask : public CorrelationTaskBase
             GetName(), hName, purityMapFile.path, diff));
         }
 
-        purity.h1Purity[multBin] = std::move(h1Pur);
+        purity[multBin] = std::move(h1Pur);
       }
 
-      if (const auto window = windowsToCompare.find(particle); window != windowsToCompare.end()) {
-        CheckPurityWindow(purityMapFile, summaryPath, purityKey, targetBinning, particle, window->second);
+      if (const auto window = windowsToCompare.find(assoc.name); window != windowsToCompare.end()) {
+        CheckPurityWindow(purityMapFile, summaryPath, assoc.purityKey, assoc.binning, assoc.name, window->second);
       }
 
-      if (particle == IONames::kPionParticle) {
-        CheckCountedPionPurity(purityKey);
+      if (assoc.name == IONames::kPionParticle) {
+        CheckCountedPionPurity(assoc.purityKey);
       }
 
-      purityCollection[particle] = std::move(purity);
+      purityCollection[assoc.name] = std::move(purity);
     }
     Logger::Info("{}: Purities loaded successfully.", GetName());
   }
@@ -329,21 +319,17 @@ class CorrelationTask : public CorrelationTaskBase
   }
 
   // A purity describes the candidates in the mass window it was integrated in: applied to pairs kept in another
-  // window, or in none, it corrects the wrong ones (DESIGN_NOTES.md section 12). What each purity source becomes, by
-  // what is known of its species online (onlineMassWindows says what each case means):
-  //  - not a particle of this block: the run stops;
+  // window, or in none, it corrects the wrong ones (DESIGN_NOTES.md section 12). What each associated species becomes,
+  // by what is known of it online (onlineMassWindows says what each case means):
   //  - no mass window to have (the pion): not here, CheckCountedPionPurity compares its selection;
   //  - not known (no train configuration): a warning, not compared;
   //  - known, no window: the run stops;
   //  - known, a window: returned, for CheckPurityWindow.
-  PurityWindows PurityWindowsToCompare(const rapidjson::Value& taskConfig) const
+  PurityWindows PurityWindowsToCompare() const
   {
     PurityWindows windows;
-    int srcIdx = 0;
-    for (const auto& src : JsonConfig::RequireArray(taskConfig, "purity_sources", GetName())) {
-      const std::string ctx = std::format("{} purity_sources[{}]", GetName(), srcIdx++);
-      const std::string particle = JsonConfig::RequireString(src, "name", ctx);
-      RequireKnownParticle(particle, ctx);
+    for (const AnalysisStructures::AssocParticleConfig& assoc : assocParticles) {
+      const std::string& particle = assoc.name;
       if (!TrainConfig::FindMassWindowOptions(particle)) {
         continue; // the pion: compared through its selection, in LoadPurities (CheckCountedPionPurity)
       }
@@ -361,7 +347,7 @@ class CorrelationTask : public CorrelationTaskBase
           "every mass of it ({}): a purity integrated in a window describes none of "
           "the pairs outside it. Switch 'apply_purity' off, or use an input whose "
           "device kept {} in its signal region.",
-          ctx, particle, online.source, particle));
+          GetName(), particle, online.source, particle));
       }
       windows.emplace(particle, TrainConfig::Sourced<AnalysisStructures::Range>{*online.value, online.source});
     }

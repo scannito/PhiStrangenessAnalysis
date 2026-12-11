@@ -10,7 +10,9 @@
 #include "TH3.h"
 #include "THnSparse.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <map>
@@ -43,15 +45,23 @@ struct AssocParticleConfig {
   // (Integrated). Per species: the shape of the mixed event depends on multiplicity by 2-5 % for the pi and K0S, and
   // the per-class one is too sparse for the Xi and Omega (DESIGN_NOTES.md section 6). No default: it changes a number.
   MultDependence meMult;
+  // The purity_key of the species in the purity file (IONames::Purity), read when the purity is applied. A default
+  // like dirName (the owner's choice, 11 December 2026, against declaring it in every entry): the pion as the pairs
+  // count it for the pion, the key data_correction_task writes from pion_window; the species in lower case for the
+  // others, the key its configurations give them ("k0s", "lambda"). Overridden where a block applies another purity of
+  // the species (the pion fitted in the TPC alone, "pi_tpc", in the bases before _epswin).
+  std::string purityKey;
 
-  // The override is an optional rather than a string so that the struct owns both
+  // The overrides are optionals rather than strings so that the struct owns both
   // the rule and the decision whether to apply it: the caller hands over what the
   // configuration said, including the fact that it said nothing.
-  AssocParticleConfig(std::string name_, MultDependence meMult_, std::optional<std::string> dirNameOverride = std::nullopt)
+  AssocParticleConfig(std::string name_, MultDependence meMult_, std::optional<std::string> dirNameOverride = std::nullopt,
+                      std::optional<std::string> purityKeyOverride = std::nullopt)
     : name(std::move(name_)),
       dirName(dirNameOverride.value_or(DefaultDirName(name))),
       mass(AnalysisConstants::GetMass(name)),
-      meMult(meMult_) {}
+      meMult(meMult_),
+      purityKey(purityKeyOverride.value_or(DefaultPurityKey(name))) {}
 
   // The multiplicity class of the mixed event that divides class multBin: the same one, or none, the union (me_mult)
   std::optional<int> MEMultBin(int multBin) const
@@ -63,6 +73,13 @@ struct AssocParticleConfig {
   // Unlike the mass this is only a default: a production may name a species' directory
   // otherwise, the histogram name still carrying the species.
   static std::string DefaultDirName(const std::string& particle) { return std::format("phi{}", particle); }
+  static std::string DefaultPurityKey(std::string particle)
+  {
+    if (particle == IONames::kPionParticle)
+      return IONames::kCountedPionPurityKey;
+    std::ranges::transform(particle, particle.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return particle;
+  }
 };
 
 // One vector, already built with the multiplicity dependence the configuration chose for
@@ -166,11 +183,6 @@ struct CorrectionsConfig {
     }
     return particles;
   }
-};
-
-struct LoadedPurity {
-  std::string name;
-  std::vector<std::unique_ptr<TH1>> h1Purity;
 };
 
 // A purity that data_correction_task fits, per multiplicity class and pT bin, from the distribution of its observable (a mass, an n

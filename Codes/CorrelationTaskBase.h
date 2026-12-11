@@ -738,13 +738,18 @@ class CorrelationTaskBase : public IAnalysisTask
   void InitAssocParticles(const rapidjson::Value& taskConfig)
   {
     assocParticles.clear();
+    // purity_key only where a purity can be read: in the WPDG task it would be a key that changes nothing. A derived
+    // task sets its purity file before calling this (CorrelationTask::Init).
+    std::set<std::string> knownKeys{"name", "dir_name", "me_mult"};
+    if (PurityFilePath())
+      knownKeys.insert("purity_key");
 
     int idx = 0;
     for (const auto& sp : JsonConfig::RequireArray(taskConfig, "associated_particles", GetName())) {
       // The index is in the context because a missing 'name' leaves nothing else to
       // identify the entry by.
       const std::string ctx = std::format("{} associated_particles[{}]", GetName(), idx++);
-      JsonConfig::RequireKnownKeys(sp, {"name", "dir_name", "me_mult"}, ctx);
+      JsonConfig::RequireKnownKeys(sp, knownKeys, ctx);
 
       std::string particle = JsonConfig::RequireString(sp, "name", ctx);
 
@@ -754,7 +759,8 @@ class CorrelationTaskBase : public IAnalysisTask
       // once the containers are open.
       // me_mult: required, with no default, since it changes the numbers. The shape was found independent of
       // multiplicity in Delta y, with the 1D engine only (DESIGN_NOTES.md section 6).
-      const auto& config = assocParticles.emplace_back(particle, RequireMultDependence(sp, "me_mult", ctx), JsonConfig::TryString(sp, "dir_name", ctx));
+      const auto& config = assocParticles.emplace_back(particle, RequireMultDependence(sp, "me_mult", ctx), JsonConfig::TryString(sp, "dir_name", ctx),
+                                                       JsonConfig::TryString(sp, "purity_key", ctx));
       if (config.meMult == AnalysisStructures::MultDependence::Integrated && Engine2D())
         throw std::runtime_error(std::format(
           "[FATAL] {}: 'me_mult: integrated' is not supported with the 2D engine: the shape of the mixed "

@@ -560,7 +560,8 @@
             },
             {
                 "name": "Pi",
-                "me_mult": "binned"
+                "me_mult": "binned",
+                "purity_key": "pi_tpc"
             }
         ],
         "apply_mixed_events": true,
@@ -595,20 +596,6 @@
         },
         "apply_purity": true,
         "apply_extrapolation": true,
-        "purity_sources": [
-            {
-                "name": "K0S",
-                "purity_key": "k0s"
-            },
-            {
-                "name": "Xi",
-                "purity_key": "xi"
-            },
-            {
-                "name": "Pi",
-                "purity_key": "pi_tpc"
-            }
-        ],
         "projection_cache": "projections",
         "use_2d_engine": false,
         "me_normalization": "bins_at_zero",
@@ -651,24 +638,7 @@
             },
             {
                 "name": "Pi",
-                "me_mult": "binned"
-            }
-        ],
-        "purity_sources": [
-            {
-                "name": "K0S",
-                "purity_key": "k0s"
-            },
-            {
-                "name": "Xi",
-                "purity_key": "xi"
-            },
-            {
-                "name": "Omega",
-                "purity_key": "omega"
-            },
-            {
-                "name": "Pi",
+                "me_mult": "binned",
                 "purity_key": "pi_tpc"
             }
         ],
@@ -828,32 +798,6 @@
             {
                 "name": "Pi",
                 "me_mult": "binned"
-            }
-        ],
-        "purity_sources": [
-            {
-                "name": "K0S",
-                "purity_key": "k0s"
-            },
-            {
-                "name": "Lambda",
-                "purity_key": "lambda"
-            },
-            {
-                "name": "AntiLambda",
-                "purity_key": "antilambda"
-            },
-            {
-                "name": "Xi",
-                "purity_key": "xi"
-            },
-            {
-                "name": "Omega",
-                "purity_key": "omega"
-            },
-            {
-                "name": "Pi",
-                "purity_key": "pi"
             }
         ],
         "yield_ratios": [

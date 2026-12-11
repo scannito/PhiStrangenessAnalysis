@@ -144,8 +144,8 @@ closes that hole where it can. `RequireKnownKeys` is on every block whose set of
 of the arrays of objects, `global_binning`, the entries of `corrections.particles`): a
 misspelled optional key reads as "not written" and only a check of every key present
 catches it. A new block of that kind gets it too. Where every key is required it adds
-nothing, a typo already stops as a missing key, so it is left out (`purity_sources`, the top
-of `corrections`, `acceptance_efficiency`). It does not fit where the keys are names
+nothing, a typo already stops as a missing key, so it is left out (the top of `corrections`,
+`acceptance_efficiency`). It does not fit where the keys are names
 (`params`, `pt_binning`) nor the task blocks themselves. When you replace or rename a key, make the new one
 required: a configuration that was not migrated then stops at the missing key, by name. Do not
 add a check per old key (one was tried with the `corrections` block and removed): every rename
@@ -178,6 +178,12 @@ trace of which value was in force, and changing that default later silently
 reinterprets every file already produced. `projection_axis` was spelled out in
 `correlation_base_settings` for exactly this reason, at its default value, before it became required (30 October 2026);
 `do_more_qa`, which changes no number, keeps its default.
+
+One exception, the owner's (11 December 2026), so that the question is not reopened at every review: a default
+derived from another declared value by a naming rule (the `dir_name` and `purity_key` of a species, from its `name`)
+need not be written, provided a wrong value stops the run (a `dir_name` that is not in the file) or the task logs
+the value it used (`purity_key`: `pi`, `pi_tpc` and `pi_tof` are all in one purity file). The rule above is for defaults that are choices (a
+number, a method, a window), whose change would silently reinterpret the files already produced.
 
 The converse holds too, and it is why the `dir_name` entries came out, and the
 `trend_composition` key with them (its two values computed the same yield): a key that

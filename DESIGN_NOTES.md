@@ -414,7 +414,7 @@ blocks themselves, where `inherits` mixes keys that different tasks read.
 user, not designed).* `RequireKnownKeys` is not redundant: `Require*` and `Optional*` only see
 the keys the code asks for, so a misspelled **optional** key (`n_sigma_integation`,
 `dir_nme`, `signal_los`) reads as "not written" and the fallback applies in silence; only a
-check of every key present catches it. Where every key is required (`purity_sources`) it adds
+check of every key present catches it. Where every key is required (`acceptance_efficiency`) it adds
 little. Its real cost is that the list of keys is a second copy of the reads, kept aligned by
 hand (a key added to the code and not to the list is refused: loud, but one more rule to keep
 in step). The fix is to derive the list instead of writing it: read a block through a small
@@ -2011,7 +2011,7 @@ already hold what it needs, `v0-reduced-cand-producer/k0sReducedCandidates/h2Lam
   (818909/818910) have the fix: the generated Λ and anti-Λ are about equal and sum to the Λ of before. Anti-Λ is back
   in `mc_base_settings_epswin` and in `h2EffMapsUpload.yaml`; the `_updated` blocks, on the older MC, stay without it.
 - Purity: a fit-model study per period on `h3LambdaCandidatesMass` / `h3AntiLambdaCandidatesMass` first, then their
-  models in the `fitConfig_<dataset>_<production>.json` and the purity keys in `purity_particles` / `purity_sources`.
+  models in the `fitConfig_<dataset>_<production>.json` and the purity keys in `purity_particles`.
 - Correlation blocks (`associated_particles`, `corrections.particles`, `yield_ratios` Λ/π, anti-Λ/π, Λ/K0S) once the
   data trains have Λ and anti-Λ switched on in `activeCorrelationTypes`.
 
@@ -2727,7 +2727,7 @@ end-of-run summary*.
 place is a number that does not come from the data: in the 2026 purity of the production of 22 October the three empty
 `pi_tof` cells of the analysis binning (pT 0.2-0.3 GeV/c, multiplicity 0-1, 40-50, 50-70) all read 0.967232 ± 0, and the
 same value with zero error is in 14 cells of the source binning. The fit is flagged (`empty` in `FitQuality` and in the
-summary), the value is not. Today it enters no result: the correlations use `pi_tpc` (`purity_sources`), and
+summary), the value is not. Today it enters no result: the correlations use `pi_tpc` (`purity_key` of the π in `associated_particles`), and
 `uploadToCCDB.py` uploads no purities. To do: write for an empty cell a value that cannot be taken for a purity and that a
 reader refuses, not what the minimiser leaves with no data. Not re-checked on 2 December.
 
