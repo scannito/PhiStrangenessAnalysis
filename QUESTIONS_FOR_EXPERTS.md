@@ -474,3 +474,72 @@ without a multiplicity axis.
 **Meanwhile.** Option 1, integrated over multiplicity (the owner, 6 December 2026): the fraction from MC first, a
 template fit of the data DCA_xy with the MC templates next. The fraction from MC is in since 8 December 2026
 (`primary_fraction`, `"source": "mc"`, `"mult": "integrated"`); the data one is not, and the configuration refuses it.
+
+---
+
+## Muons and TOF mismatches under the π peak: background, or π?
+
+**What it is about.** The purity of the associated π and the window efficiency $\varepsilon_{win}$ from data come from fits
+of $n\sigma_{TOF}(\pi)$ for tracks inside the TPC window (`pi_tof_in_tpc`, `pi_tpc_in_tof`; `DESIGN_NOTES.md` section 13,
+*The π*). The fit study of 11 December 2026 on the 2-3 December trains shows two components that the fit model does not
+name (plots in `Figures/2026-12-11/pi_tof_in_tpc_fits/` and `pi_tof_muon_check/`, LowIR sum, multiplicity 0-100%):
+
+1. **A shoulder on the left of the peak, which is muons.** At $p_T$ 0.3-0.4 GeV/c it sits at $n\sigma_{TOF} \approx -3.3$,
+   width about 0.9: where a muon is expected from the time of flight (between $-3.0$ and $-4.9$ for $|\eta| < 0.8$ and a
+   resolution of 80-100 ps; electrons at $-7$ to $-12$, mostly rejected by the TPC window). A refit of the data points
+   with a Gaussian added for it gives $\mu/\pi$ = 2-3 % at 0.3-0.4 GeV/c, in every multiplicity class tried (0-1, 20-30,
+   70-100, 0-100 %), 0.6-1.1 % of the π inside the window [-3, 3]. Above 0.4 GeV/c the muons move into the π peak (about
+   $-1\sigma$ at 0.7 GeV/c, $-0.6\sigma$ at 0.9) and the fit can no longer tell them apart: freed, the muon component
+   takes 3 to 15 % depending on its starting point, i.e. it trades with the π shape. The TPC does not separate them
+   either ($|n\sigma_{TPC}| < 3$ keeps them). So **no fit of these data measures the muons where they are inside the
+   window**, and the present purities count them as π (the purity `pi` is 0.9999 at 0.3-0.4 GeV/c, where the TOF shows
+   the 2-3 %).
+2. **A broad pedestal under the peak**, on both sides out to $\pm 10\sigma$, which the selected model describes with a
+   wide Gaussian ($\sigma \approx 5$) whose mean sits at its lower limit (+2), and which a flat exponential describes worse
+   (AIC worse by $10^3$-$10^6$). Its shape is that of TOF mismatches: tracks with a wrong TOF hit. At 0.6-1 GeV/c it is
+   about 1 % of the counts inside the window and it is what makes the purity `pi` 0.986-0.992 there, where neither K nor
+   p can be (they are many σ away at those momenta).
+
+**Data against MC true primary π** (`h4PionTPCTOFnSigma` of the data against `h4RecMCPionTPCTOFnSigma` of the MC, both
+LowIR sum of 2-3 December, $|n\sigma_{TPC}| < 3$, MC normalised to data in $|n\sigma_{TOF}| < 1$; plots `datamc_pt*.png`
+in `Figures/2026-12-11/pi_tof_muon_check/`). The MC histogram has true primary π only (the all-candidates one is filled
+in data only), so it is the shape of the π alone:
+- the flat pedestal far from the peak is in the MC π as well, at the same height on the left at 0.6-0.8 GeV/c: the
+  mismatches there are mostly π;
+- on the right the data have a long tail that the MC π do not (data/MC 2.5-6 in [3, 6] at every $p_T$), and the MC peak
+  sits about 0.3σ to the left of the data one: the tail of the TOF time response, not simulated. It is π, and it is
+  most of what the fit's broad Gaussian takes as background;
+- on the left, data/MC is 5.2 in [-6, -3] at 0.3-0.4 GeV/c, 1.6 at 0.4-0.5 and 1.0 ± 0.1 above: the muon shoulder,
+  absent from the MC π, moving into the peak;
+- inside the window, data exceed the MC π by 2.5 % at 0.3-0.5 GeV/c and by 0.6-1.4 % from 0.5 to 2 GeV/c. That is an
+  upper bound on what is not a primary π there, if the MC core is right (the widths agree within 5 %), and it includes
+  the π tail that MC lacks.
+
+So the present fit removes as background about 1 % that is π (the TOF tail), at 0.6-1 GeV/c, and keeps as π the
+muons, 2-3 % at 0.3-0.5 GeV/c. The two errors go in opposite directions and are not the same size at the same $p_T$.
+
+**Options.**
+1. Muons as background. Their share inside the window from MC (the MC pion producer counts only true π today, by origin,
+   for $f_{prim}$; it would need the selected candidates by true species, an O2Physics change), applied as a correction
+   to the π yields. A muon from the decay in flight of a π is a π decayed after the vertex, so the question is tied to how
+   the efficiency counts it (whether the map's numerator has them, as reconstructed π or not at all), and to the
+   secondaries of $f_{prim}$.
+2. Muons left in, if the efficiency map counts them the same way in MC (a decayed π reconstructed as a muon-like track
+   is then in numerator and data alike).
+3. Mismatches as π: a mismatched track inside the TPC window is mostly a π with the wrong time, so it is not a
+   contamination of the π sample; the purity should then not remove it, and $\varepsilon_{win}$ should count it in the
+   denominator (as the MC one does since 3 December, except for the tracks beyond the $n\sigma$ axes).
+4. Mismatches as background, as now: they are removed from the purity and from $\varepsilon_{win}$ alike.
+
+**What the answer changes.** The π yields by about 1 % at 0.6-1 GeV/c from the mismatches, and by up to 2-3 % at low
+$p_T$ from the muons (where they are not removed), hence every ratio to the π.
+
+**The question.**
+1. Are the muons among TPC-selected π (from π decays in flight, and the primary ones) treated as background of the π
+   yield in PWGLF, and how is their share estimated where TOF cannot separate them: MC, or a fit with a fixed-position
+   muon template?
+2. Are TOF mismatches inside the window counted as π (signal) or removed? Is there a standard mismatch template (random
+   hits) for $n\sigma_{TOF}$ fits?
+
+**Meanwhile.** The fit model as selected on 11 December 2026 (`fitConfig_2026_<P>_02dicembre.json`): muons counted as
+π, mismatches as background. Neither is corrected.
