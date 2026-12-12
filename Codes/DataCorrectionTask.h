@@ -239,7 +239,7 @@ class DataCorrectionTask : public IAnalysisTask
     auto fitAt = [&](SpectrumBinning which) {
       PuritySpectrum spectrum = CreatePuritySpectrum(purity, classes, classBin, which);
       canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(purity.purityKey, which))->cd();
-      CanvasManager::DrawStyledCopy(spectrum.purity.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
+      CanvasManager::DrawStyledCopy(spectrum.purity.get(), CanvasManager::DrawOption(multBin), CanvasManager::ClassColor(multBin));
       // The source-binning spectrum in a subdirectory of its own rather than next to the analysis one, created by the
       // write itself: it exists if and only if something was written into it.
       RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName, which))->cd();
@@ -605,9 +605,9 @@ class DataCorrectionTask : public IAnalysisTask
     }
 
     canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(IONames::kCountedPionPurityKey, SpectrumBinning::Analysis))->cd();
-    CanvasManager::DrawStyledCopy(purity.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
+    CanvasManager::DrawStyledCopy(purity.get(), CanvasManager::DrawOption(multBin), CanvasManager::ClassColor(multBin));
     canvasManager.RequireCanvas(IONames::CorrectionSummaryCanvas(IONames::kPionParticle, IONames::CorrectionMap::WindowEfficiency))->cd();
-    CanvasManager::DrawStyledCopy(efficiency.get(), AnalysisSettings::DrawOption(multBin), globalCfgs.GetSpectraColor(multBin));
+    CanvasManager::DrawStyledCopy(efficiency.get(), CanvasManager::DrawOption(multBin), CanvasManager::ClassColor(multBin));
 
     RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName))->cd();
     purity->Write(nullptr, TObject::kOverwrite);

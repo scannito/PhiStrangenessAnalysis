@@ -426,8 +426,8 @@ class MCCorrectionTask : public IAnalysisTask
       // follow from the class.
       auto summarise = [&](EfficiencyCalculator::Maps1D maps, std::optional<int> multBin) {
         const std::string multTag = IONames::MultTag(multBinning, multBin);
-        const int color = globalCfgs.GetSpectraColor(multBin);
-        const char* option = AnalysisSettings::DrawOption(multBin);
+        const int color = CanvasManager::ClassColor(multBin);
+        const char* option = CanvasManager::DrawOption(multBin);
 
         const auto eventLoss = EfficiencyCalculator::EventLossOfClass(hEventLoss.get(), hEventMultGenAssocReco.get(), hEventMultGen.get(),
                                                                       multBinning, multBin);
@@ -486,7 +486,7 @@ class MCCorrectionTask : public IAnalysisTask
             GetName(), data.name, IONames::MultUnionTag(multBinning));
         }
         const std::unique_ptr<TH1> h = EfficiencyCalculator::ComputePrimaryFraction(data, multBinning);
-        drawOn(CorrectionMap::PrimaryFraction, SpectrumBinning::Analysis, h.get(), AnalysisSettings::DrawOption(std::nullopt), globalCfgs.GetSpectraColor(std::nullopt));
+        drawOn(CorrectionMap::PrimaryFraction, SpectrumBinning::Analysis, h.get(), CanvasManager::DrawOption(std::nullopt), CanvasManager::ClassColor(std::nullopt));
         writeInto(IONames::CorrectionMapPath(globalCfgs.binningName, CorrectionMap::PrimaryFraction, SpectrumBinning::Analysis), h.get());
       }
     }
