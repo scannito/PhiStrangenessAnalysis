@@ -29,6 +29,66 @@
             }
         }
     },
+    "Lambda": {
+        "default": {
+            "model": "LevyTsallis",
+            "domain_range": [
+                0.0,
+                10.0
+            ],
+            "fit_range": [
+                0.8,
+                6.4
+            ],
+            "params": {
+                "n": [
+                    6.0,
+                    1.5,
+                    25.0
+                ],
+                "T": [
+                    0.35,
+                    0.1,
+                    1.2
+                ],
+                "norm": [
+                    1.0,
+                    0.0,
+                    1000.0
+                ]
+            }
+        }
+    },
+    "AntiLambda": {
+        "default": {
+            "model": "LevyTsallis",
+            "domain_range": [
+                0.0,
+                10.0
+            ],
+            "fit_range": [
+                0.8,
+                6.4
+            ],
+            "params": {
+                "n": [
+                    6.0,
+                    1.5,
+                    25.0
+                ],
+                "T": [
+                    0.35,
+                    0.1,
+                    1.2
+                ],
+                "norm": [
+                    1.0,
+                    0.0,
+                    1000.0
+                ]
+            }
+        }
+    },
     "Xi": {
         "default": {
             "model": "LevyTsallis",

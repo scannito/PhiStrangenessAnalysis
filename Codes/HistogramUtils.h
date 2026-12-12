@@ -228,18 +228,16 @@ inline void FillTrendFromExtrapolation(TH1* hTrend, const AnalysisStructures::Ex
 // Histogram ratios utility
 // -----------------------------------------------------------------------------
 
-// 'option' is TH1::Divide's: pass "B" whenever the numerator counts a subset of
+// factor x num / den. 'option' is TH1::Divide's: pass "B" whenever the numerator counts a subset of
 // the denominator, as for an efficiency, otherwise the errors come out too large
 // and can exceed the range the ratio is bounded to.
 inline std::unique_ptr<TH1> MakeRatioHist(const TH1* num, const TH1* den, const std::string& name,
-                                          const std::string& title,
-                                          double numScale = 1.0, double denScale = 1.0,
-                                          Option_t* option = "")
+                                          const std::string& title, double factor = 1.0, Option_t* option = "")
 {
   std::unique_ptr<TH1> h(static_cast<TH1*>(num->Clone(name.c_str())));
   h->SetTitle(title.c_str());
   h->SetDirectory(0);
-  h->Divide(num, den, numScale, denScale, option);
+  h->Divide(num, den, factor, 1.0, option);
   return h;
 }
 

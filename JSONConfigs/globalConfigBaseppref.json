@@ -302,11 +302,13 @@
             {
                 "numerator": "K0S",
                 "denominator": "Pi",
+                "factor": 2,
                 "label": "2K^{0}_{S}/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Xi",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Xi^{-}+#bar{#Xi}^{+})/(#pi^{+}+#pi^{-})"
             }
         ]
@@ -435,11 +437,13 @@
             {
                 "numerator": "K0S",
                 "denominator": "Pi",
+                "factor": 2,
                 "label": "2K^{0}_{S}/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Xi",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Xi^{-}+#bar{#Xi}^{+})/(#pi^{+}+#pi^{-})"
             }
         ]

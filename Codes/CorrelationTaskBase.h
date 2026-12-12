@@ -39,6 +39,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -130,7 +131,7 @@ class CorrelationTaskBase : public IAnalysisTask
           std::string title = Form("Extrap/Measured Contribution %s |#Delta y| < %.2f; Multiplicity percentile (%%); Yield_{Extrap} / Yield_{Meas}", pName.c_str(), dyLimit);
 
           std::unique_ptr<TH1> hRatioExtrapMeas = HistogramUtils::MakeRatioHist(h1MultTrendsExtrap[pIdx][yIdx].get(), h1MultTrends[pIdx][yIdx].get(),
-                                                                                ratioName, title, 1.0, 1.0);
+                                                                                ratioName, title);
 
           trendsDir->cd();
           hRatioExtrapMeas->Write(nullptr, TObject::kOverwrite);
@@ -190,25 +191,8 @@ class CorrelationTaskBase : public IAnalysisTask
       ratioDir->cd();
 
       for (const auto& ratioCfg : requestedRatios) {
-        const std::optional<size_t> idxNum = AssocIndex(ratioCfg.num);
-        const std::optional<size_t> idxDen = AssocIndex(ratioCfg.den);
-        if (!idxNum || !idxDen) {
-          Logger::Warn("{}: cannot compute the ratio {}/{}: one or both particles are not configured.", GetName(),
-                       ratioCfg.num, ratioCfg.den);
-          continue; // Skip this specific ratio and move to the next
-        }
-
-        const auto& num = assocParticles[*idxNum];
-        const auto& den = assocParticles[*idxDen];
-
-        double numScale = GetYieldScaleFactor(num.name);
-        double denScale = GetYieldScaleFactor(den.name);
-
-        const bool numHasExtrap = extrapolatedParticles.contains(num.name);
-        const bool denHasExtrap = extrapolatedParticles.contains(den.name);
-        const bool doExtrapRatio = numHasExtrap || denHasExtrap;
-
-        std::string canvasName = IONames::ParticleRatioCanvas(num.name, den.name);
+        const std::string numName = ratioCfg.NumName(), denName = ratioCfg.DenName();
+        std::string canvasName = IONames::ParticleRatioCanvas(numName, denName);
         TCanvas* canvasRatio = canvasManager.CreateCanvas(canvasName, std::format("Ratio Mult Trend {}", ratioCfg.label), ratioPath, 800, 600);
         canvasRatio->cd();
 
@@ -218,22 +202,23 @@ class CorrelationTaskBase : public IAnalysisTask
           double dyLimit = deltaYLimits[yIdx];
           const std::string dyTitleStr = BinningUtils::FormatDeltaY(dyLimit);
 
-          std::string ratioMeasName = IONames::ParticleRatioMeasured(num.name, den.name, dyLimit);
+          std::string ratioMeasName = IONames::ParticleRatioMeasured(numName, denName, dyLimit);
           std::string ratioMeasTitle = std::format("Measured Ratio; Multiplicity percentile (%);{}", ratioCfg.label);
-          std::unique_ptr<TH1> hRatioMeas = HistogramUtils::MakeRatioHist(h1MultTrends[*idxNum][yIdx].get(), h1MultTrends[*idxDen][yIdx].get(),
-                                                                          ratioMeasName, ratioMeasTitle, numScale, denScale);
+          const auto numMeas = SumOfTrends(h1MultTrends, ratioCfg.numIdx, yIdx);
+          const auto denMeas = SumOfTrends(h1MultTrends, ratioCfg.denIdx, yIdx);
+          std::unique_ptr<TH1> hRatioMeas = HistogramUtils::MakeRatioHist(numMeas.get(), denMeas.get(), ratioMeasName, ratioMeasTitle, ratioCfg.factor);
 
           ratioDir->cd();
           hRatioMeas->Write(nullptr, TObject::kOverwrite);
 
           std::unique_ptr<TH1> hRatioExtrap{nullptr};
-          if (doExtrapRatio) {
-            TH1* hNumTrend = numHasExtrap ? h1MultTrendsExtrap[*idxNum][yIdx].get() : h1MultTrends[*idxNum][yIdx].get();
-            TH1* hDenTrend = denHasExtrap ? h1MultTrendsExtrap[*idxDen][yIdx].get() : h1MultTrends[*idxDen][yIdx].get();
+          if (ratioCfg.extrapolated) {
+            const auto hNumTrend = SumOfTrends(h1MultTrendsExtrap, ratioCfg.numIdx, yIdx);
+            const auto hDenTrend = SumOfTrends(h1MultTrendsExtrap, ratioCfg.denIdx, yIdx);
 
-            std::string ratioExtrapName = IONames::ParticleRatioExtrapolated(num.name, den.name, dyLimit);
+            std::string ratioExtrapName = IONames::ParticleRatioExtrapolated(numName, denName, dyLimit);
             std::string ratioExtrapTitle = std::format("Extrapolated Ratio; Multiplicity percentile (%);{}", ratioCfg.label);
-            hRatioExtrap = HistogramUtils::MakeRatioHist(hNumTrend, hDenTrend, ratioExtrapName, ratioExtrapTitle, numScale, denScale);
+            hRatioExtrap = HistogramUtils::MakeRatioHist(hNumTrend.get(), hDenTrend.get(), ratioExtrapName, ratioExtrapTitle, ratioCfg.factor);
 
             ratioDir->cd();
             hRatioExtrap->Write(nullptr, TObject::kOverwrite);
@@ -625,12 +610,16 @@ class CorrelationTaskBase : public IAnalysisTask
         // The index is in the context because the entries have no name of their
         // own: without it a missing key only says "somewhere in yield_ratios".
         const std::string ctx = std::format("{} yield_ratios[{}]", GetName(), idx++);
-        JsonConfig::RequireKnownKeys(r, {"numerator", "denominator", "label"}, ctx);
+        JsonConfig::RequireKnownKeys(r, {"numerator", "denominator", "factor", "label"}, ctx);
 
         AnalysisStructures::YieldRatioConfig ratio;
-        ratio.num = JsonConfig::RequireString(r, "numerator", ctx);
-        ratio.den = JsonConfig::RequireString(r, "denominator", ctx);
-        ratio.label = JsonConfig::OptionalString(r, "label", std::format("{}/{}", ratio.num, ratio.den), ctx);
+        ratio.num = ReadRatioSide(r, "numerator", ctx);
+        ratio.den = ReadRatioSide(r, "denominator", ctx);
+        ratio.factor = JsonConfig::RequireDouble(r, "factor", ctx);
+        if (!(ratio.factor > 0.0))
+          throw std::runtime_error(std::format("[FATAL] {}: 'factor' is {:g}; a ratio of yields needs a positive one.", ctx, ratio.factor));
+        const std::string plain = std::format("{}/{}", ratio.NumName(), ratio.DenName());
+        ratio.label = JsonConfig::OptionalString(r, "label", ratio.factor == 1.0 ? plain : std::format("{:g}#times{}", ratio.factor, plain), ctx);
         requestedRatios.push_back(ratio);
       }
     }
@@ -811,6 +800,35 @@ class CorrelationTaskBase : public IAnalysisTask
         }
       }
     }
+    ResolveRatios();
+  }
+
+  // Every ratio resolved once, here and not where it is written, so that a ratio the block cannot make is said at the
+  // start. A species the block does not have: the ratio is skipped. The extrapolated ratio is made only when every
+  // species of both sides is extrapolated: a sum or a quotient of full and partial yields is a number that means nothing.
+  void ResolveRatios()
+  {
+    std::vector<AnalysisStructures::YieldRatioConfig> resolved;
+    for (auto& r : requestedRatios) {
+      std::optional<std::vector<size_t>> numIdx = AssocIndices(r.num);
+      std::optional<std::vector<size_t>> denIdx = AssocIndices(r.den);
+      if (!numIdx || !denIdx) {
+        Logger::Warn("{}: the ratio {}/{} is skipped: one or more of its species are not associated particles of the block.",
+                     GetName(), r.NumName(), r.DenName());
+        continue;
+      }
+      r.numIdx = std::move(*numIdx);
+      r.denIdx = std::move(*denIdx);
+      std::vector<std::string> notExtrapolated;
+      for (const auto* side : {&r.num, &r.den})
+        std::ranges::copy_if(*side, std::back_inserter(notExtrapolated), [&](const std::string& s) { return !extrapolatedParticles.contains(s); });
+      r.extrapolated = notExtrapolated.empty();
+      if (applyExtrapolation && !r.extrapolated && std::ssize(notExtrapolated) < std::ssize(r.num) + std::ssize(r.den))
+        Logger::Warn("{}: the ratio {}/{} is made measured only: {} not extrapolated.", GetName(), r.NumName(), r.DenName(),
+                     AnalysisStructures::YieldRatioConfig::SideName(notExtrapolated));
+      resolved.push_back(std::move(r));
+    }
+    requestedRatios = std::move(resolved);
   }
 
   // -------------------------------------------------------------------------
@@ -2133,6 +2151,52 @@ class CorrelationTaskBase : public IAnalysisTask
     }
   }
 
+  // The indices of the species of a ratio's side, if every one is an associated particle of the block.
+  std::optional<std::vector<size_t>> AssocIndices(const std::vector<std::string>& names) const
+  {
+    std::vector<size_t> indices;
+    for (const auto& name : names) {
+      const std::optional<size_t> idx = AssocIndex(name);
+      if (!idx)
+        return std::nullopt;
+      indices.push_back(*idx);
+    }
+    return indices;
+  }
+
+  // The trend of a ratio's side: the trends of its species summed, their errors in quadrature (separate particles,
+  // independent counts).
+  static std::unique_ptr<TH1> SumOfTrends(const std::vector<std::vector<std::unique_ptr<TH1>>>& trends,
+                                          const std::vector<size_t>& indices, size_t yIdx)
+  {
+    std::unique_ptr<TH1> sum(static_cast<TH1*>(trends[indices.front()][yIdx]->Clone()));
+    sum->SetDirectory(0);
+    for (size_t index : indices | std::views::drop(1))
+      sum->Add(trends[index][yIdx].get());
+    return sum;
+  }
+
+  // The species of one side of a ratio: one name or an array of names, whose yields are summed. A species twice
+  // would count twice, with no error, so it is refused.
+  static std::vector<std::string> ReadRatioSide(const rapidjson::Value& ratio, const char* key, const std::string& ctx)
+  {
+    const rapidjson::Value& value = JsonConfig::RequireMember(ratio, key, ctx);
+    if (!value.IsString() && !value.IsArray())
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' is neither a species nor an array of species.", ctx, key));
+    std::vector<std::string> side;
+    if (value.IsString()) {
+      side.push_back(JsonConfig::ToString(value, key, ctx));
+    } else {
+      for (const auto& species : JsonConfig::ToArray(value, key, ctx))
+        side.push_back(JsonConfig::ToString(species, key, ctx));
+    }
+    if (side.empty())
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' is an empty array.", ctx, key));
+    if (std::set<std::string>(side.begin(), side.end()).size() != side.size())
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' names a species more than once.", ctx, key));
+    return side;
+  }
+
   // Where the associated particle of that name is in assocParticles, if it is one: the configuration names particles.
   std::optional<size_t> AssocIndex(std::string_view name) const
   {
@@ -2332,10 +2396,5 @@ class CorrelationTaskBase : public IAnalysisTask
       BinningUtils::RequireSameAxis(signal->GetAxis(axis), other->GetAxis(axis), std::format("{} {} in '{}'", signal->GetName(), what, signalFile),
                                     std::format("{} {} in '{}'", other->GetName(), what, otherFile));
     }
-  }
-
-  static double GetYieldScaleFactor(const std::string& name)
-  {
-    return (name == "K0S") ? 2.0 : 1.0;
   }
 };

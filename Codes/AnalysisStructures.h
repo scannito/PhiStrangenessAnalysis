@@ -649,10 +649,30 @@ struct ExtrapolationResult {
   bool hasSystematics{false};
 };
 
+// A ratio of yields: the species of each side summed (Λ and anti-Λ), the result multiplied by 'factor' (2 for one K0S
+// against π+ + π-).
 struct YieldRatioConfig {
-  std::string num;
-  std::string den;
+  std::vector<std::string> num;
+  std::vector<std::string> den;
+  double factor{1.0};
   std::string label;
+  // Resolved at Init, once the block's species and the extrapolated ones are known: where the species of each side are
+  // in the associated particles, and whether every species of the ratio is extrapolated, the one case an extrapolated
+  // ratio is made in.
+  std::vector<size_t> numIdx;
+  std::vector<size_t> denIdx;
+  bool extrapolated{false};
+
+  // The name of a side in the output: its species one after the other ("LambdaAntiLambda").
+  static std::string SideName(const std::vector<std::string>& side)
+  {
+    std::string name;
+    for (const auto& species : side)
+      name += species;
+    return name;
+  }
+  std::string NumName() const { return SideName(num); }
+  std::string DenName() const { return SideName(den); }
 };
 
 } // namespace AnalysisStructures

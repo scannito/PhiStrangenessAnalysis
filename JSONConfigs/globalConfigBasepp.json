@@ -611,11 +611,13 @@
             {
                 "numerator": "K0S",
                 "denominator": "Pi",
+                "factor": 2,
                 "label": "2K^{0}_{S}/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Xi",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Xi^{-}+#bar{#Xi}^{+})/(#pi^{+}+#pi^{-})"
             }
         ]
@@ -646,16 +648,19 @@
             {
                 "numerator": "K0S",
                 "denominator": "Pi",
+                "factor": 2,
                 "label": "2K^{0}_{S}/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Xi",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Xi^{-}+#bar{#Xi}^{+})/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Omega",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Omega^{-}+#bar{#Omega}^{+})/(#pi^{+}+#pi^{-})"
             }
         ]
@@ -781,11 +786,11 @@
             },
             {
                 "name": "Lambda",
-                "me_mult": "binned"
+                "me_mult": "integrated"
             },
             {
                 "name": "AntiLambda",
-                "me_mult": "binned"
+                "me_mult": "integrated"
             },
             {
                 "name": "Xi",
@@ -804,32 +809,32 @@
             {
                 "numerator": "K0S",
                 "denominator": "Pi",
+                "factor": 2,
                 "label": "2K^{0}_{S}/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Xi",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Xi^{-}+#bar{#Xi}^{+})/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Omega",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Omega^{-}+#bar{#Omega}^{+})/(#pi^{+}+#pi^{-})"
             },
             {
-                "numerator": "Lambda",
+                "numerator": ["Lambda", "AntiLambda"],
                 "denominator": "Pi",
-                "label": "#Lambda/#pi"
+                "factor": 1,
+                "label": "(#Lambda+#bar{#Lambda})/(#pi^{+}+#pi^{-})"
             },
             {
-                "numerator": "AntiLambda",
-                "denominator": "Pi",
-                "label": "#bar{#Lambda}/#pi"
-            },
-            {
-                "numerator": "Lambda",
+                "numerator": ["Lambda", "AntiLambda"],
                 "denominator": "K0S",
-                "label": "#Lambda/K^{0}_{S}"
+                "factor": 0.5,
+                "label": "(#Lambda+#bar{#Lambda})/(2K^{0}_{S})"
             }
         ]
     },
@@ -1005,11 +1010,13 @@
             {
                 "numerator": "K0S",
                 "denominator": "Pi",
+                "factor": 2,
                 "label": "2K^{0}_{S}/(#pi^{+}+#pi^{-})"
             },
             {
                 "numerator": "Xi",
                 "denominator": "Pi",
+                "factor": 1,
                 "label": "(#Xi^{-}+#bar{#Xi}^{+})/(#pi^{+}+#pi^{-})"
             }
         ]
