@@ -1999,8 +1999,36 @@ to be decided. In the correction structure it is an optional per-particle correc
 species that have it; until it is implemented, a configuration that asks for it must throw, not be ignored.
 
 The Λ comes back as an associated species without it (the owner, 23 November 2026): its results will include the Λ
-from Ξ decays until the correction exists, and `QUESTIONS_FOR_EXPERTS.md` asks how it should enter. The data trains
+from Ξ decays until the correction exists, and `QUESTIONS_FOR_EXPERTS.md` asks how it should enter. The MC trains
 already hold what it needs, `v0-reduced-cand-producer/k0sReducedCandidates/h2LambdaFromXi` (and `h2AntiLambdaFromXi`).
+
+**How the inclusive V0 analysis subtracts it (12 December 2026).** The ALICE analysis note on V0s versus multiplicity
+in pp at 13.6 TeV (2025, section 6.4, eqs. 6-7; the note the Λ cuts were taken from) subtracts the feed-down from Ξ on
+the raw counts, bin by bin in pT:
+
+  Λ_raw,primary(pT_i) = Λ_raw,measured(pT_i) − Σ_j F_ij ∫_{pT_j} dN/dpT(Ξ) dpT,
+  F_ij = N_reco(Λ in pT bin i, from a Ξ in pT bin j) / N_gen(Ξ in pT bin j),
+
+with dN/dpT(Ξ) a Levy-Tsallis fit to the measured charged Ξ spectrum, in the same multiplicity classes as the Λ, and
+F from the minimum-bias MC (it holds the branching ratio and the acceptance and efficiency of the secondary Λ). The
+denominator of F is always the charged Ξ; the Ξ0, not measured, enters through the numerator: "MC Ratio", the nominal
+one, fills it with the Λ from charged and neutral Ξ (the generator's Ξ−/Ξ0); "Double Charged Ξ" fills it with the Λ
+from charged Ξ only and doubles the result. The difference of the two is the systematic. The same for the anti-Λ, with
+the Ξ+.
+
+What this framework has for it: the numerator of F is `h2LambdaFromXi` (reco Λ pT against the pT of its mother, Ξ− or
+Ξ0 in |y| < 0.5), filled in `processMCReco` only, so from the MC trains, in the "MC Ratio" form; the denominator is the
+generated charged Ξ of the efficiency (`phiStrangeCorrelation`), and the Ξ spectrum per trigger is measured in the same
+classes of multiplicity and Δy as the Λ, with the extrapolation fit already on it (`SpectrumExtrapolator`). Its error
+is correlated across the bins of the Λ spectrum, as the map's (CLAUDE.md, *Physics*).
+
+One difference from the inclusive case: the Λ from a Ξ does not have the rapidity of its Ξ, so in the correlation it
+may fall in another Δy class than the Ξ it is subtracted with. The decay has Q ≈ 66 MeV; in the Ξ rest frame the Λ has
+p* ≈ 0.14 GeV/c, so |y_Λ − y_Ξ| ≤ 0.12, less at higher Ξ pT. The inclusive analysis meets the same shift at the |y| < 0.5
+edge and has it in F, since F counts generated Ξ and reconstructed Λ each in its own |y| < 0.5. For the Δy classes the
+shift only moves Λ across the class edges, in both directions: estimated, not measured, a small part of an already
+small feed-down for the |Δy| < 1.0 and 0.5 windows, and a sizeable one for |Δy| < 0.1, whose width is comparable to
+the shift. To be checked on the MC before deciding whether F needs Δy.
 
 **Λ and anti-Λ, where they stand (23 November 2026).** Separate species, as in O2Physics.
 - Done: masses (`AnalysisConstants.h`), source binning in the MC `global_binning`, Λ in `mc_base_settings_updated`
