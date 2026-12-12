@@ -5,6 +5,7 @@
 #include "TDirectory.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <optional>
@@ -12,6 +13,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <vector>
 
 // The names one task writes and another reads: the contract between writer and reader, hence I/O and
@@ -46,6 +49,24 @@ inline const std::string kRatiosDir{"Ratios"};
 // At the root of a section, next to the species: the relative uncertainty of the per-trigger normalisation, per
 // multiplicity class (CorrelationTaskBase::GenerateSpectraAndTrends).
 inline const std::string kNormalisationRelError{"h1NormalisationRelError"};
+
+// What a file holds, as tables (RootIO::WriteTable), so that a reader with no configuration finds it without parsing
+// object names: the particles of a corrections file and the purity keys of a purity file, in the scheme directory; the
+// |dy| limits a section was produced with and its species ratios, next to its species. A ratio's sides are written as
+// they appear in its object names (ParticleRatioMeasured), the species of a summed side one after the other; its label
+// is not here: it is the Y title of the ratio itself. Each table declares its columns with their types (a row is the
+// value itself for one column), and the task to re-run when a file lacks it, for the message.
+template <class... T>
+struct Table {
+  using Row = std::conditional_t<sizeof...(T) == 1, std::tuple_element_t<0, std::tuple<T...>>, std::tuple<T...>>;
+  std::string name;
+  std::array<std::string, sizeof...(T)> columns;
+  std::string writer;
+};
+inline const Table<std::string> kCorrectionParticles{"particles", {"particle"}, "mc_correction_task"};
+inline const Table<std::string> kPurityKeys{"purity_keys", {"purity_key"}, "data_correction_task"};
+inline const Table<double> kDeltaYLimits{"deltaY_limits", {"dy"}, "correlation_task or correlation_wpdg_task"};
+inline const Table<std::string, std::string> kSpeciesRatios{"species_ratios", {"numerator", "denominator"}, "correlation_task or correlation_wpdg_task"};
 
 // The files between the fit tasks and CorrelationTask: the name that follows the output prefix.
 // Written once here, since the writer and the reader would otherwise each spell it, and a

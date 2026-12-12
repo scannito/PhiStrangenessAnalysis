@@ -11,6 +11,7 @@
 #include "TParameter.h"
 #include "TFile.h"
 #include "TH1.h"
+#include "TTree.h"
 
 #include <concepts>
 #include <filesystem>
@@ -22,6 +23,7 @@
 #include <string>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <vector>
 #include <type_traits>
 #include <utility>
@@ -322,6 +324,48 @@ inline void RequireMatchingBinningStamp(TDirectory* dir, const std::string& name
       "The two do not describe the same intervals: re-run the task that produced it with this binning.",
       errCtx, name, diff));
   }
+}
+
+namespace Detail
+{
+template <class>
+inline constexpr bool kIsTuple = false;
+template <class... T>
+inline constexpr bool kIsTuple<std::tuple<T...>> = true;
+
+// Field I of a table's row: of the tuple, or the one value of a one-column row.
+template <std::size_t I, class Row>
+auto& Field(Row& row)
+{
+  if constexpr (kIsTuple<Row>)
+    return std::get<I>(row);
+  else
+    return row;
+}
+} // namespace Detail
+
+// What a file holds that a reader must find without parsing names (IONames::kCorrectionParticles...): a table whose
+// rows have the same typed fields, one branch per column, as its descriptor declares them ('Table': name, columns,
+// writer, and its Row type, the value itself for one column). A detached TTree filled in memory and written like a
+// histogram, the shape of FitQualityRecorder's table, which Macros/CompareRootFiles compares branch by branch. An empty
+// table is written as such: it says "none", where an absent one says "written before the table existed". Its reader,
+// RootIO::ReadTable, comes with the plots, the first that reads one.
+template <class Table>
+void WriteTable(TDirectory* dir, const Table& table, const std::vector<typename Table::Row>& rows)
+{
+  if (!dir)
+    throw std::runtime_error(std::format("[FATAL] RootIO::WriteTable: no directory to write '{}' into.", table.name));
+  TTree tree(table.name.c_str(), std::format("{}: one row per entry", table.name).c_str());
+  tree.SetDirectory(0);
+  typename Table::Row row{};
+  [&]<std::size_t... I>(std::index_sequence<I...>) {
+    (tree.Branch(table.columns[I].c_str(), &Detail::Field<I>(row)), ...);
+  }(std::make_index_sequence<std::tuple_size_v<decltype(table.columns)>>{});
+  for (const typename Table::Row& r : rows) {
+    row = r;
+    tree.Fill();
+  }
+  dir->WriteTObject(&tree, table.name.c_str(), "Overwrite");
 }
 
 // ---------------------------------------------------------------------------

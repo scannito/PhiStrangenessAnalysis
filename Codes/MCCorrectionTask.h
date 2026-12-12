@@ -498,10 +498,15 @@ class MCCorrectionTask : public IAnalysisTask
 
     // The pT binning of every correction is its own axis; the multiplicity binning is
     // in the names, and stamped (RootIO::RequireMatchingBinningStamp).
-    RootIO::WriteBinningStamp(RootIO::MakePath(outputFile.get(), {globalCfgs.binningName}), RootIO::kStampMult,
-                              multBinning);
+    TDirectory* schemeDir = RootIO::MakePath(outputFile.get(), {globalCfgs.binningName});
+    RootIO::WriteBinningStamp(schemeDir, RootIO::kStampMult, multBinning);
+    // The particles this file holds maps of, for a reader with no configuration.
+    std::vector<std::string> particles;
+    for (const auto& data : dataCollection)
+      particles.push_back(data.name);
+    RootIO::WriteTable(schemeDir, IONames::kCorrectionParticles, particles);
     if (phiTriggered) {
-      RootIO::WriteParameter(RootIO::MakePath(outputFile.get(), {globalCfgs.binningName}), IONames::kPhiTriggeredMC, phiTriggered->value);
+      RootIO::WriteParameter(schemeDir, IONames::kPhiTriggeredMC, phiTriggered->value);
     }
     if (pionSelection) {
       TrainConfig::WritePionSelection(outputFile.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, "Pi"), pionSelection->value);

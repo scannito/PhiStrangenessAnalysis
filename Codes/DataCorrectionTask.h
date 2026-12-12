@@ -127,6 +127,14 @@ class DataCorrectionTask : public IAnalysisTask
     // in the names, and stamped (RootIO::RequireMatchingBinningStamp).
     TDirectory* schemeDir = RootIO::MakePath(outputFile.get(), {globalCfgs.binningName});
     RootIO::WriteBinningStamp(schemeDir, RootIO::kStampMult, multBinning);
+    // The purity keys this file holds, for a reader with no configuration: those of the fits, and the counted pion's,
+    // which pion_window composes from them.
+    std::vector<std::string> purityKeys;
+    for (const auto& purity : purityFits)
+      purityKeys.push_back(purity.purityKey);
+    if (countedPion)
+      purityKeys.push_back(IONames::kCountedPionPurityKey);
+    RootIO::WriteTable(schemeDir, IONames::kPurityKeys, purityKeys);
     fitQuality.Write(schemeDir, GetName());
     // The selection the window efficiency is of, for the correlation tasks to compare with their pairs'
     // (CorrelationTaskBase::CheckPionWindowCorrectedOnce), where mc_correction_task stamps ε_win^MC's

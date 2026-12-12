@@ -187,11 +187,15 @@ class PhiFitTask : public IAnalysisTask
     }
 
     // The trigger matrices cross into CorrelationTask, so this file is a link in
-    // the chain and not a by-product: it has to say what produced it. No binning
-    // stamp is needed here - both axes of the matrices are the real binnings.
+    // the chain and not a by-product: it has to say what produced it.
     RootIO::WriteProvenance(outputFile.get(), globalCfgs.binningName, provenance);
 
-    fitQuality.Write(RootIO::MakePath(outputFile.get(), {globalCfgs.binningName}), GetName());
+    // The matrices carry their binnings on their axes; the fit canvases carry them only in their names (CellTag), so
+    // the binnings are stamped as well, for a reader that looks a fit up by its cell.
+    TDirectory* schemeDir = RootIO::MakePath(outputFile.get(), {globalCfgs.binningName});
+    RootIO::WriteBinningStamp(schemeDir, RootIO::kStampMult, multBinning);
+    RootIO::WriteBinningStamp(schemeDir, RootIO::kStampPtPhi, ptPhiBinning);
+    fitQuality.Write(schemeDir, GetName());
 
     outputFile->Close();
 
