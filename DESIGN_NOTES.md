@@ -2017,7 +2017,11 @@ from charged Ξ only and doubles the result. The difference of the two is the sy
 the Ξ+.
 
 What this framework has for it: the numerator of F is `h2LambdaFromXi` (reco Λ pT against the pT of its mother, Ξ− or
-Ξ0 in |y| < 0.5), filled in `processMCReco` only, so from the MC trains, in the "MC Ratio" form; the denominator is the
+Ξ0 in |y| < 0.5), filled in `processMCReco` only, so from the MC trains, in the "MC Ratio" form. O2Physics branch
+`phistrange-pion-allcands-mc` (12 December 2026, not yet in a PR) splits it by mother, `h2LambdaFromChargedXi` and
+`h2LambdaFromNeutralXi` (and the anti-Λ pair), so that both methods can be formed, drops the |y| cut on the mother (see
+below) and sets the default `binspTXi` to the Ξ binning of the correlation; the wagons set `binspTXi` explicitly, with
+the old edges (2.5, 4, 6), so they have to be changed on Hyperloop. The denominator is the
 generated charged Ξ of the efficiency (`phiStrangeCorrelation`), and the Ξ spectrum per trigger is measured in the same
 classes of multiplicity and Δy as the Λ, with the extrapolation fit already on it (`SpectrumExtrapolator`). Its error
 is correlated across the bins of the Λ spectrum, as the map's (CLAUDE.md, *Physics*).
@@ -2028,7 +2032,15 @@ p* ≈ 0.14 GeV/c, so |y_Λ − y_Ξ| ≤ 0.12, less at higher Ξ pT. The inclus
 edge and has it in F, since F counts generated Ξ and reconstructed Λ each in its own |y| < 0.5. For the Δy classes the
 shift only moves Λ across the class edges, in both directions: estimated, not measured, a small part of an already
 small feed-down for the |Δy| < 1.0 and 0.5 windows, and a sizeable one for |Δy| < 0.1, whose width is comparable to
-the shift. To be checked on the MC before deciding whether F needs Δy.
+the shift.
+
+Measured with a kinematic toy (12 December 2026, `~/alice/claude-sandbox/feeddown-toy/xi_lambda_dy.py`: Levy Ξ
+spectrum, isotropic Ξ → Λπ, Ξ uncorrelated with the φ or on its near side): F in pT alone gives the feed-down in every
+Δy class to 0.999-1.005 integrated, |Δy| < 0.1 included, within 1-2 % per bin. F needs no Δy. What does matter is the
+rapidity of the mother in the numerator: about 4.7 % of the Λ in |y| < 0.5 come from a Ξ with |y| > 0.5, so a
+numerator that also requires the mother in |y| < 0.5, as `h2LambdaFromXi` does, against a denominator of generated Ξ in
+|y| < 0.5, underestimates the feed-down by about 4 % (0.95-0.99 per bin) in every class. The numerator must cut on the
+Λ only, which is what the branch above does.
 
 **Λ and anti-Λ, where they stand (23 November 2026).** Separate species, as in O2Physics.
 - Done: masses (`AnalysisConstants.h`), source binning in the MC `global_binning`, Λ in `mc_base_settings_updated`
