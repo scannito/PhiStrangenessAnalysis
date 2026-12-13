@@ -253,6 +253,8 @@ inline void ClearPath(TDirectory* baseDir, const std::vector<std::string>& pathN
 inline const std::string kStampMult{"binning_mult"};
 inline const std::string kStampPtPhi{"binning_ptPhi"};
 inline const std::string kStampPtAssoc{"binning_ptAssoc"};
+// A binning scheme of a file: a directory that carries the multiplicity stamp.
+inline bool IsSchemeDir(TDirectory* dir) { return dir && dir->Get(kStampMult.c_str()) != nullptr; }
 
 // Records a binning inside a file as an empty TH1D whose axis IS the binning.
 // Storing it as a histogram rather than as a bare array means it reads back
@@ -300,47 +302,68 @@ inline std::vector<double> ReadBinningStamp(TDirectory* dir, const std::string& 
   return BinningUtils::AxisEdges(stamp->GetXaxis());
 }
 
+// The one comparison of a stamp: Same, Differs (with the edge that differs and both values), or NotChecked when a side
+// lacks the stamp because it was produced before the stamp existed - said in 'detail', never passed over in silence.
+// The Require* functions below stop on a difference and warn on a stamp missing; a plot that only draws two series
+// together reports both (PlotSeries).
+struct StampComparison {
+  enum class Outcome { Same,
+                       Differs,
+                       NotChecked };
+  Outcome outcome{Outcome::Same};
+  std::string detail;
+};
+
+// The stamp of 'dir' against a binning in hand, called 'currentLabel' in the message.
+inline StampComparison CompareBinningStamp(TDirectory* dir, const std::string& name, std::span<const double> current,
+                                           std::string_view errCtx, std::string_view currentLabel = "current run")
+{
+  using Outcome = StampComparison::Outcome;
+  const std::vector<double> stamped = ReadBinningStamp(dir, name, errCtx);
+  if (stamped.empty())
+    return {Outcome::NotChecked, std::format("{}: no '{}' stamp, so the binning it was produced with cannot be verified. "
+                                             "Re-produce it if the input production has changed since.",
+                                             errCtx, name)};
+  const std::string diff = BinningUtils::Compare(stamped, current, "that file", currentLabel);
+  if (!diff.empty())
+    return {Outcome::Differs, std::format("{}: it was produced with a different '{}':\n{}", errCtx, name, diff)};
+  return {};
+}
+
+namespace Detail
+{
+inline void Enforce(const StampComparison& c)
+{
+  if (c.outcome == StampComparison::Outcome::NotChecked)
+    Logger::Warn("{}", c.detail);
+  else if (c.outcome == StampComparison::Outcome::Differs)
+    throw std::runtime_error(std::format("[FATAL] {}The two do not describe the same intervals: re-run the task that "
+                                         "produced it with this binning.",
+                                         c.detail));
+}
+} // namespace Detail
+
 // Was the file this directory belongs to produced with the binning of the run reading it? Used for the
 // corrections and the purities, so the messages name neither and
 // errCtx says which. The objects are named by interval, so a mismatch would also show up as a missing object; the
 // stamp stops the run earlier and better, before anything is read, with the edge that differs and both
 // values, where a missing object says only what was expected.
-inline void RequireMatchingBinningStamp(TDirectory* dir, const std::string& name,
-                                        std::span<const double> current, std::string_view errCtx)
+inline void RequireMatchingBinningStamp(TDirectory* dir, const std::string& name, std::span<const double> current,
+                                        std::string_view errCtx)
 {
-  const std::vector<double> stamped = ReadBinningStamp(dir, name, errCtx);
-
-  if (stamped.empty()) {
-    Logger::Warn("{}: no '{}' stamp, so the binning it was produced with cannot be verified. Re-produce it "
-                 "if the input production has changed since.",
-                 errCtx, name);
-    return;
-  }
-
-  const std::string diff = BinningUtils::Compare(stamped, current, "that file", "current run");
-  if (!diff.empty()) {
-    throw std::runtime_error(std::format(
-      "[FATAL] {}: it was produced with a different '{}':\n{}"
-      "The two do not describe the same intervals: re-run the task that produced it with this binning.",
-      errCtx, name, diff));
-  }
+  Detail::Enforce(CompareBinningStamp(dir, name, current, errCtx));
 }
 
 namespace Detail
 {
-template <class>
-inline constexpr bool kIsTuple = false;
-template <class... T>
-inline constexpr bool kIsTuple<std::tuple<T...>> = true;
-
-// Field I of a table's row: of the tuple, or the one value of a one-column row.
-template <std::size_t I, class Row>
-auto& Field(Row& row)
+// Field I of a row of 'Table': the one value of a one-column row, a field of the tuple otherwise.
+template <std::size_t I, class Table>
+auto& Field(typename Table::Row& row)
 {
-  if constexpr (kIsTuple<Row>)
-    return std::get<I>(row);
-  else
+  if constexpr (std::tuple_size_v<decltype(Table::columns)> == 1)
     return row;
+  else
+    return std::get<I>(row);
 }
 } // namespace Detail
 
@@ -348,24 +371,98 @@ auto& Field(Row& row)
 // rows have the same typed fields, one branch per column, as its descriptor declares them ('Table': name, columns,
 // writer, and its Row type, the value itself for one column). A detached TTree filled in memory and written like a
 // histogram, the shape of FitQualityRecorder's table, which Macros/CompareRootFiles compares branch by branch. An empty
-// table is written as such: it says "none", where an absent one says "written before the table existed". Its reader,
-// RootIO::ReadTable, comes with the plots, the first that reads one.
+// table is written as such: it says "none", where an absent one says "written before the table existed".
 template <class Table>
 void WriteTable(TDirectory* dir, const Table& table, const std::vector<typename Table::Row>& rows)
 {
+  using Row = typename Table::Row;
   if (!dir)
     throw std::runtime_error(std::format("[FATAL] RootIO::WriteTable: no directory to write '{}' into.", table.name));
   TTree tree(table.name.c_str(), std::format("{}: one row per entry", table.name).c_str());
   tree.SetDirectory(0);
-  typename Table::Row row{};
+  Row row{};
   [&]<std::size_t... I>(std::index_sequence<I...>) {
-    (tree.Branch(table.columns[I].c_str(), &Detail::Field<I>(row)), ...);
+    (tree.Branch(table.columns[I].c_str(), &Detail::Field<I, Table>(row)), ...);
   }(std::make_index_sequence<std::tuple_size_v<decltype(table.columns)>>{});
-  for (const typename Table::Row& r : rows) {
+  for (const Row& r : rows) {
     row = r;
     tree.Fill();
   }
   dir->WriteTObject(&tree, table.name.c_str(), "Overwrite");
+}
+
+// The columns of a tree bound to fields for reading, while it lives: each GetEntry then fills the fields. ROOT takes a
+// number's address, but for an object (a string, a list) the address of a pointer to it (T**), which it keeps and
+// reads at every GetEntry: that pointer is kept here. Measured on ROOT 6.40 (12 December 2026): an object bound by its
+// own address returns 0, no error, and the first GetEntry crashes, so the choice is made once, here. Bind returns
+// SetBranchAddress's code: TTree::kMissingBranch for a column that is not there, negative for one of another type.
+// TTreeReader was measured as the alternative and crashes on a column of another type, the case to report.
+class ColumnBinding
+{
+ public:
+  explicit ColumnBinding(TTree& tree) : fTree(tree) {}
+  ~ColumnBinding() { fTree.ResetBranchAddresses(); }
+  ColumnBinding(const ColumnBinding&) = delete;
+  ColumnBinding& operator=(const ColumnBinding&) = delete;
+
+  template <class T>
+  int Bind(const std::string& column, T& field)
+  {
+    // Asked first, so that a missing column is said once, by the caller, and not also by ROOT's own error line.
+    if (!fTree.GetBranch(column.c_str()))
+      return TTree::kMissingBranch;
+    if constexpr (std::is_fundamental_v<T>) {
+      return fTree.SetBranchAddress(column.c_str(), &field);
+    } else {
+      // On the heap, so that its address, the one ROOT keeps, does not move when the vector grows; shared_ptr<void>
+      // destroys each as its own type.
+      auto pointer = std::make_shared<T*>(&field);
+      fPointers.push_back(pointer);
+      return fTree.SetBranchAddress(column.c_str(), pointer.get());
+    }
+  }
+
+ private:
+  TTree& fTree;
+  std::vector<std::shared_ptr<void>> fPointers;
+};
+
+// A table written by WriteTable, its rows as written: absent is nullopt; another class, other columns, or a column of
+// another type stop, with the task to re-run.
+template <class Table>
+std::optional<std::vector<typename Table::Row>> ReadTable(TDirectory* dir, const Table& table)
+{
+  using Row = typename Table::Row;
+  if (!dir)
+    throw std::runtime_error(std::format("[FATAL] RootIO::ReadTable: no directory to read '{}' from.", table.name));
+  std::unique_ptr<TObject> object(dir->Get(table.name.c_str()));
+  if (!object)
+    return std::nullopt;
+  auto refuse = [&](const std::string& why) {
+    return std::runtime_error(std::format("[FATAL] RootIO::ReadTable: '{}' in '{}' {}; re-run the {}.", table.name, FileNameOf(dir), why, table.writer));
+  };
+  auto* tree = dynamic_cast<TTree*>(object.get());
+  if (!tree)
+    throw refuse(std::format("is a {}, not the table it should be", object->ClassName()));
+  if (tree->GetListOfBranches()->GetEntries() != static_cast<int>(table.columns.size()))
+    throw refuse(std::format("has {} columns, {} expected ({})", tree->GetListOfBranches()->GetEntries(), table.columns.size(),
+                             Logger::Join(table.columns, ", ")));
+  Row row{};
+  ColumnBinding binding(*tree);
+  [&]<std::size_t... I>(std::index_sequence<I...>) {
+    auto bind = [&](const std::string& column, auto& field) {
+      if (binding.Bind(column, field) < 0)
+        throw refuse(std::format("has no column '{}' of the type expected", column));
+    };
+    (bind(table.columns[I], Detail::Field<I, Table>(row)), ...);
+  }(std::make_index_sequence<std::tuple_size_v<decltype(table.columns)>>{});
+  std::vector<Row> rows;
+  for (Long64_t entry = 0; entry < tree->GetEntries(); ++entry) {
+    if (tree->GetEntry(entry) <= 0)
+      throw refuse(std::format("cannot be read at entry {}", entry));
+    rows.push_back(row);
+  }
+  return rows;
 }
 
 // ---------------------------------------------------------------------------
