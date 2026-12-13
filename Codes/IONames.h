@@ -49,13 +49,30 @@ inline const std::string kRatiosDir{"Ratios"};
 // At the root of a section, next to the species: the relative uncertainty of the per-trigger normalisation, per
 // multiplicity class (CorrelationTaskBase::GenerateSpectraAndTrends).
 inline const std::string kNormalisationRelError{"h1NormalisationRelError"};
+// A section of a scheme, a species in it, and where the species keeps its spectra and trends, and the section its
+// cross-species ratios: the layout, spelled here only, for the correlation tasks that write it and the plots that read
+// it.
+inline std::vector<std::string> SectionPath(const std::string& scheme, const std::string& section) { return {scheme, section}; }
+inline std::vector<std::string> SpeciesPath(const std::string& scheme, const std::string& section, const std::string& species)
+{
+  return {scheme, section, species};
+}
+inline std::vector<std::string> SpectraPath(const std::string& scheme, const std::string& section, const std::string& species)
+{
+  return {scheme, section, species, kSpectraDir};
+}
+inline std::vector<std::string> TrendsPath(const std::string& scheme, const std::string& section, const std::string& species)
+{
+  return {scheme, section, species, kTrendsDir};
+}
+inline std::vector<std::string> RatiosPath(const std::string& scheme, const std::string& section) { return {scheme, section, kRatiosDir}; }
 
 // What a file holds, as tables (RootIO::WriteTable), so that a reader with no configuration finds it without parsing
 // object names: the particles of a corrections file and the purity keys of a purity file, in the scheme directory; the
-// |dy| limits a section was produced with and its species ratios, next to its species. A ratio's sides are written as
-// they appear in its object names (ParticleRatioMeasured), the species of a summed side one after the other; its label
-// is not here: it is the Y title of the ratio itself. Each table declares its columns with their types (a row is the
-// value itself for one column), and the task to re-run when a file lacks it, for the message.
+// |dy| limits a section was produced with and its species ratios, next to its species. A ratio's sides are their
+// species, summed (RatioSide gives the name they make in the ratio's objects); its label is not here: it is the Y title
+// of the ratio itself. Each table declares its columns with their types (a row is the value itself for one column), and
+// the task to re-run when a file lacks it, for the message.
 template <class... T>
 struct Table {
   using Row = std::conditional_t<sizeof...(T) == 1, std::tuple_element_t<0, std::tuple<T...>>, std::tuple<T...>>;
@@ -66,7 +83,7 @@ struct Table {
 inline const Table<std::string> kCorrectionParticles{"particles", {"particle"}, "mc_correction_task"};
 inline const Table<std::string> kPurityKeys{"purity_keys", {"purity_key"}, "data_correction_task"};
 inline const Table<double> kDeltaYLimits{"deltaY_limits", {"dy"}, "correlation_task or correlation_wpdg_task"};
-inline const Table<std::string, std::string> kSpeciesRatios{"species_ratios", {"numerator", "denominator"}, "correlation_task or correlation_wpdg_task"};
+inline const Table<std::vector<std::string>, std::vector<std::string>> kSpeciesRatios{"species_ratios", {"numerator", "denominator"}, "correlation_task or correlation_wpdg_task"};
 
 // The files between the fit tasks and CorrelationTask: the name that follows the output prefix.
 // Written once here, since the writer and the reader would otherwise each spell it, and a
@@ -120,6 +137,9 @@ inline std::vector<std::string> SummaryPath(const std::string& binningName, Spec
 {
   return BinningPath({binningName, kSummaryDir}, binning);
 }
+
+// A section is the directory of one of the two engines (a binning scheme is RootIO::IsSchemeDir).
+inline bool IsSectionDir(TDirectory* dir) { return dir && (dir->GetName() == kExtract1D || dir->GetName() == kExtract2D); }
 
 // A species directory of a section is one that holds per-species results, which is what
 // tells it from the Ratios sibling. Recognised by what it contains and not by excluding the
@@ -282,15 +302,42 @@ inline std::string PhiMassWindow(PhiWindow window, WindowEdge edge)
   return std::format("h2Phi{}Window{}", window == PhiWindow::Signal ? "Signal" : "Sideband", edge == WindowEdge::Low ? "Low" : "High");
 }
 
-inline std::string Spectrum(std::string_view particle, double dy, std::span<const double> multBinning, int multBin)
+// Which spectrum of a species: as measured, or with the extrapolated bin down to pT = 0 in front of the measured ones.
+enum class SpectrumKind { Measured,
+                          Extended };
+
+inline std::string Spectrum(std::string_view particle, double dy, std::span<const double> multBinning, int multBin, SpectrumKind kind)
 {
-  return std::format("h1SpectrumPhi{}_dy{}_{}", particle, DyTag(dy), MultTag(multBinning, multBin));
+  return std::format("h1SpectrumPhi{}_dy{}_{}{}", particle, DyTag(dy), MultTag(multBinning, multBin),
+                     kind == SpectrumKind::Extended ? "_extended" : "");
 }
-// The spectrum with the extrapolated bin down to pT = 0 in front of the measured ones.
-inline std::string SpectrumExtended(std::string_view spectrumName) { return std::format("{}_extended", spectrumName); }
-inline std::string Trend(std::string_view particle, double dy) { return std::format("h1MultTrend_{}_dy{}", particle, DyTag(dy)); }
-inline std::string TrendExtrapolated(std::string_view particle, double dy) { return std::format("h1MultTrendExtrap_{}_dy{}", particle, DyTag(dy)); }
-inline std::string TrendExtrapOverMeas(std::string_view particle, double dy) { return std::format("Ratio_Extrap_Meas_{}_dy{}", particle, DyTag(dy)); }
+
+// Which yield of a species against multiplicity: measured, extrapolated to pT = 0, or the one over the other.
+enum class TrendKind { Measured,
+                       Extrapolated,
+                       ExtrapOverMeas };
+
+inline std::string Trend(std::string_view particle, double dy, TrendKind kind)
+{
+  switch (kind) {
+    case TrendKind::Measured:
+      return std::format("h1MultTrend_{}_dy{}", particle, DyTag(dy));
+    case TrendKind::Extrapolated:
+      return std::format("h1MultTrendExtrap_{}_dy{}", particle, DyTag(dy));
+    case TrendKind::ExtrapOverMeas:
+      return std::format("Ratio_Extrap_Meas_{}_dy{}", particle, DyTag(dy));
+  }
+  throw std::runtime_error(std::format("[FATAL] IONames: TrendKind {} has no name.", static_cast<int>(kind)));
+}
+// The name a side of a species ratio makes in the names of its objects: its species one after the other
+// ("LambdaAntiLambda"). The side itself is recorded as its list of species (kSpeciesRatios).
+inline std::string RatioSide(std::span<const std::string> species)
+{
+  std::string name;
+  for (const auto& s : species)
+    name += s;
+  return name;
+}
 inline std::string ParticleRatioMeasured(std::string_view num, std::string_view den, double dy)
 {
   return std::format("Ratio_{}_{}_Meas_dy{}", num, den, DyTag(dy));

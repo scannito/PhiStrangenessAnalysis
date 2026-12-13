@@ -76,8 +76,8 @@ class CorrelationTaskBase : public IAnalysisTask
       // spectra used to sit flat in the scheme directory while only the trends had a
       // per-particle folder, so a reader had to know the naming convention to tell
       // which spectrum belonged to which species. This makes the layout say it.
-      const std::vector<std::string> particlePath = SectionPath({pName});
-      const std::vector<std::string> trendsPath = SectionPath({pName, IONames::kTrendsDir});
+      const std::vector<std::string> particlePath = IONames::SpeciesPath(globalCfgs.binningName, SectionDirName(), pName);
+      const std::vector<std::string> trendsPath = IONames::TrendsPath(globalCfgs.binningName, SectionDirName(), pName);
 
       TDirectory* trendsDir = RootIO::MakePath(outputFile.get(), trendsPath);
 
@@ -127,7 +127,7 @@ class CorrelationTaskBase : public IAnalysisTask
         for (size_t yIdx = 0; yIdx < deltaYLimits.size(); ++yIdx) {
           double dyLimit = deltaYLimits[yIdx];
 
-          std::string ratioName = IONames::TrendExtrapOverMeas(pName, dyLimit);
+          std::string ratioName = IONames::Trend(pName, dyLimit, IONames::TrendKind::ExtrapOverMeas);
           std::string title = Form("Extrap/Measured Contribution %s |#Delta y| < %.2f; Multiplicity percentile (%%); Yield_{Extrap} / Yield_{Meas}", pName.c_str(), dyLimit);
 
           std::unique_ptr<TH1> hRatioExtrapMeas = HistogramUtils::MakeRatioHist(h1MultTrendsExtrap[pIdx][yIdx].get(), h1MultTrends[pIdx][yIdx].get(),
@@ -188,7 +188,7 @@ class CorrelationTaskBase : public IAnalysisTask
     // =========================================================================
     if (!requestedRatios.empty()) {
       // Create or access the "Ratios" directory inside Extract1D/2D
-      const std::vector<std::string> ratioPath = SectionPath({IONames::kRatiosDir});
+      const std::vector<std::string> ratioPath = IONames::RatiosPath(globalCfgs.binningName, SectionDirName());
       TDirectory* ratioDir = RootIO::MakePath(outputFile.get(), ratioPath);
 
       ratioDir->cd();
@@ -245,9 +245,9 @@ class CorrelationTaskBase : public IAnalysisTask
       Logger::Info("{}: No yield ratios requested. Skipping.", GetName());
     }
     // The ratios of this section, by the sides of their names, for a reader that lists what the file holds.
-    std::vector<std::tuple<std::string, std::string>> ratioRows;
+    std::vector<std::tuple<std::vector<std::string>, std::vector<std::string>>> ratioRows;
     for (const auto& ratioCfg : requestedRatios)
-      ratioRows.emplace_back(ratioCfg.NumName(), ratioCfg.DenName());
+      ratioRows.emplace_back(ratioCfg.num, ratioCfg.den);
     RootIO::WriteTable(sectionDir, IONames::kSpeciesRatios, ratioRows);
 
     // =========================================================================
@@ -1601,13 +1601,13 @@ class CorrelationTaskBase : public IAnalysisTask
       const auto& p = assocParticles[pIdx];
       const bool doExtrapForThis = extrapolatedParticles.contains(p.name);
 
-      const std::vector<std::string> spectraPath = SectionPath({p.name, IONames::kSpectraDir});
+      const std::vector<std::string> spectraPath = IONames::SpectraPath(globalCfgs.binningName, SectionDirName(), p.name);
 
       for (size_t yIdx = 0; yIdx < deltaYLimits.size(); ++yIdx) {
         double dyLimit = deltaYLimits[yIdx];
         const std::string dyTitleStr = BinningUtils::FormatDeltaY(dyLimit);
 
-        std::string hName = IONames::Trend(p.name, dyLimit);
+        std::string hName = IONames::Trend(p.name, dyLimit, IONames::TrendKind::Measured);
         std::string hTitle = std::format("Yield Trend {} |#Delta y| < {};Multiplicity Percentile (%);dN_{{{}}}/dy", p.name, dyTitleStr, p.name);
 
         std::unique_ptr<TH1F> hTrend = std::make_unique<TH1F>(hName.c_str(), hTitle.c_str(), BinningUtils::NBins(multBinning), multBinning.data());
@@ -1615,7 +1615,7 @@ class CorrelationTaskBase : public IAnalysisTask
         h1MultTrends[pIdx].push_back(std::move(hTrend));
 
         if (doExtrapForThis) {
-          std::string hExtrapName = IONames::TrendExtrapolated(p.name, dyLimit);
+          std::string hExtrapName = IONames::Trend(p.name, dyLimit, IONames::TrendKind::Extrapolated);
           std::string hExtrapTitle = std::format("Extrapolated Yield Trend {} |#Delta y| < {};Multiplicity Percentile (%);dN_{{{}}}/dy", p.name, dyTitleStr, p.name);
 
           std::unique_ptr<TH1F> hTrendExtrap = std::make_unique<TH1F>(hExtrapName.c_str(), hExtrapTitle.c_str(), BinningUtils::NBins(multBinning), multBinning.data());
@@ -1655,7 +1655,7 @@ class CorrelationTaskBase : public IAnalysisTask
   // and the alternative - handing it the two indices so it can look the canvas up - is
   // giving it a way to reach objects that are none of its business.
   AnalysisStructures::ExtrapolationResult ExtrapolateSpectrum(TH1* hSpec, const AnalysisStructures::AssocParticleConfig& config, int multBin,
-                                                              TDirectory* targetDir, TCanvas* overlay)
+                                                              double dyLimit, TDirectory* targetDir, TCanvas* overlay)
   {
     // 1. Fetch configuration for THIS particle and THIS multBin from JSON
     AnalysisStructures::ExtrapConfig eCfg = extrapConfigManager->GetConfig(config.name, IONames::MultTag(multBinning, multBin));
@@ -1738,7 +1738,7 @@ class CorrelationTaskBase : public IAnalysisTask
       extBinning.push_back(edge);
     }
 
-    std::string extName = IONames::SpectrumExtended(hSpec->GetName());
+    std::string extName = IONames::Spectrum(config.name, dyLimit, multBinning, multBin, IONames::SpectrumKind::Extended);
     std::unique_ptr<TH1> hSpecExt = std::make_unique<TH1D>(extName.c_str(), extName.c_str(), BinningUtils::NBins(extBinning), extBinning.data());
     hSpecExt->SetDirectory(0);
 
@@ -1909,7 +1909,7 @@ class CorrelationTaskBase : public IAnalysisTask
       // Per particle, alongside the Trends written in Terminate(). Resolved inside
       // the loop and not once outside it, because the directory now depends on which
       // species this iteration is producing.
-      TDirectory* targetSpectraDir = RootIO::MakePath(outputFile.get(), SectionPath({config.name, IONames::kSpectraDir}));
+      TDirectory* targetSpectraDir = RootIO::MakePath(outputFile.get(), IONames::SpectraPath(globalCfgs.binningName, SectionDirName(), config.name));
       const bool doExtrapForThis = extrapolatedParticles.contains(config.name);
       const auto corrected = correctionCollection.find(config.name);
       const AnalysisStructures::LoadedCorrections* maps = corrected == correctionCollection.end() ? nullptr : &corrected->second;
@@ -1917,7 +1917,7 @@ class CorrelationTaskBase : public IAnalysisTask
       for (size_t yIdx = 0; yIdx < deltaYLimits.size(); ++yIdx) {
         double dyLimit = deltaYLimits[yIdx];
 
-        std::string spectraName = IONames::Spectrum(config.name, dyLimit, multBinning, multBin);
+        std::string spectraName = IONames::Spectrum(config.name, dyLimit, multBinning, multBin, IONames::SpectrumKind::Measured);
 
         std::vector<const TH1*> views;
         views.reserve(h1PhiAssocNoPtPhi[pIdx][multBin].size());
@@ -1987,7 +1987,7 @@ class CorrelationTaskBase : public IAnalysisTask
         if (doExtrapForThis) {
           std::string cExtName = IONames::SpectraExtrapCanvas(config.name, dyLimit);
           TCanvas* overlay = canvasManager.GetCanvas(cExtName);
-          AnalysisStructures::ExtrapolationResult res = ExtrapolateSpectrum(h1Spectrum.get(), config, multBin, targetSpectraDir, overlay);
+          AnalysisStructures::ExtrapolationResult res = ExtrapolateSpectrum(h1Spectrum.get(), config, multBin, dyLimit, targetSpectraDir, overlay);
           HistogramUtils::FillTrendFromExtrapolation(h1MultTrendsExtrap[pIdx][yIdx].get(), res, multBin);
         }
       }
@@ -2228,14 +2228,8 @@ class CorrelationTaskBase : public IAnalysisTask
   // A correction or a purity names its particle: the trigger, "Phi", or one of the associated particles.
   void RequireKnownParticle(const std::string& particle, std::string_view errCtx) const { (void)PtBinningOf(particle, errCtx); }
 
-  // The path of this task's section, {binning_name, section}, and of what is below it:
-  // the layout spelled once, not at every call.
-  std::vector<std::string> SectionPath(std::initializer_list<std::string> below = {}) const
-  {
-    std::vector<std::string> path{globalCfgs.binningName, SectionDirName()};
-    path.insert(path.end(), below);
-    return path;
-  }
+  // The path of this task's section (IONames::SectionPath), which eight places open, clear or write into.
+  std::vector<std::string> SectionPath() const { return IONames::SectionPath(globalCfgs.binningName, SectionDirName()); }
 
   // The directory of one particle's projections. Read from the cache, it is looked
   // up, not created, and it is missing when the cache was never built for this binning and

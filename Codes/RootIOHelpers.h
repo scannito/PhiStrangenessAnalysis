@@ -92,53 +92,49 @@ inline std::string FileNameOf(const TDirectory* dir)
   return file ? file->GetName() : dir->GetName();
 }
 
+// The object under 'objPath', of class T, or null when there is none: absent is for the caller to judge (stop, warn,
+// say what the request named), but an object of another class under the name is an error of the file, and stops here.
+// dynamic_cast and not static_cast: Get() returns whatever is under that name, and a static_cast to the wrong class
+// yields a pointer that passes the null check and blows up on first use - a foreign file may hold a TGraphErrors where
+// a TH1 was expected. The object of the wrong class is not deleted: it may be a subdirectory, which its file owns, and
+// the run stops anyway. A histogram is detached from the file unless asked otherwise.
 template <RootObject T>
-inline std::unique_ptr<T> GetUniqueOrThrow(TDirectory* dir, const std::string& objPath, std::string_view errCtx, bool detachFromFile = true)
+inline std::unique_ptr<T> TryGetUnique(TDirectory* dir, const std::string& objPath, std::string_view errCtx, bool detachFromFile = true)
 {
-  // dynamic_cast and not static_cast: Get() returns whatever is under that name, and
-  // a static_cast to the wrong class yields a pointer that is not caught by the null
-  // check below and blows up on first use. The name being right does not make the
-  // class right - a foreign file may hold a TGraphErrors where a TH1 was expected -
-  // and this turns that into the message already written here.
+  // A null directory is not a missing object: it is a caller with nothing to read from.
   if (!dir)
     throw std::runtime_error(std::format("[FATAL] {}: no directory to read '{}' from (a null TDirectory was passed).",
                                          errCtx, objPath));
-  T* obj = dynamic_cast<T*>(dir->Get(objPath.c_str()));
+  TObject* found = dir->Get(objPath.c_str());
+  if (!found)
+    return nullptr;
+  T* obj = dynamic_cast<T*>(found);
   if (!obj)
-    throw std::runtime_error(std::format("[FATAL] {}: Missing object '{}' in '{}', or it is not a {}",
-                                         errCtx, objPath, FileNameOf(dir), T::Class_Name()));
-
+    throw std::runtime_error(std::format("[FATAL] {}: '{}' in '{}' is a {}, not a {}.", errCtx, objPath, FileNameOf(dir),
+                                         found->ClassName(), T::Class_Name()));
   if constexpr (std::is_base_of_v<TH1, T>) {
     if (detachFromFile)
       obj->SetDirectory(0);
   }
-
   return std::unique_ptr<T>(obj);
 }
 
 template <RootObject T>
+inline std::unique_ptr<T> GetUniqueOrThrow(TDirectory* dir, const std::string& objPath, std::string_view errCtx, bool detachFromFile = true)
+{
+  if (auto obj = TryGetUnique<T>(dir, objPath, errCtx, detachFromFile))
+    return obj;
+  throw std::runtime_error(std::format("[FATAL] {}: Missing object '{}' in '{}'.", errCtx, objPath, FileNameOf(dir)));
+}
+
+// The same, where absence is forgiven with a warning; an object of another class still stops (TryGetUnique).
+template <RootObject T>
 inline std::unique_ptr<T> GetUniqueOrWarn(TDirectory* dir, const std::string& objPath, std::string_view warnCtx, bool detachFromFile = true)
 {
-  // dynamic_cast, for the reason spelled out in GetUniqueOrThrow above.
-  // A null directory is not a missing object, which is what this function forgives: it is a
-  // caller with nothing to read from, so it stops here as in GetUniqueOrThrow instead of
-  // dereferencing it.
-  if (!dir)
-    throw std::runtime_error(std::format("[FATAL] {}: no directory to read '{}' from (a null TDirectory was passed).",
-                                         warnCtx, objPath));
-  T* obj = dynamic_cast<T*>(dir->Get(objPath.c_str()));
-  if (!obj) {
-    Logger::Warn("{}: Missing object '{}' in '{}', or it is not a {}",
-                 warnCtx, objPath, FileNameOf(dir), T::Class_Name());
-    return nullptr;
-  }
-
-  if constexpr (std::is_base_of_v<TH1, T>) {
-    if (detachFromFile)
-      obj->SetDirectory(0);
-  }
-
-  return std::unique_ptr<T>(obj);
+  auto obj = TryGetUnique<T>(dir, objPath, warnCtx, detachFromFile);
+  if (!obj)
+    Logger::Warn("{}: Missing object '{}' in '{}'.", warnCtx, objPath, FileNameOf(dir));
+  return obj;
 }
 
 // ---------------------------------------------------------------------------

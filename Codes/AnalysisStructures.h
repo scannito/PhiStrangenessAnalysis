@@ -478,7 +478,7 @@ struct ModelConfig {
   std::map<std::string, MathParam> params; // Uses the unified MathParam
 };
 
-// An interval of values on an axis, [min, max]: a fit range, a domain, a window. Named fields and not a std::pair:
+// An interval of values on an axis, [min, max]: a fit range, a domain, a window, a bin. Named fields and not a std::pair:
 // these are stored and read far from where they were filled, where .first and .second would not say which end.
 // Not BinningUtils::BinRange, which counts bins.
 struct Range {
@@ -663,14 +663,8 @@ struct YieldRatioConfig {
   std::vector<size_t> denIdx;
   bool extrapolated{false};
 
-  // The name of a side in the output: its species one after the other ("LambdaAntiLambda").
-  static std::string SideName(const std::vector<std::string>& side)
-  {
-    std::string name;
-    for (const auto& species : side)
-      name += species;
-    return name;
-  }
+  // The name of a side in the output (IONames::RatioSide).
+  static std::string SideName(const std::vector<std::string>& side) { return IONames::RatioSide(side); }
   std::string NumName() const { return SideName(num); }
   std::string DenName() const { return SideName(den); }
 };

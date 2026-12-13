@@ -101,9 +101,8 @@ class Source
   // Where the chain writes the measured spectrum of 'species' in class 'multBin', |Delta y| < 1.
   std::string SpectrumPath(const std::string& species, int multBin, bool extended = false) const
   {
-    const std::string name = IONames::Spectrum(species, 1.0, fEdges, multBin);
     return std::format("{}/{}/{}/{}/{}", fBinning, IONames::kExtract1D, species, IONames::kSpectraDir,
-                       extended ? IONames::SpectrumExtended(name) : name);
+                       IONames::Spectrum(species, 1.0, fEdges, multBin, extended ? IONames::SpectrumKind::Extended : IONames::SpectrumKind::Measured));
   }
 
   // That spectrum, detached, under 'name'.

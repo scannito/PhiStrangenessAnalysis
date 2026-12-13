@@ -111,6 +111,15 @@ inline int RootBin(int index)
   return index + 1;
 }
 
+// Every bin of a binning by its label, "0-1, 1-5, 5-10": what a message lists when an interval asked for is not one.
+inline std::string BinLabels(std::span<const double> edges)
+{
+  std::string labels;
+  for (int index : BinIndices(edges))
+    labels += (index ? ", " : "") + BinLabel(edges, index);
+  return labels;
+}
+
 // Returns an empty string when the two binnings agree within epsilon, otherwise
 // a report listing EVERY difference. Reporting all of them at once matters:
 // a stale configuration or a wrong production usually differs in several places,
@@ -146,6 +155,16 @@ inline std::optional<int> FindEdgeIndex(std::span<const double> edges, double x,
   const auto above = std::ranges::lower_bound(edges, x - epsilon);
   if (above != edges.end() && std::abs(*above - x) <= epsilon)
     return static_cast<int>(above - edges.begin());
+  return std::nullopt;
+}
+
+// The 0-based index of the bin [low, high] of 'edges', by the same test of "is an edge", or none when the two are not
+// the edges of a single bin (the edges of two or more bins together give none).
+inline std::optional<int> FindBinIndex(std::span<const double> edges, double low, double high, double epsilon = kEdgeTolerance)
+{
+  const std::optional<int> index = FindEdgeIndex(edges, low, epsilon);
+  if (index && FindEdgeIndex(edges, high, epsilon) == *index + 1)
+    return index;
   return std::nullopt;
 }
 
