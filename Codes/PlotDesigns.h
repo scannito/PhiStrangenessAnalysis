@@ -9,6 +9,7 @@
 #include "TH1.h"
 #include "TLatex.h"
 #include "TLegend.h"
+#include "TLegendEntry.h"
 #include "TPad.h"
 
 #include <algorithm>
@@ -50,6 +51,22 @@ struct Frame {
   std::optional<std::pair<std::string, std::string>> alice;
 };
 
+// A legend that says what one attribute of the look means, by one fact of the series (the colour is the |dy|, the
+// marker filled or open is extrapolated or measured): one entry per value of the fact. It is derived from the series as
+// drawn, so it cannot say what the plot does not show: a value drawn with two colours, or a colour standing for two
+// values, stops the plot.
+struct Key {
+  enum class Shows { Color,
+                     Fill };
+  PlotSeries::Fact fact;
+  Shows shows;
+  Corners where;
+  // The words of an entry, by the value of the fact (as the series' facts have it), and the order of the entries:
+  // those named here first, in this order; the others after, as their value, in the order the series bring them. A
+  // value no series has is refused.
+  std::vector<std::pair<std::string, std::string>> text;
+};
+
 // One pad's worth: the series and how its axes read. Empty titles are the first series' own.
 struct Panel {
   std::vector<PlotSeries::Series> series;
@@ -62,6 +79,7 @@ struct Panel {
   bool logY{false};
   bool legend{true};              // the legend AutoLabels writes, one entry per series
   std::string legendHeader;       // the legend's header, in place of what AutoLabels finds the series share
+  std::vector<Key> keys;          // legends of the look, each in its own corners
   std::vector<std::string> notes; // lines of text under the title
 };
 
@@ -84,7 +102,8 @@ inline std::vector<std::string> FactValues(const std::ranges::input_range auto& 
 // Looks from facts: series that share the value of a fact share the attribute (ColourBy, ShapeBy, FillBy), what a Key
 // then explains, so that the legend and the look agree by construction. Each keeps what the others set (the shape its
 // filling, the filling its shape), so the order does not matter; a look a series was given by hand is not overwritten,
-// it stops. They take any range of series, so that the series of several panels can be one (a view joining them).
+// it stops. Given the panels of a design, the values are numbered over all of them (a view joining their series), so
+// one value has one look in every pad, and a key drawn in one pad holds for the others.
 //
 // How it works. FactValues lists the distinct values of a fact, in the order the series bring them; ValueIndices gives
 // each series the position of its value in that list, and stops when there are more values than the look can say (2
@@ -108,7 +127,9 @@ inline std::vector<std::string> FactValues(const std::ranges::input_range auto& 
 //   FillBy(s, &Facts::species)                stops: 3 values (K0S, Xi, Omega), 2 at most
 //   ColourBy(s, &Facts::binning)              stops: a spectrum has no binning fact, a look by it would say nothing
 //
-// The series are read more than once (the values, the positions, the looks), hence a forward range.
+// A Key then lists FactValues of the same series, so its entries come in the same order as the looks: with
+// Key{&Facts::species, Key::Shows::Color, ...} the entries read K0S, Xi, Omega, each drawn as the first series of its
+// value is. The series are read more than once (the values, the positions, the looks), hence a forward range.
 namespace Detail
 {
 // The index of each series' value of 'fact', in the order of the series, checked against how many values the look can
@@ -136,6 +157,16 @@ inline std::optional<PlotSeries::Shape> ShapeOf(int marker)
     if (shape.filled == marker || shape.open == marker)
       return shape;
   return std::nullopt;
+}
+
+// Whether a marker is the open one of its pair of kShapes: what ShapeBy keeps and a key of the filling says. A marker
+// outside them has no pair to tell it from, and is refused (ShapeBy never asks about one, it has stopped before).
+inline bool IsOpenMarker(int style)
+{
+  const auto shape = ShapeOf(style);
+  if (!shape)
+    throw std::runtime_error(std::format("[FATAL] PlotDesigns: marker {} has no filled and open pair; a key of the filling cannot use it.", style));
+  return style == shape->open;
 }
 
 inline void ColourBy(std::ranges::forward_range auto&& series, PlotSeries::Fact fact, const std::vector<int>& palette)
@@ -167,7 +198,7 @@ inline void ShapeBy(std::ranges::forward_range auto&& series, PlotSeries::Fact f
         "[FATAL] PlotDesigns::ShapeBy: the series '{}' already has a marker, given by hand, that is not one of the "
         "shapes (filled or open) ShapeBy gives: leave one of the two out.",
         s.origins.front().path));
-    const bool open = shape && *look.marker == shape->open; // the marker given was the open one: kept open
+    const bool open = shape && IsOpenMarker(*look.marker); // the marker given was the open one: kept open
     look.marker = open ? kShapes[index].open : kShapes[index].filled;
     if (index == kDiamondShape)
       look.markerSize = look.markerSize.value_or(CanvasManager::kMarkerSize) * kDiamondScale;
@@ -200,6 +231,18 @@ inline void ColourBy(std::vector<PlotSeries::Series>& series, PlotSeries::Fact f
 inline void ShapeBy(std::vector<PlotSeries::Series>& series, PlotSeries::Fact fact) { Detail::ShapeBy(series, fact); }
 // Two values of 'fact', the first filled and the second open (a circle where no shape was given).
 inline void FillBy(std::vector<PlotSeries::Series>& series, PlotSeries::Fact fact) { Detail::FillBy(series, fact); }
+
+namespace Detail
+{
+// The series of the panels, one after the other, in place.
+inline auto SeriesOf(std::vector<Panel>& panels) { return panels | std::views::transform(&Panel::series) | std::views::join; }
+} // namespace Detail
+inline void ColourBy(std::vector<Panel>& panels, PlotSeries::Fact fact, const std::vector<int>& palette = {})
+{
+  Detail::ColourBy(Detail::SeriesOf(panels), fact, palette);
+}
+inline void ShapeBy(std::vector<Panel>& panels, PlotSeries::Fact fact) { Detail::ShapeBy(Detail::SeriesOf(panels), fact); }
+inline void FillBy(std::vector<Panel>& panels, PlotSeries::Fact fact) { Detail::FillBy(Detail::SeriesOf(panels), fact); }
 
 // What a design drew: the canvas and every series on it, those it computed included, and where what it drew that is not
 // a series was read.
@@ -262,8 +305,72 @@ inline void DrawLegend(TPad* pad, const Panel& panel, const std::vector<TH1*>& d
   legend->Draw();
 }
 
+// Key's entries: the values of its fact, each with the colour or the filling of its series, checked one to one. A
+// colour entry is drawn as the first series of its value is, its shape included (the shape may say the same value
+// again, as in the owner's ratio plots); a filling entry as a circle, open or filled, in black, so that it is not read
+// as one more colour or shape.
+inline void DrawKey(TPad* pad, const std::vector<PlotSeries::Series>& series, const std::vector<TH1*>& drawn, const Key& key, const Frame& frame)
+{
+  std::vector<std::pair<std::string, std::size_t>> entries; // value, its first series
+  for (const std::string& value : FactValues(series, key.fact, "DrawKey")) {
+    const auto first = std::ranges::find_if(series, [&](const PlotSeries::Series& s) { return s.facts.*key.fact == value; });
+    entries.emplace_back(value, static_cast<std::size_t>(first - series.begin()));
+  }
+  std::map<std::string, int> attributeOf;
+  std::map<int, std::string> valueOf;
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    const std::string& value = *(series[i].facts.*key.fact);
+    const int attribute = key.shows == Key::Shows::Color ? drawn[i]->GetMarkerColor() : IsOpenMarker(drawn[i]->GetMarkerStyle());
+    const auto [a, newValue] = attributeOf.emplace(value, attribute);
+    const auto [v, newAttribute] = valueOf.emplace(attribute, value);
+    if (a->second != attribute || v->second != value)
+      throw std::runtime_error(std::format(
+        "[FATAL] PlotDesigns::DrawKey: the {} does not stand for one '{}' alone (series {}, '{}'): the "
+        "key would mislabel the plot.",
+        key.shows == Key::Shows::Color ? "colour" : "filling of the marker", value, i, series[i].origins.front().path));
+  }
+  std::vector<std::pair<std::string, std::size_t>> ordered; // words, first series
+  for (const auto& [value, words] : key.text) {
+    const auto entry = std::ranges::find(entries, value, &std::pair<std::string, std::size_t>::first);
+    if (entry == entries.end())
+      throw std::runtime_error(std::format("[FATAL] PlotDesigns::DrawKey: text given for '{}', which no series has.", value));
+    ordered.emplace_back(words, entry->second);
+  }
+  // A value without words of its own is said by what tells it apart: the leading words (", "-separated) every value
+  // shares are left out ("species ratio, measured" and "species ratio, extrapolated" read "measured", "extrapolated").
+  std::size_t shared = 0;
+  if (entries.size() > 1) {
+    const std::string& value0 = entries.front().first;
+    for (std::size_t next = value0.find(", "); next != std::string::npos; next = value0.find(", ", shared)) {
+      const std::string_view prefix = std::string_view(value0).substr(0, next + 2);
+      if (!std::ranges::all_of(entries, [&](const auto& e) { return e.first.starts_with(prefix); }))
+        break;
+      shared = next + 2;
+    }
+  }
+  for (const auto& [value, firstSeries] : entries) {
+    if (std::ranges::find(key.text, value, &std::pair<std::string, std::string>::first) == key.text.end())
+      ordered.emplace_back(value.substr(shared), firstSeries);
+  }
+
+  pad->cd();
+  TLegend* legend = NewLegend(key.where, frame);
+  for (const auto& [words, firstSeries] : ordered) {
+    if (key.shows == Key::Shows::Color) {
+      legend->AddEntry(drawn[firstSeries], words.c_str(), "lp");
+      continue;
+    }
+    TLegendEntry* entry = legend->AddEntry(static_cast<TObject*>(nullptr), words.c_str(), "p");
+    const auto [filled, open] = kShapes[0];
+    entry->SetMarkerStyle(IsOpenMarker(drawn[firstSeries]->GetMarkerStyle()) ? open : filled);
+    entry->SetMarkerSize(drawn[firstSeries]->GetMarkerSize());
+    entry->SetMarkerColor(kBlack);
+  }
+  legend->Draw();
+}
+
 // A panel on 'pad': the series (PlotSeries::Draw: one warning for what they disagree on, non-finite bins left empty),
-// the range, the titles, the legend, then the panel's title, its notes and the ALICE label one line below the other
+// the range, the titles, the legends, then the panel's title, its notes and the ALICE label one line below the other
 // from the top left corner.
 inline std::vector<TH1*> DrawPanel(TPad* pad, const Panel& panel, const Frame& frame, double yTitleOffset, bool alice)
 {
@@ -285,6 +392,8 @@ inline std::vector<TH1*> DrawPanel(TPad* pad, const Panel& panel, const Frame& f
     drawn.front()->GetYaxis()->SetTitle(panel.yTitle.c_str());
   if (panel.legend)
     DrawLegend(pad, panel, drawn, frame);
+  for (const Key& key : panel.keys)
+    DrawKey(pad, panel.series, drawn, key, frame);
   // In pixels, so that pads of different heights space the lines alike; the title a little larger than the text.
   const double x = pad->GetLeftMargin() + 0.04, line = 1.6 * frame.textPx / (pad->GetAbsHNDC() * pad->GetCanvas()->GetWh());
   double y = 1.0 - pad->GetTopMargin() - 0.03;
