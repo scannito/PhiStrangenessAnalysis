@@ -11,10 +11,12 @@
 #include "TLegend.h"
 #include "TLegendEntry.h"
 #include "TPad.h"
+#include "TROOT.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <format>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -576,6 +578,28 @@ inline Drawn JoinedPads(CanvasManager& canvases, const std::string& name, const 
   return {joined.canvas, Detail::AllSeries(panels)};
 }
 
+// 6. Mass-fit canvases already written (PlotSeries::PhiFit, PurityFit), laid out in a grid ('nCols' per row), each
+// labelled by its cell tag unless a label is given. Their origins are the plot's inputs, and keep the files open, which
+// the cloned pads need (PlotSeries::FitCanvas).
+struct FitPad {
+  PlotSeries::FitCanvas fit;
+  std::string label; // the cell tag when empty
+};
+
+inline Drawn FitGrid(CanvasManager& canvases, const std::string& name, const std::vector<FitPad>& pads, int nCols, const Frame& frame = {})
+{
+  TCanvas* canvas = canvases.CreateGridCanvas(name, name, nCols, Detail::Rows(pads.size(), nCols), frame.width, frame.height,
+                                              CanvasManager::PadMargins{.left = 0, .right = 0, .top = 0, .bottom = 0});
+  Drawn drawn{.canvas = canvas};
+  for (std::size_t i = 0; i < pads.size(); ++i) {
+    canvas->cd(static_cast<int>(i) + 1);
+    pads[i].fit.canvas->DrawClonePad();
+    Detail::WriteText(0.15, 0.95, pads[i].label.empty() ? pads[i].fit.tag : pads[i].label, frame);
+    drawn.inputs.push_back(pads[i].fit.origin);
+  }
+  return drawn;
+}
+
 namespace Detail
 {
 // A legend's text as plain text: ROOT's #Delta, the only TLatex the facts write (PlotSeries::DyFact), as the letter.
@@ -646,6 +670,23 @@ inline std::string Describe(const Drawn& drawn) { return PlotSeries::Describe(dr
 inline void Save(const Drawn& drawn, const std::string& outBase, const std::string& recipe, const std::map<std::string, std::string>& facts = {})
 {
   PlotSeries::Save(drawn.canvas, outBase, drawn.series, drawn.inputs, recipe, facts);
+}
+
+// The body of a composition's main: batch mode, no window, and the exit code a caller acts on: 0 done, 1 refused or
+// failed, 3 not in the files (PlotSeries::NotInFiles).
+inline int Run(const std::function<void()>& body)
+{
+  gROOT->SetBatch(kTRUE);
+  try {
+    body();
+    return 0;
+  } catch (const PlotSeries::NotInFiles& e) {
+    Logger::Error("{}", e.what());
+    return 3;
+  } catch (const std::exception& e) {
+    Logger::Error("{}", e.what());
+    return 1;
+  }
 }
 
 } // namespace PlotDesigns
