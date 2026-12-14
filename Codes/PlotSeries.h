@@ -91,6 +91,10 @@ struct Shape {
   int filled, open;
 };
 inline constexpr Shape kShapes[] = {{20, 24}, {21, 25}, {33, 27}, {34, 28}, {29, 30}, {22, 26}, {23, 32}};
+inline constexpr std::size_t kDiamondShape = 2; // kShapes[kDiamondShape]
+// A diamond looks smaller than a circle or a square of the same size: drawn larger by this much, the 2.0 against 1.4 of
+// the owner's ratio plots (26 October 2026).
+inline constexpr double kDiamondScale = 2.0 / 1.4;
 struct Series {
   std::shared_ptr<TH1> hist;   // detached, as read: a non-finite bin stays non-finite
   std::vector<Origin> origins; // one when read, both operands' after Ratio or Sum
