@@ -88,6 +88,10 @@ class CanvasManager
     TPad* bottomPad{nullptr};
     double fontScale{1.0}; // Compensates font sizes in bottom pad (pad height ratio)
   };
+  struct JoinedPads { // CreateJoinedPads
+    TCanvas* canvas{nullptr};
+    std::vector<TPad*> pads;
+  };
 
   CanvasManager(bool showStats = false)
   {
@@ -334,6 +338,35 @@ class CanvasManager
       canvasPaths[name] = targetPath;
     }
     return RecordCanvas(std::move(c));
+  }
+
+  // 'nPads' pads in a row with no gap between them: the first pad carries the left margin and the last the right one,
+  // each widened by it, so that the plotting areas are equal. The caller draws the Y axis on the first pad only, and
+  // sizes the text in pixels (fonts of precision 3, such as 43): a size given as a fraction of the pad would come out
+  // larger on the wider end pads.
+  JoinedPads CreateJoinedPads(const std::string& name, const std::string& title, int nPads, int width = 1500, int height = 600,
+                              const PadMargins& margins = PadMargins{.left = 0.10, .right = 0.02, .top = 0.06, .bottom = 0.14})
+  {
+    if (nPads <= 0)
+      throw std::runtime_error("[FATAL] CanvasManager: CreateJoinedPads needs at least one pad.");
+    CleanGlobalCollision(name);
+    auto c = std::make_unique<TCanvas>(name.c_str(), (title.empty() ? name : title).c_str(), width, height);
+    c->cd();
+    const double plot = (1.0 - margins.left - margins.right) / nPads;
+    JoinedPads joined;
+    double x = 0.0;
+    for (int i = 0; i < nPads; ++i) {
+      const double left = i == 0 ? margins.left : 0.0;
+      const double right = i == nPads - 1 ? margins.right : 0.0;
+      const double w = plot + left + right;
+      TPad* pad = new TPad(std::format("{}_pad{}", name, i).c_str(), "", x, 0.0, x + w, 1.0);
+      SetPadMargins(pad, {.left = left / w, .right = right / w, .top = margins.top, .bottom = margins.bottom});
+      pad->Draw();
+      joined.pads.push_back(pad);
+      x += w;
+    }
+    joined.canvas = RecordCanvas(std::move(c));
+    return joined;
   }
 
   static void SetPadMargins(TPad* pad, const PadMargins& margins)

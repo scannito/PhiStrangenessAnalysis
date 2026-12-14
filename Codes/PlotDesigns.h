@@ -536,6 +536,46 @@ inline Drawn WithReference(CanvasManager& canvases, const std::string& name, Pan
                           systematic ? std::optional(PlotSeries::Relative(*systematic)) : std::nullopt);
 }
 
+// 5. One panel per pad, the pads joined with one Y axis and one range for all (the procedures side by side): the given
+// one, or the union of the ranges each pad takes for itself. The panels' own yRange is not read here.
+inline Drawn JoinedPads(CanvasManager& canvases, const std::string& name, const std::vector<Panel>& panels,
+                        std::optional<std::pair<double, double>> yRange = std::nullopt, const Frame& frame = {})
+{
+  for (const Panel& panel : panels) {
+    if (panel.yRange)
+      throw std::runtime_error("[FATAL] PlotDesigns::JoinedPads: the range is one for every pad; give it to JoinedPads, not to a panel.");
+    if (panel.logY != panels.front().logY)
+      throw std::runtime_error("[FATAL] PlotDesigns::JoinedPads: one Y axis for every pad, so one scale: the panels mix log and linear.");
+  }
+  CanvasManager::JoinedPads joined = canvases.CreateJoinedPads(name, name, static_cast<int>(panels.size()), frame.width, frame.height);
+  std::vector<TH1*> frames;
+  for (std::size_t i = 0; i < panels.size(); ++i) {
+    std::vector<TH1*> drawn = Detail::DrawPanel(joined.pads[i], panels[i], frame, 2.3, i == 0);
+    if (drawn.empty())
+      continue;
+    frames.push_back(drawn.front());
+    // The axis is drawn once, on the first pad; the labels where two pads meet would overlap.
+    if (i != 0) {
+      drawn.front()->GetYaxis()->SetLabelSize(0);
+      drawn.front()->GetXaxis()->ChangeLabel(1, -1, 0);
+    }
+    if (i + 1 != panels.size()) {
+      drawn.front()->GetXaxis()->ChangeLabel(-1, -1, 0);
+      drawn.front()->GetXaxis()->SetTitle("");
+    }
+  }
+  if (!yRange && !frames.empty()) {
+    yRange = std::pair{frames.front()->GetMinimum(), frames.front()->GetMaximum()};
+    for (TH1* f : frames)
+      yRange = std::pair{std::min(yRange->first, f->GetMinimum()), std::max(yRange->second, f->GetMaximum())};
+  }
+  for (TH1* f : frames) {
+    f->SetMinimum(yRange->first);
+    f->SetMaximum(yRange->second);
+  }
+  return {joined.canvas, Detail::AllSeries(panels)};
+}
+
 namespace Detail
 {
 // A legend's text as plain text: ROOT's #Delta, the only TLatex the facts write (PlotSeries::DyFact), as the letter.
