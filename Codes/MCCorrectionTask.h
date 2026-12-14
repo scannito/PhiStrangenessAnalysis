@@ -3,17 +3,16 @@
 #include "AnalysisConstants.h"
 #include "AnalysisSettings.h"
 #include "AnalysisStructures.h"
-#include "CanvasManager.h"
 #include "EfficiencyCalculator.h"
 #include "HistogramUtils.h"
 #include "IAnalysisTask.h"
 #include "JsonConfigHelpers.h"
 #include "Logger.h"
+#include "PlotSummaries.h"
 #include "RootIOHelpers.h"
 #include "RunEnvironment.h"
 #include "TrainConfig.h"
 
-#include "TCanvas.h"
 #include "TDirectory.h"
 #include "TFile.h"
 #include "TH1.h"
@@ -119,13 +118,6 @@ class MCCorrectionTask : public IAnalysisTask
     // Each entry may specify its own "input_mc_file" — useful when different
     // species live in different MC production files (e.g. K0S vs Xi vs Pi).
     int pIdx = 0;
-    // One summary canvas of a particle: a correction map, one curve per class, at one binning; name and path from
-    // the same (map, binning).
-    auto addSummary = [&](const std::string& particle, CorrectionMap map, SpectrumBinning binning, const std::string& title) {
-      canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::CorrectionSummaryCanvas(particle, map, binning), title,
-                                                             IONames::CorrectionSummaryPath(globalCfgs.binningName, map, binning)));
-    };
-
     for (const auto& p : particles) {
       const std::string ctx = std::format("{} mc_particles[{}]", GetName(), pIdx++);
       JsonConfig::RequireKnownKeys(p, {"name", "dir_name", "input_mc_file", "rebinning_pt", "producer_path", "nsigma_window", "primary_fraction"}, ctx);
@@ -259,21 +251,6 @@ class MCCorrectionTask : public IAnalysisTask
 
       data.rebinningPt = JsonConfig::TryEdges(p, "rebinning_pt", ctx);
 
-      // Register particle summary canvases with their target ROOT subdirectories; the source-binning ones exist only
-      // with 'rebinning_pt'. Each one declares its Y range here; the manager applies it when it writes.
-      addSummary(name, CorrectionMap::Efficiency, SpectrumBinning::Analysis, std::format("{} Acceptance x Efficiency", name));
-      addSummary(name, CorrectionMap::SignalLoss, SpectrumBinning::Analysis, std::format("{} Signal Loss", name));
-      if (windowNode) {
-        addSummary(name, CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis, std::format("{} n#sigma Window Efficiency (MC)", name));
-      }
-      if (primaryFraction) {
-        addSummary(name, CorrectionMap::PrimaryFraction, SpectrumBinning::Analysis, std::format("{} Primary Fraction (MC)", name));
-      }
-      if (data.rebinningPt) {
-        addSummary(name, CorrectionMap::Efficiency, SpectrumBinning::Source, std::format("{} Efficiency (Source Binning)", name));
-        addSummary(name, CorrectionMap::SignalLoss, SpectrumBinning::Source, std::format("{} Signal Loss (Source Binning)", name));
-      }
-
       dataCollection.push_back(std::move(data));
     }
 
@@ -315,14 +292,6 @@ class MCCorrectionTask : public IAnalysisTask
                                     std::format("{} multiplicity", genEventPath), "h3MCGen multiplicity");
       BinningUtils::RequireSameAxis(hEventMultGenAssocReco->GetXaxis(), hEventMultGen->GetXaxis(),
                                     std::format("{} multiplicity", genAssocRecoEventPath), std::format("{} multiplicity", genEventPath));
-    }
-
-    for (const auto& data : dataCollection) {
-      addSummary(data.name, CorrectionMap::SignalLossOverEventLoss, SpectrumBinning::Analysis,
-                 std::format("{} Signal Loss / Event Loss", data.name));
-      if (data.rebinningPt)
-        addSummary(data.name, CorrectionMap::SignalLossOverEventLoss, SpectrumBinning::Source,
-                   std::format("{} Signal Loss / Event Loss (Source Binning)", data.name));
     }
 
     for (auto& [path, input] : openInputFiles) {
@@ -406,28 +375,11 @@ class MCCorrectionTask : public IAnalysisTask
         h2CorrectionMapRelError->Write(nullptr, TObject::kOverwrite);
       errorMapFile->Close();
 
-      // 2. Compute 1D Spectra across multiplicity bins
-      //
-      // The maps at the source binning exist only when 'rebinning_pt' merged the
-      // counts. They go on their own pair of canvases: each canvas overlays the
-      // multiplicity bins against each other, so mixing two binnings on one pad
-      // would make exactly the comparison it is drawn for unreadable.
-      // A source-binning map exists only with 'rebinning_pt', and so does its canvas.
-      auto drawOn = [&](CorrectionMap map, SpectrumBinning binning, const TH1* h, const char* option, int color) {
-        if (h)
-          if (auto* c = canvasManager.GetCanvas(IONames::CorrectionSummaryCanvas(data.name, map, binning))) {
-            c->cd();
-            CanvasManager::DrawStyledCopy(h, option, color);
-          }
-      };
-
+      // 2. Compute 1D Spectra across multiplicity bins.
       // One multiplicity class (none: the multiplicity-integrated maps): its maps, and the signal loss over the event
-      // loss of the class, drawn on the summary canvases and written. The tag, the colour and the draw option all
-      // follow from the class.
+      // loss of the class, written; the summaries are drawn from the file in Terminate (PlotSummaries).
       auto summarise = [&](EfficiencyCalculator::Maps1D maps, std::optional<int> multBin) {
         const std::string multTag = IONames::MultTag(multBinning, multBin);
-        const int color = CanvasManager::ClassColor(multBin);
-        const char* option = CanvasManager::DrawOption(multBin);
 
         const auto eventLoss = EfficiencyCalculator::EventLossOfClass(hEventLoss.get(), hEventMultGenAssocReco.get(), hEventMultGen.get(),
                                                                       multBinning, multBin);
@@ -435,13 +387,6 @@ class MCCorrectionTask : public IAnalysisTask
           EfficiencyCalculator::DivideByEventLoss(maps, eventLoss, data.name, multTag);
         else
           Logger::Warn("{}: event loss is zero for {}, {}: its signal loss over event loss is not written.", GetName(), data.name, multTag);
-
-        drawOn(CorrectionMap::Efficiency, SpectrumBinning::Analysis, maps.efficiency.get(), option, color);
-        drawOn(CorrectionMap::SignalLoss, SpectrumBinning::Analysis, maps.signalLoss.get(), option, color);
-        drawOn(CorrectionMap::SignalLossOverEventLoss, SpectrumBinning::Analysis, maps.signalLossOverEventLoss.get(), option, color);
-        drawOn(CorrectionMap::Efficiency, SpectrumBinning::Source, maps.efficiencySourceBinning.get(), option, color);
-        drawOn(CorrectionMap::SignalLoss, SpectrumBinning::Source, maps.signalLossSourceBinning.get(), option, color);
-        drawOn(CorrectionMap::SignalLossOverEventLoss, SpectrumBinning::Source, maps.signalLossOverEventLossSourceBinning.get(), option, color);
 
         // The source-binning maps get a subdirectory of their own rather than
         // sitting next to the analysis ones, and it is created by the write itself:
@@ -463,7 +408,6 @@ class MCCorrectionTask : public IAnalysisTask
         if (data.window) {
           const std::unique_ptr<TH1> h = EfficiencyCalculator::ComputeWindowEfficiency(
             data, multBinning, multBin);
-          drawOn(CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis, h.get(), option, color);
           write(CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis, h.get());
         }
       };
@@ -486,7 +430,6 @@ class MCCorrectionTask : public IAnalysisTask
             GetName(), data.name, IONames::MultUnionTag(multBinning));
         }
         const std::unique_ptr<TH1> h = EfficiencyCalculator::ComputePrimaryFraction(data, multBinning);
-        drawOn(CorrectionMap::PrimaryFraction, SpectrumBinning::Analysis, h.get(), CanvasManager::DrawOption(std::nullopt), CanvasManager::ClassColor(std::nullopt));
         writeInto(IONames::CorrectionMapPath(globalCfgs.binningName, CorrectionMap::PrimaryFraction, SpectrumBinning::Analysis), h.get());
       }
     }
@@ -526,12 +469,12 @@ class MCCorrectionTask : public IAnalysisTask
 
     RootIO::WriteProvenance(outputFile.get(), globalCfgs.binningName, provenance);
 
-    // Save all diagnostic canvases into their registered subdirectories; the Y ranges
-    // declared at creation are applied on the way out.
-    canvasManager.WriteAll(outputFile.get());
+    const std::string fileName = outputFile->GetName();
+    outputFile->Close();
 
-    if (outputFile)
-      outputFile->Close();
+    // The summaries are drawn from what was written, as any reader of the file would draw them, and written into it
+    // (their directories are under the scheme ClearPath emptied in Init).
+    PlotSummaries::WriteInto(fileName, GetName(), {globalCfgs.binningName});
 
     Logger::Info("{}: DONE.", GetName());
   }
@@ -541,8 +484,6 @@ class MCCorrectionTask : public IAnalysisTask
   using SpectrumBinning = IONames::SpectrumBinning;
 
   AnalysisSettings globalCfgs;
-
-  CanvasManager canvasManager;
 
   std::vector<AnalysisStructures::LoadedMC> dataCollection;
 
