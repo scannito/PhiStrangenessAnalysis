@@ -173,7 +173,7 @@ inline std::vector<PlotSeries::Series> CorrectionSeries(const std::string& fileN
 
 // MCCorrectionTask's summaries: for each particle the file records, each map and each binning it has, the classes
 // overlaid on one canvas.
-inline void Corrections(CanvasManager& canvases, const std::string& fileName, const std::string& scheme)
+inline void MCCorrections(CanvasManager& canvases, const std::string& fileName, const std::string& scheme)
 {
   using IONames::SpectrumBinning;
   for (const std::string& particle : PlotSeries::CorrectionParticles(fileName, scheme))
@@ -191,6 +191,41 @@ inline void Corrections(CanvasManager& canvases, const std::string& fileName, co
     }
 }
 
+// The purity of one key at one binning, as present as 'presence' asks: one series per multiplicity class, then the
+// union of the classes in black.
+inline std::vector<PlotSeries::Series> PuritySeries(const std::string& fileName, const std::string& scheme, const std::string& purityKey,
+                                                    IONames::SpectrumBinning binning, Detail::Presence presence)
+{
+  auto find = [&](const AnalysisStructures::Range& mult) { return PlotSeries::Purity(fileName, purityKey, mult, binning, scheme); };
+  return Detail::ByClassAndUnion(fileName, scheme, find, presence);
+}
+
+// DataCorrectionTask's summaries: for each purity key the file records, its purity at the analysis binning, and at the
+// source binning where the task produced it ('rebinning_pt'). The counted pion's key, which the task composes from the
+// pion fits, comes with the window efficiency measured on data, written with it: present with the key, so required.
+inline void DataCorrections(CanvasManager& canvases, const std::string& fileName, const std::string& scheme)
+{
+  using IONames::SpectrumBinning;
+  for (const std::string& key : PlotSeries::PurityKeys(fileName, scheme)) {
+    const bool counted = key == IONames::kCountedPionPurityKey;
+    auto draw = [&](SpectrumBinning binning, Detail::Presence presence, const std::string& title) {
+      const std::vector<PlotSeries::Series> series = PuritySeries(fileName, scheme, key, binning, presence);
+      if (!series.empty())
+        Detail::DrawSummary(canvases, IONames::PuritySummaryCanvas(key, binning), title, IONames::SummaryPath(scheme, binning), series);
+    };
+    draw(SpectrumBinning::Analysis, Detail::Presence::Required, std::format("{} Purity{}", key, counted ? " (as counted)" : ""));
+    draw(SpectrumBinning::Source, Detail::Presence::IfProduced, std::format("{} Purity (source binning)", key));
+    if (counted) {
+      using IONames::CorrectionMap;
+      Detail::DrawSummary(canvases, IONames::CorrectionSummaryCanvas(IONames::kPionParticle, CorrectionMap::WindowEfficiency),
+                          std::format("{} n#sigma Window Efficiency (data)", IONames::kPionParticle),
+                          IONames::CorrectionSummaryPath(scheme, CorrectionMap::WindowEfficiency),
+                          CorrectionSeries(fileName, scheme, IONames::kPionParticle, CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis,
+                                           Detail::Presence::Required));
+    }
+  }
+}
+
 // Every summary of a file, whichever task wrote it (PlotSeries::KindOf), at 'where' (PlotSeries::Resolve: an empty
 // scheme or section is the only one the file has). Returns where they were drawn from, resolved.
 inline PlotSeries::Where OfFile(CanvasManager& canvases, const std::string& fileName, const PlotSeries::Where& where)
@@ -199,9 +234,11 @@ inline PlotSeries::Where OfFile(CanvasManager& canvases, const std::string& file
   const PlotSeries::FileKind kind = PlotSeries::KindOf(fileName, at.scheme);
   switch (kind) {
     case PlotSeries::FileKind::Corrections:
-      Corrections(canvases, fileName, at.scheme);
+      MCCorrections(canvases, fileName, at.scheme);
       break;
     case PlotSeries::FileKind::Purity:
+      DataCorrections(canvases, fileName, at.scheme);
+      break;
     case PlotSeries::FileKind::Spectra:
     case PlotSeries::FileKind::PhiFits:
       throw std::runtime_error(std::format("[FATAL] PlotSummaries: no summaries of a {} file ('{}').", PlotSeries::Name(kind), fileName));

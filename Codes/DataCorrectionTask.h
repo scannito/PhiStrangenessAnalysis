@@ -12,6 +12,7 @@
 #include "IONames.h"
 #include "JsonConfigHelpers.h"
 #include "Logger.h"
+#include "PlotSummaries.h"
 #include "RootIOHelpers.h"
 #include "RunEnvironment.h"
 #include "TrainConfig.h"
@@ -120,8 +121,7 @@ class DataCorrectionTask : public IAnalysisTask
   {
     Logger::Info("{}: TERMINATING AND SAVING...", GetName());
 
-    // 1. The summary canvases, the provenance, the stamp and the fit quality
-    canvasManager.WriteAll(outputFile.get());
+    // 1. The provenance, the stamp and the fit quality
     RootIO::WriteProvenance(outputFile.get(), globalCfgs.binningName, provenance);
 
     // The pT binning is the axis of each purity spectrum; the multiplicity binning is
@@ -151,8 +151,10 @@ class DataCorrectionTask : public IAnalysisTask
       RootIO::WriteCcdbFile(ccdbPath, purity.h2PurityCCDB.get(), provenance, GetName());
     }
 
-    // 3. Close the output file
+    // 3. Close the output file, then draw the summaries from it, as anyone else would read it (PlotSummaries)
+    const std::string fileName = outputFile->GetName();
     outputFile->Close();
+    PlotSummaries::WriteInto(fileName, GetName(), {globalCfgs.binningName});
 
     Logger::Info("{}: DONE.", GetName());
   }
@@ -235,20 +237,17 @@ class DataCorrectionTask : public IAnalysisTask
       WriteCountedPion(spectra.at(kPiTPC), spectra.at(kPiTOFInTPC), spectra.at(kPiTPCInTOF), multBin);
   }
 
-  // The purity of one multiplicity class (none: of the union of the classes), fitted, drawn on the summary canvases
-  // and written into the summary directory. The binning the class is a bin of, the colour and the draw option all
-  // follow from the class.
+  // The purity of one multiplicity class (none: of the union of the classes), fitted and written into the summary
+  // directory. The binning the class is a bin of follows from the class.
   ClassFit FitClass(AnalysisStructures::PurityFit& purity, std::optional<int> multBin)
   {
     // The union is a binning of one class, so that it is fitted, named and recorded as a class is.
     const std::vector<double> classes = multBin ? multBinning : BinningUtils::Whole(multBinning);
     const int classBin = multBin.value_or(0);
 
-    // Once per binning: fit, draw on the summary canvas, write.
+    // Once per binning: fit, write.
     auto fitAt = [&](SpectrumBinning which) {
       PuritySpectrum spectrum = CreatePuritySpectrum(purity, classes, classBin, which);
-      canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(purity.purityKey, which))->cd();
-      CanvasManager::DrawStyledCopy(spectrum.purity.get(), CanvasManager::DrawOption(multBin), CanvasManager::ClassColor(multBin));
       // The source-binning spectrum in a subdirectory of its own rather than next to the analysis one, created by the
       // write itself: it exists if and only if something was written into it.
       RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName, which))->cd();
@@ -400,15 +399,6 @@ class DataCorrectionTask : public IAnalysisTask
     // makes this line throw, before any fit has run.
     purityFits.emplace_back(purityKey, std::move(h3Source), std::move(sourceBinning), std::move(rebinningPt), std::move(h2CCDB));
     const AnalysisStructures::PurityFit& purity = purityFits.back();
-
-    // Each summary canvas declares its Y range here; the manager applies it when it writes.
-    canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(purityKey, SpectrumBinning::Analysis),
-                                                           std::format("{} Purity", purityKey), IONames::SummaryPath(globalCfgs.binningName), 800, 600));
-    if (purity.rebinningPt) {
-      canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(purityKey, SpectrumBinning::Source),
-                                                             std::format("{} Purity (source binning)", purityKey),
-                                                             IONames::SummaryPath(globalCfgs.binningName, SpectrumBinning::Source), 800, 600));
-    }
     return fitConfigManager->DeclareCells(purityKey, BinningUtils::ClassesAndUnion(multBinning), {purity.sourceBinning, purity.AnalysisBinning()});
   }
 
@@ -547,12 +537,6 @@ class DataCorrectionTask : public IAnalysisTask
         firstBinWithTOF = ptBin;
     }
     countedPion = CountedPion{std::move(selection->value), firstBinWithTOF};
-
-    canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::PuritySummaryCanvas(IONames::kCountedPionPurityKey, SpectrumBinning::Analysis),
-                                                           "pi Purity (as counted)", IONames::SummaryPath(globalCfgs.binningName), 800, 600));
-    canvasManager.SetAutoYRange(canvasManager.CreateCanvas(IONames::CorrectionSummaryCanvas(IONames::kPionParticle, IONames::CorrectionMap::WindowEfficiency),
-                                                           "Pi n#sigma Window Efficiency (data)",
-                                                           IONames::CorrectionSummaryPath(globalCfgs.binningName, IONames::CorrectionMap::WindowEfficiency)));
   }
 
   // A fit of pion_window measures the window the stamp says: its observable, one per section (FitConfigManager::GetConfig),
@@ -611,11 +595,6 @@ class DataCorrectionTask : public IAnalysisTask
       }
       HistogramUtils::SetBinValueAndError(efficiency.get(), ptBin, eps);
     }
-
-    canvasManager.RequireCanvas(IONames::PuritySummaryCanvas(IONames::kCountedPionPurityKey, SpectrumBinning::Analysis))->cd();
-    CanvasManager::DrawStyledCopy(purity.get(), CanvasManager::DrawOption(multBin), CanvasManager::ClassColor(multBin));
-    canvasManager.RequireCanvas(IONames::CorrectionSummaryCanvas(IONames::kPionParticle, IONames::CorrectionMap::WindowEfficiency))->cd();
-    CanvasManager::DrawStyledCopy(efficiency.get(), CanvasManager::DrawOption(multBin), CanvasManager::ClassColor(multBin));
 
     RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName))->cd();
     purity->Write(nullptr, TObject::kOverwrite);

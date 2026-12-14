@@ -220,7 +220,7 @@ enum class CorrectionMap { Efficiency,
                            SignalLossOverEventLoss,
                            WindowEfficiency,
                            PrimaryFraction };
-// Every map, for whoever goes through them all (PlotSummaries::Corrections).
+// Every map, for whoever goes through them all (PlotSummaries::MCCorrections).
 inline constexpr CorrectionMap kCorrectionMaps[] = {CorrectionMap::Efficiency, CorrectionMap::SignalLoss, CorrectionMap::SignalLossOverEventLoss,
                                                     CorrectionMap::WindowEfficiency, CorrectionMap::PrimaryFraction};
 namespace Detail
