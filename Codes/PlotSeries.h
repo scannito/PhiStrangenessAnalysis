@@ -6,6 +6,7 @@
 #include "Logger.h"
 #include "RootIOHelpers.h"
 
+#include "TCanvas.h"
 #include "TFile.h"
 #include "TH1.h"
 
@@ -59,9 +60,11 @@ inline std::string_view Name(OnX x) { return x == OnX::PT ? "pT" : "multiplicity
 struct Origin {
   std::shared_ptr<TFile> file; // kept open: the stamps and the provenance are read from it
   std::string fileName;
-  std::string path;                     // of the object in the file
-  TDirectory* schemeDir{nullptr};       // whose mult and ptPhi stamps describe it; null for a foreign file
-  std::vector<TDirectory*> speciesDirs; // whose ptAssoc stamps do (one for a species, every species of a species ratio)
+  std::string path; // of the object in the file
+  // The directories whose stamps describe it, by their paths in the file and found again in it when compared: a series
+  // keeps no TDirectory, which would outlive its file if it travelled without it.
+  std::string scheme;                    // mult and ptPhi; empty for a foreign file
+  std::vector<std::string> speciesPaths; // ptAssoc (one for a species, every species of a species ratio)
 };
 
 // How a series is drawn, when the composition says so; otherwise the palette by position. Presentation of the
@@ -188,6 +191,24 @@ inline int MultIndex(std::span<const double> edges, Range interval, const std::s
 {
   return IntervalIndex(edges, interval, "multiplicity", fileName);
 }
+// The pT binning of a particle: the phi's, or a purity key's.
+inline int PtIndex(std::span<const double> edges, Range interval, std::string_view particle, const std::string& fileName)
+{
+  return IntervalIndex(edges, interval, std::format("{} pT", particle), fileName);
+}
+// The binning a multiplicity interval is a bin of, and its index there: a class of the scheme's binning 'classes', or
+// the union of the classes, which the tasks that write one (DataCorrectionTask, MCCorrectionTask) name as a binning of
+// one class (BinningUtils::ClassesAndUnion). With a single class the two are one, under one name.
+inline std::pair<std::vector<double>, int> MultClassOrUnion(std::span<const double> classes, Range mult, const std::string& fileName)
+{
+  for (std::vector<double>& binning : BinningUtils::ClassesAndUnion(classes))
+    if (const std::optional<int> bin = BinningUtils::FindBinIndex(binning, mult.min, mult.max))
+      return {std::move(binning), *bin};
+  throw NotInFiles(std::format(
+    "[FATAL] PlotSeries: {}-{} is neither a multiplicity class of '{}' nor the union of its classes. "
+    "Classes: {}.",
+    mult.min, mult.max, fileName, BinningUtils::BinLabels(classes)));
+}
 // A bin that cannot be drawn or combined as a number: its content or its error is not finite.
 inline bool NonFiniteBin(const TH1* h, int bin) { return !std::isfinite(h->GetBinContent(bin)) || !std::isfinite(h->GetBinError(bin)); }
 inline int CountNonFinite(const TH1* h)
@@ -198,20 +219,26 @@ inline int CountNonFinite(const TH1* h)
   return n;
 }
 
-// A PhiAssocSpectra file opened at a scheme and a section that hold the |dy| limit 'dy', when the limits were recorded
-// (IONames::kDeltaYLimits); a file written before they were is left to the missing object.
+// A file opened at a binning scheme (the only one when none is named) and, for a PhiAssocSpectra file, at a section.
 struct Located {
   std::shared_ptr<TFile> file;
   TDirectory* schemeDir{nullptr};
   TDirectory* sectionDir{nullptr};
 };
-inline Located LocateSection(const std::string& fileName, const Where& where)
+inline Located LocateScheme(const std::string& fileName, const std::string& scheme)
 {
   Located at{.file = Open(fileName)};
-  at.schemeDir = Scheme(at.file.get(), where.scheme, fileName);
+  at.schemeDir = Scheme(at.file.get(), scheme, fileName);
+  return at;
+}
+inline Located LocateSection(const std::string& fileName, const Where& where)
+{
+  Located at = LocateScheme(fileName, where.scheme);
   at.sectionDir = Section(at.schemeDir, where.section, fileName);
   return at;
 }
+// The section must also hold the |dy| limit 'dy', when the limits were recorded (IONames::kDeltaYLimits); a file
+// written before they were is left to the missing object.
 inline Located Locate(const std::string& fileName, const Where& where, double dy)
 {
   const Located at = LocateSection(fileName, where);
@@ -221,6 +248,13 @@ inline Located Locate(const std::string& fileName, const Where& where, double dy
                                  dy, at.sectionDir->GetName(), fileName,
                                  Logger::Join(*limits | std::views::transform(BinningUtils::FormatDeltaY))));
   return at;
+}
+
+// The path in the file of the directory of a species of the section, which must be there: what an Origin keeps.
+inline std::string SpeciesPath(const Located& at, const std::string& species, const std::string& fileName)
+{
+  return RootIO::ObjectPath(IONames::SectionPath(at.schemeDir->GetName(), at.sectionDir->GetName()),
+                            Species(at.sectionDir, species, fileName)->GetName());
 }
 
 // The object under 'path', of class T (RootIO::TryGetUnique, which stops on another class). Absent is NotInFiles: the
@@ -235,7 +269,7 @@ inline std::unique_ptr<T> Get(TFile* file, const std::string& fileName, const st
 
 // The histogram at 'path', detached and as it is; its non-finite visible bins counted and warned about.
 inline Series Read(const std::shared_ptr<TFile>& file, const std::string& fileName, const std::string& path,
-                   TDirectory* schemeDir, std::vector<TDirectory*> speciesDirs)
+                   const std::string& scheme, std::vector<std::string> speciesPaths)
 {
   std::shared_ptr<TH1> hist = Get<TH1>(file.get(), fileName, path);
 
@@ -244,12 +278,37 @@ inline Series Read(const std::shared_ptr<TFile>& file, const std::string& fileNa
     Logger::Warn("PlotSeries: '{}' in '{}' has {} non-finite bin(s): left empty where drawn, carried through any sum or ratio.",
                  path, fileName, nonFinite);
   return Series{.hist = std::move(hist),
-                .origins = {Origin{.file = file, .fileName = fileName, .path = path, .schemeDir = schemeDir, .speciesDirs = std::move(speciesDirs)}},
+                .origins = {Origin{.file = file, .fileName = fileName, .path = path, .scheme = scheme, .speciesPaths = std::move(speciesPaths)}},
                 .nonFiniteBins = nonFinite};
 }
 
 inline std::string DyFact(double dy) { return std::format("|#Delta y| < {}", BinningUtils::FormatDeltaY(dy)); }
 inline std::string MultFact(std::span<const double> edges, int multBin) { return std::format("{}%", BinningUtils::BinLabel(edges, multBin)); }
+inline std::string BinningFact(IONames::SpectrumBinning binning)
+{
+  return binning == IONames::SpectrumBinning::Source ? "source binning" : "analysis binning";
+}
+
+// A file opened at a scheme, and a class of the scheme's binning or the union of its classes (MultClassOrUnion): where
+// a purity or a correction map is. The class is the binning and its index, which give the tag of the object's name
+// (IONames::MultTag) and the fact of its series (MultFact).
+struct LocatedClass {
+  Located at;
+  std::vector<double> multEdges;
+  int multBin{0};
+};
+inline LocatedClass LocateClassOrUnion(const std::string& fileName, const std::string& scheme, Range mult)
+{
+  Located at = LocateScheme(fileName, scheme);
+  const auto [edges, multBin] = MultClassOrUnion(MultBinning(at.schemeDir, fileName), mult, fileName);
+  return {.at = std::move(at), .multEdges = edges, .multBin = multBin};
+}
+// The path of the purity spectrum of a key in that class.
+inline std::string PurityPath(const LocatedClass& where, const std::string& purityKey, IONames::SpectrumBinning binning)
+{
+  return RootIO::ObjectPath(IONames::SummaryPath(where.at.schemeDir->GetName(), binning),
+                            IONames::Purity(purityKey, IONames::MultTag(where.multEdges, where.multBin), binning));
+}
 
 } // namespace Detail
 
@@ -261,13 +320,13 @@ inline Series Spectrum(const std::string& fileName, const std::string& species, 
                        SpectrumKind kind = SpectrumKind::Measured, const Where& where = {})
 {
   const Detail::Located at = Detail::Locate(fileName, where, dy);
-  TDirectory* speciesDir = Detail::Species(at.sectionDir, species, fileName);
+  const std::string speciesPath = Detail::SpeciesPath(at, species, fileName);
   const std::vector<double> edges = Detail::MultBinning(at.schemeDir, fileName);
   const int multBin = Detail::MultIndex(edges, mult, fileName);
   Series s = Detail::Read(at.file, fileName,
                           RootIO::ObjectPath(IONames::SpectraPath(at.schemeDir->GetName(), at.sectionDir->GetName(), species),
                                              IONames::Spectrum(species, dy, edges, multBin, kind)),
-                          at.schemeDir, {speciesDir});
+                          at.schemeDir->GetName(), {speciesPath});
   s.x = OnX::PT;
   s.facts = {.kind = kind == SpectrumKind::Extended ? "spectrum, extended to pT = 0" : "spectrum", .species = species, .dy = Detail::DyFact(dy), .mult = Detail::MultFact(edges, multBin)};
   return s;
@@ -278,11 +337,11 @@ inline Series Trend(const std::string& fileName, const std::string& species, dou
                     const Where& where = {})
 {
   const Detail::Located at = Detail::Locate(fileName, where, dy);
-  TDirectory* speciesDir = Detail::Species(at.sectionDir, species, fileName);
+  const std::string speciesPath = Detail::SpeciesPath(at, species, fileName);
   Series s = Detail::Read(at.file, fileName,
                           RootIO::ObjectPath(IONames::TrendsPath(at.schemeDir->GetName(), at.sectionDir->GetName(), species),
                                              IONames::Trend(species, dy, kind)),
-                          at.schemeDir, {speciesDir});
+                          at.schemeDir->GetName(), {speciesPath});
   s.x = OnX::Multiplicity;
   s.facts = {.kind = kind == TrendKind::Measured       ? "yield, measured"
                      : kind == TrendKind::Extrapolated ? "yield, extrapolated"
@@ -305,20 +364,99 @@ inline Series SpeciesRatio(const std::string& fileName, const std::vector<std::s
   const bool extrapolated = kind == TrendKind::Extrapolated;
   const std::string numName = IONames::RatioSide(num), denName = IONames::RatioSide(den);
   // Every species of both sides: their ptAssoc stamps are what the ratio was integrated over.
-  std::vector<TDirectory*> speciesDirs;
+  std::vector<std::string> speciesPaths;
   for (const auto* side : {&num, &den})
     for (const std::string& species : *side)
-      speciesDirs.push_back(Detail::Species(at.sectionDir, species, fileName));
+      speciesPaths.push_back(Detail::SpeciesPath(at, species, fileName));
   Series s = Detail::Read(at.file, fileName,
                           RootIO::ObjectPath(IONames::RatiosPath(at.schemeDir->GetName(), at.sectionDir->GetName()),
                                              extrapolated ? IONames::ParticleRatioExtrapolated(numName, denName, dy)
                                                           : IONames::ParticleRatioMeasured(numName, denName, dy)),
-                          at.schemeDir, std::move(speciesDirs));
+                          at.schemeDir->GetName(), std::move(speciesPaths));
   s.x = OnX::Multiplicity;
   s.facts = {.kind = extrapolated ? "species ratio, extrapolated" : "species ratio, measured",
              .species = std::format("{}/{}", Logger::Join(num, "+"), Logger::Join(den, "+")),
              .dy = Detail::DyFact(dy)};
   return s;
+}
+
+// -----------------------------------------------------------------------------
+// The series of a Purity file and of a Corrections file (a scheme, no section)
+// -----------------------------------------------------------------------------
+// The purity of one multiplicity class, or of the union of the classes (its interval, Detail::MultClassOrUnion).
+inline Series Purity(const std::string& fileName, const std::string& purityKey, Range mult,
+                     IONames::SpectrumBinning binning = IONames::SpectrumBinning::Analysis, const std::string& scheme = "")
+{
+  const Detail::LocatedClass where = Detail::LocateClassOrUnion(fileName, scheme, mult);
+  Series s = Detail::Read(where.at.file, fileName, Detail::PurityPath(where, purityKey, binning), where.at.schemeDir->GetName(), {});
+  s.x = OnX::PT;
+  s.facts = {.kind = "purity", .species = purityKey, .mult = Detail::MultFact(where.multEdges, where.multBin), .binning = Detail::BinningFact(binning)};
+  return s;
+}
+
+// A correction map of one multiplicity class, or of the union of the classes (its interval, Detail::MultClassOrUnion).
+inline Series CorrectionMap(const std::string& fileName, const std::string& particle, IONames::CorrectionMap map, Range mult,
+                            IONames::SpectrumBinning binning = IONames::SpectrumBinning::Analysis, const std::string& scheme = "")
+{
+  const Detail::LocatedClass where = Detail::LocateClassOrUnion(fileName, scheme, mult);
+  Series s = Detail::Read(where.at.file, fileName,
+                          RootIO::ObjectPath(IONames::CorrectionMapPath(where.at.schemeDir->GetName(), map, binning),
+                                             IONames::CorrectionMapName(particle, map, IONames::MultTag(where.multEdges, where.multBin), binning)),
+                          where.at.schemeDir->GetName(), {});
+  s.x = OnX::PT;
+  s.facts = {.kind = std::string(IONames::CorrectionMapTitle(map)), .species = particle, .mult = Detail::MultFact(where.multEdges, where.multBin), .binning = Detail::BinningFact(binning)};
+  return s;
+}
+
+// The mass-fit canvas of one cell, already written by the task that fitted it: not a series, a canvas, kept with where it
+// was read so that a plot of it records its input. The cell is named by its intervals (IONames::CellTag), each checked
+// against the binning the task fitted, so that a wrong one is NotInFiles with those available.
+struct FitCanvas {
+  std::unique_ptr<TCanvas> canvas;
+  // Keeps the file open, which a canvas drawn from it needs: a pad cloned from it (DrawClonePad) has its frame
+  // histograms in the file's directory, and closing the file deleted them, the axes with them (measured 4 November
+  // 2026: the grids drawn while the file was closed had no axes).
+  Origin origin;
+  std::string tag;
+};
+
+namespace Detail
+{
+inline FitCanvas FitAt(const Located& at, const std::string& fileName, const std::string& path, const std::string& tag)
+{
+  return {.canvas = Get<TCanvas>(at.file.get(), fileName, path),
+          .origin = {.file = at.file, .fileName = fileName, .path = path, .scheme = at.schemeDir->GetName()},
+          .tag = tag};
+}
+} // namespace Detail
+
+// A fit of PhiFitTask: a multiplicity class, never the union, and a phi pT interval, both against the scheme's stamps.
+// The phi's fits have the analysis binning only.
+inline FitCanvas PhiFit(const std::string& fileName, Range mult, Range pt, const std::string& scheme = "")
+{
+  const Detail::Located at = Detail::LocateScheme(fileName, scheme);
+  const std::vector<double> classes = Detail::MultBinning(at.schemeDir, fileName);
+  const std::vector<double> ptEdges = Detail::StampedBinning(at.schemeDir, RootIO::kStampPtPhi, fileName);
+  const std::string tag = IONames::CellTag(classes, Detail::MultIndex(classes, mult, fileName), ptEdges,
+                                           Detail::PtIndex(ptEdges, pt, "phi", fileName));
+  return Detail::FitAt(at, fileName, RootIO::ObjectPath(IONames::PhiFitsPath(at.schemeDir->GetName()), IONames::PhiFitCanvas(tag)), tag);
+}
+
+// A fit of DataCorrectionTask for a purity key: a multiplicity class or the union of the classes, and a pT interval of
+// the key's binning. That binning is not stamped, each key having its own: it is the axis of the key's purity spectrum
+// in that class, read for it.
+inline FitCanvas PurityFit(const std::string& fileName, const std::string& purityKey, Range mult, Range pt,
+                           IONames::SpectrumBinning binning = IONames::SpectrumBinning::Analysis, const std::string& scheme = "")
+{
+  const Detail::LocatedClass where = Detail::LocateClassOrUnion(fileName, scheme, mult);
+  const std::vector<double> ptEdges =
+    BinningUtils::AxisEdges(Detail::Get<TH1>(where.at.file.get(), fileName, Detail::PurityPath(where, purityKey, binning))->GetXaxis());
+  const std::string tag = IONames::CellTag(where.multEdges, where.multBin, ptEdges,
+                                           Detail::PtIndex(ptEdges, pt, purityKey, fileName));
+  return Detail::FitAt(where.at, fileName,
+                       RootIO::ObjectPath(IONames::PurityFitsPath(where.at.schemeDir->GetName(), purityKey, binning),
+                                          IONames::PurityFitCanvas(purityKey, tag, binning)),
+                       tag);
 }
 
 } // namespace PlotSeries

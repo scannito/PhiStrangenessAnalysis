@@ -223,29 +223,30 @@ enum class CorrectionMap { Efficiency,
 namespace Detail
 {
 // One row per map, the only place its names are spelled: the directory of the map, the subdirectory of its objects,
-// the object's name and its summary canvas's. Each map has a directory of its own, so that its summary is that
-// directory's Summary and needs no rule of its own.
+// the object's name, its summary canvas's, and what it is in words (for a legend). Each map has a directory of its own,
+// so that its summary is that directory's Summary and needs no rule of its own.
 struct CorrectionMapNames {
-  std::string_view dir, objectsDir, object, canvas;
+  std::string_view dir, objectsDir, object, canvas, title;
 };
 inline CorrectionMapNames NamesOf(CorrectionMap map)
 {
   switch (map) {
     case CorrectionMap::Efficiency:
-      return {"AccEff", "MultBin", "Efficiency", "Efficiency"};
+      return {"AccEff", "MultBin", "Efficiency", "Efficiency", "efficiency"};
     case CorrectionMap::SignalLoss:
-      return {"SigLoss", "MultBin", "SigLoss", "SignalLoss"};
+      return {"SigLoss", "MultBin", "SigLoss", "SignalLoss", "signal loss"};
     case CorrectionMap::SignalLossOverEventLoss:
-      return {"SigLossOverEvLoss", "MultBin", "SigLossOverEvLoss", "SignalLossOverEventLoss"};
+      return {"SigLossOverEvLoss", "MultBin", "SigLossOverEvLoss", "SignalLossOverEventLoss", "signal loss over event loss"};
     case CorrectionMap::WindowEfficiency:
-      return {"WinEff", "MultBin", "WindowEfficiency", "WindowEfficiency"};
+      return {"WinEff", "MultBin", "WindowEfficiency", "WindowEfficiency", "window efficiency"};
     case CorrectionMap::PrimaryFraction:
-      return {"PrimFrac", "MultBin", "PrimaryFraction", "PrimaryFraction"};
+      return {"PrimFrac", "MultBin", "PrimaryFraction", "PrimaryFraction", "primary fraction"};
   }
   throw std::runtime_error(std::format("[FATAL] IONames: CorrectionMap {} has no names.", static_cast<int>(map)));
 }
 } // namespace Detail
 
+inline std::string_view CorrectionMapTitle(CorrectionMap map) { return Detail::NamesOf(map).title; }
 inline std::string CorrectionMapName(std::string_view particle, CorrectionMap map, std::string_view multTag,
                                      SpectrumBinning binning = SpectrumBinning::Analysis)
 {
