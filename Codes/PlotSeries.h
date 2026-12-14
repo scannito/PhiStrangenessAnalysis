@@ -2,6 +2,7 @@
 
 #include "AnalysisStructures.h"
 #include "BinningUtils.h"
+#include "HistogramUtils.h"
 #include "IONames.h"
 #include "Logger.h"
 #include "RootIOHelpers.h"
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -457,6 +459,162 @@ inline FitCanvas PurityFit(const std::string& fileName, const std::string& purit
                        RootIO::ObjectPath(IONames::PurityFitsPath(where.at.schemeDir->GetName(), purityKey, binning),
                                           IONames::PurityFitCanvas(purityKey, tag, binning)),
                        tag);
+}
+
+// -----------------------------------------------------------------------------
+// Comparing and combining
+// -----------------------------------------------------------------------------
+// What two series disagree on: the stamps that differ and those that could not be checked, and their X axes.
+struct Comparison {
+  std::vector<std::string> differs;
+  std::vector<std::string> notChecked;
+};
+
+// Series on one plot, or in one ratio, share the quantity on their X axis: each that has one against the first that has
+// one (a foreign object, which has none, says nothing either way).
+inline void RequireOneQuantityOnX(std::span<const Series> series)
+{
+  const Series* first = nullptr;
+  for (const Series& s : series) {
+    if (!s.x)
+      continue;
+    if (!first)
+      first = &s;
+    else if (*s.x != *first->x)
+      throw std::runtime_error(std::format(
+        "[FATAL] PlotSeries: '{}' is against {} and '{}' against {}: one plot, or one ratio, has one "
+        "quantity on X.",
+        first->origins.front().path, Name(*first->x), s.origins.front().path, Name(*s.x)));
+  }
+}
+
+// The stamps of the directories the two series were read from (mult and ptPhi of the scheme, ptAssoc of each species
+// they share), by RootIO::CompareBinningStamps, and their X axes. Only says: RequireCombinable stops, a plot warns. A
+// combined series is compared through its first origin, whose stamps its operands shared.
+inline Comparison Compare(const Series& a, const Series& b)
+{
+  Comparison result;
+  const Origin& oa = a.origins.front();
+  const Origin& ob = b.origins.front();
+  auto check = [&](TDirectory* da, TDirectory* db, const std::string& stamp, const std::string& where) {
+    if (!da || !db) {
+      result.notChecked.push_back(std::format("{} ({}): a series of a foreign file has no stamp", stamp, where));
+      return;
+    }
+    // One directory of one open file holds one stamp, or none: the same binning either way, nothing to compare.
+    if (da == db)
+      return;
+    const RootIO::StampComparison c =
+      RootIO::CompareBinningStamps(da, db, stamp, std::format("'{}'", oa.fileName), std::format("'{}'", ob.fileName));
+    if (c.outcome == RootIO::StampComparison::Outcome::NotChecked)
+      result.notChecked.push_back(std::format("{} ({}): {}", stamp, where, c.detail));
+    else if (c.outcome == RootIO::StampComparison::Outcome::Differs)
+      result.differs.push_back(std::format("{} ({}): {}", stamp, where, c.detail));
+  };
+  auto dir = [](const Origin& o, const std::string& path) { return path.empty() ? nullptr : o.file->GetDirectory(path.c_str()); };
+  check(dir(oa, oa.scheme), dir(ob, ob.scheme), RootIO::kStampMult, "scheme");
+  check(dir(oa, oa.scheme), dir(ob, ob.scheme), RootIO::kStampPtPhi, "scheme");
+  for (const std::string& pa : oa.speciesPaths)
+    for (const std::string& pb : ob.speciesPaths)
+      if (TDirectory* sa = dir(oa, pa), *sb = dir(ob, pb); std::string_view(sa->GetName()) == sb->GetName())
+        check(sa, sb, RootIO::kStampPtAssoc, sa->GetName());
+
+  const std::string axes = BinningUtils::Compare(BinningUtils::AxisEdges(a.hist->GetXaxis()), BinningUtils::AxisEdges(b.hist->GetXaxis()),
+                                                 oa.fileName, ob.fileName);
+  if (!axes.empty())
+    result.differs.push_back(std::format("X axis:\n{}", axes));
+  return result;
+}
+
+// Dividing or summing two series needs them to describe the same bins: a difference stops the run, a stamp that could
+// not be checked is warned.
+inline void RequireCombinable(const Series& a, const Series& b)
+{
+  RequireOneQuantityOnX(std::vector<Series>{a, b});
+  const Comparison c = Compare(a, b);
+  for (const std::string& n : c.notChecked)
+    Logger::Warn("PlotSeries: '{}' and '{}', not checked: {}", a.origins.front().path, b.origins.front().path, n);
+  if (!c.differs.empty())
+    throw std::runtime_error(std::format(
+      "[FATAL] PlotSeries: '{}' of '{}' and '{}' of '{}' cannot be combined, their binnings "
+      "differ:\n{}",
+      a.origins.front().path, a.origins.front().fileName, b.origins.front().path,
+      b.origins.front().fileName, Logger::Join(c.differs, "\n")));
+}
+
+namespace Detail
+{
+// A series computed from two: both origins and notes, the facts both share (the kind given), no label, the operation
+// noted. 'hist' is detached.
+inline Series Combined(const Series& a, const Series& b, std::shared_ptr<TH1> hist, const std::string& kind, const std::string& note)
+{
+  Series s{.hist = std::move(hist), .origins = a.origins, .notes = a.notes};
+  s.origins.insert(s.origins.end(), b.origins.begin(), b.origins.end());
+  s.notes.insert(s.notes.end(), b.notes.begin(), b.notes.end());
+  s.notes.push_back(note);
+  auto common = [](const std::optional<std::string>& x, const std::optional<std::string>& y) { return x == y ? x : std::nullopt; };
+  s.facts = {.kind = kind, .species = common(a.facts.species, b.facts.species), .dy = common(a.facts.dy, b.facts.dy), .mult = common(a.facts.mult, b.facts.mult), .binning = common(a.facts.binning, b.facts.binning)};
+  s.x = a.x ? a.x : b.x; // RequireCombinable has refused two different ones; a foreign operand has none
+  s.nonFiniteBins = CountNonFinite(s.hist.get());
+  return s;
+}
+
+// "'path' (file)", how an operation names its operands in the notes.
+inline std::string Operand(const Series& s) { return std::format("'{}' ({})", s.origins.front().path, s.origins.front().fileName); }
+} // namespace Detail
+
+// num / den, with the option of TH1::Divide stated by the caller, never guessed: "" for independent samples (two
+// productions, two years), "B" when each numerator is a subset of the denominator (a closure).
+inline Series Ratio(const Series& num, const Series& den, const std::string& divideOption, const std::string& name = "")
+{
+  RequireCombinable(num, den);
+  const std::string ratioName = name.empty() ? std::format("{}_over_{}", num.hist->GetName(), den.hist->GetName()) : name;
+  Series ratio = Detail::Combined(num, den,
+                                  HistogramUtils::MakeRatioHist(num.hist.get(), den.hist.get(), ratioName, num.hist->GetTitle(), 1.0,
+                                                                divideOption.c_str()),
+                                  "ratio",
+                                  std::format("ratio of {} to {}, Divide option \"{}\"", Detail::Operand(num), Detail::Operand(den),
+                                              divideOption));
+  // Named after its operands when both have a label, which would otherwise be named by its file.
+  if (!num.label.empty() && !den.label.empty())
+    ratio.label = std::format("{} / {}", num.label, den.label);
+  return ratio;
+}
+
+inline Series Sum(const Series& a, const Series& b, const std::string& name = "")
+{
+  RequireCombinable(a, b);
+  std::shared_ptr<TH1> sum = HistogramUtils::CloneDetached(a.hist.get(), name.empty() ? std::format("{}_plus_{}", a.hist->GetName(), b.hist->GetName()) : name);
+  sum->Add(b.hist.get());
+  return Detail::Combined(a, b, std::move(sum), "sum", std::format("sum of {} and {}", Detail::Operand(a), Detail::Operand(b)));
+}
+
+inline Series Scale(const Series& a, double factor)
+{
+  Series s = a;
+  s.hist = HistogramUtils::CloneDetached(a.hist.get(), std::format("{}_x{}", a.hist->GetName(), factor));
+  s.hist->Scale(factor);
+  s.notes.push_back(std::format("scaled by {}", factor));
+  return s;
+}
+
+// The relative uncertainty of a series around 1: each bin 1, with error/content as its error. What a systematic band
+// is drawn as on a ratio pad, where the series are already divided by the content it belongs to. A bin whose content is
+// 0 has no relative uncertainty: it becomes not finite, and is counted, as any other.
+inline Series Relative(const Series& a)
+{
+  Series s = a;
+  s.hist = HistogramUtils::CloneDetached(a.hist.get(), std::format("{}_relative", a.hist->GetName()));
+  for (int bin = 1; bin <= s.hist->GetNbinsX(); ++bin) {
+    const double content = a.hist->GetBinContent(bin);
+    s.hist->SetBinContent(bin, 1.0);
+    s.hist->SetBinError(bin, content != 0.0 ? a.hist->GetBinError(bin) / std::abs(content) : std::numeric_limits<double>::quiet_NaN());
+  }
+  s.nonFiniteBins = Detail::CountNonFinite(s.hist.get());
+  s.notes.push_back("relative uncertainty, around 1");
+  if (!a.label.empty())
+    s.label = a.label + ", relative";
+  return s;
 }
 
 } // namespace PlotSeries

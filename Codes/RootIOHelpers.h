@@ -326,6 +326,18 @@ inline StampComparison CompareBinningStamp(TDirectory* dir, const std::string& n
   return {};
 }
 
+// The same stamp of two directories produced apart (two series drawn together, or combined): the reference's is the
+// binning in hand, and a reference without it is NotChecked.
+inline StampComparison CompareBinningStamps(TDirectory* reference, TDirectory* other, const std::string& name,
+                                            std::string_view referenceCtx, std::string_view otherCtx)
+{
+  const std::vector<double> stamped = ReadBinningStamp(reference, name, referenceCtx);
+  if (stamped.empty())
+    return {StampComparison::Outcome::NotChecked,
+            std::format("{}: no '{}' stamp, so the two binnings cannot be compared on it.", referenceCtx, name)};
+  return CompareBinningStamp(other, name, stamped, otherCtx, referenceCtx);
+}
+
 namespace Detail
 {
 inline void Enforce(const StampComparison& c)
