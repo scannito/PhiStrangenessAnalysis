@@ -7,6 +7,7 @@
 #include "IONames.h"
 #include "Logger.h"
 #include "RootIOHelpers.h"
+#include "RunEnvironment.h"
 
 #include "TCanvas.h"
 #include "TF1.h"
@@ -26,6 +27,8 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -145,6 +148,26 @@ inline std::shared_ptr<TFile> Open(const std::string& fileName)
   return file;
 }
 
+// The directories of 'base' that satisfy 'accept': the schemes of a file, the sections of a scheme, the species of a
+// section.
+template <class Accept>
+std::vector<TDirectory*> Dirs(TDirectory* base, Accept accept)
+{
+  std::vector<TDirectory*> found;
+  if (base && base->GetListOfKeys())
+    for (TObject* key : *base->GetListOfKeys())
+      if (TDirectory* dir = base->GetDirectory(key->GetName()); dir && accept(dir))
+        found.push_back(dir);
+  return found;
+}
+inline std::vector<std::string> Names(const std::vector<TDirectory*>& dirs)
+{
+  std::vector<std::string> names;
+  for (TDirectory* dir : dirs)
+    names.emplace_back(dir->GetName());
+  return names;
+}
+
 // The only directory of 'base' that satisfies 'accept', when 'name' is empty; 'name' itself otherwise.
 template <class Accept>
 TDirectory* PickDir(TDirectory* base, const std::string& name, const std::string& what, const std::string& fileName, Accept accept)
@@ -155,11 +178,7 @@ TDirectory* PickDir(TDirectory* base, const std::string& name, const std::string
       throw NotInFiles(std::format("[FATAL] PlotSeries: '{}' has no {} '{}'.", fileName, what, name));
     return dir;
   }
-  std::vector<TDirectory*> found;
-  if (base && base->GetListOfKeys())
-    for (TObject* key : *base->GetListOfKeys())
-      if (TDirectory* dir = base->GetDirectory(key->GetName()); dir && accept(dir))
-        found.push_back(dir);
+  const std::vector<TDirectory*> found = Dirs(base, accept);
   if (found.empty())
     throw NotInFiles(std::format("[FATAL] PlotSeries: '{}' holds no {}.", fileName, what));
   // More than one is a request to complete, not a file that lacks something: name them.
@@ -479,6 +498,211 @@ inline FitCanvas PurityFit(const std::string& fileName, const std::string& purit
                        RootIO::ObjectPath(IONames::PurityFitsPath(where.at.schemeDir->GetName(), purityKey, binning),
                                           IONames::PurityFitCanvas(purityKey, tag, binning)),
                        tag);
+}
+
+// -----------------------------------------------------------------------------
+// What a file holds
+// -----------------------------------------------------------------------------
+namespace Detail
+{
+// A table of what a file holds (IONames::kCorrectionParticles...), its rows: absent, the file is of another kind or was
+// written before the table existed.
+template <class Table>
+std::vector<typename Table::Row> Records(TDirectory* dir, const Table& table, const std::string& fileName)
+{
+  if (auto rows = RootIO::ReadTable(dir, table))
+    return *rows;
+  throw NotInFiles(std::format("[FATAL] PlotSeries: '{}' has no '{}' in '{}': written before {} recorded it, or by another task.",
+                               fileName, table.name, dir->GetPath(), table.writer));
+}
+} // namespace Detail
+
+// Which scheme and section of a file a request reads. The Where given is the request: a field left empty means
+// "the only one the file has", which is how one is usually asked ({}). The Where returned is the same request with the
+// actual names written in, found in the file and checked: {} gives {"MoreFullDifferential", "Extract1D"} for a spectra
+// file, {"MoreFullDifferential", ""} for a file with no sections (purity, corrections, phi fits). It stops where the
+// finders would: a name the file does not have, or an empty field when the file has more than one to choose from; and
+// on a section asked of a file that has none. The finders resolve a request the same way but keep the names to
+// themselves; this is for whoever must know them (to name what it writes, or to record what was read). One type for
+// both, so that the answer can be passed on as a request.
+inline Where Resolve(const std::string& fileName, const Where& where = {})
+{
+  const Detail::Located at = Detail::LocateScheme(fileName, where.scheme);
+  if (Detail::Dirs(at.schemeDir, IONames::IsSectionDir).empty()) {
+    if (!where.section.empty())
+      throw NotInFiles(std::format("[FATAL] PlotSeries: scheme '{}' of '{}' has no sections; section '{}' means nothing in it.",
+                                   at.schemeDir->GetName(), fileName, where.section));
+    return {at.schemeDir->GetName(), ""};
+  }
+  return {at.schemeDir->GetName(), Detail::Section(at.schemeDir, where.section, fileName)->GetName()};
+}
+
+// The sections of a scheme of a spectra file (Extract1D, Extract2D): none in a file of another kind.
+inline std::vector<std::string> Sections(const std::string& fileName, const std::string& scheme = "")
+{
+  return Detail::Names(Detail::Dirs(Detail::LocateScheme(fileName, scheme).schemeDir, IONames::IsSectionDir));
+}
+// The species of a section: its directories that hold spectra or trends.
+inline std::vector<std::string> SpeciesIn(const std::string& fileName, const Where& where = {})
+{
+  return Detail::Names(Detail::Dirs(Detail::LocateSection(fileName, where).sectionDir, IONames::IsSpeciesDir));
+}
+// The |dy| limits of a section, as the correlation task recorded them.
+inline std::vector<double> DeltaYLimits(const std::string& fileName, const Where& where = {})
+{
+  return Detail::Records(Detail::LocateSection(fileName, where).sectionDir, IONames::kDeltaYLimits, fileName);
+}
+// The species ratios of a section, the species of each side, as the correlation task recorded them.
+using SpeciesRatioRow = std::remove_cvref_t<decltype(IONames::kSpeciesRatios)>::Row;
+inline std::vector<SpeciesRatioRow> SpeciesRatios(const std::string& fileName, const Where& where = {})
+{
+  return Detail::Records(Detail::LocateSection(fileName, where).sectionDir, IONames::kSpeciesRatios, fileName);
+}
+// The label of a species ratio (yield_ratios' "label"): the Y title of the ratio as the task wrote it, not recorded
+// twice.
+inline std::string SpeciesRatioLabel(const std::string& fileName, const std::vector<std::string>& num, const std::vector<std::string>& den,
+                                     const Where& where = {})
+{
+  return SpeciesRatio(fileName, num, den, DeltaYLimits(fileName, where).front(), TrendKind::Measured, where).hist->GetYaxis()->GetTitle();
+}
+
+// The particles a corrections file holds maps of, as MCCorrectionTask recorded them.
+inline std::vector<std::string> CorrectionParticles(const std::string& fileName, const std::string& scheme = "")
+{
+  return Detail::Records(Detail::LocateScheme(fileName, scheme).schemeDir, IONames::kCorrectionParticles, fileName);
+}
+// The purity keys a purity file holds spectra of, as DataCorrectionTask recorded them.
+inline std::vector<std::string> PurityKeys(const std::string& fileName, const std::string& scheme = "")
+{
+  return Detail::Records(Detail::LocateScheme(fileName, scheme).schemeDir, IONames::kPurityKeys, fileName);
+}
+
+// The multiplicity binning of a scheme, from its stamp, and its classes as intervals: what a plot of one curve per
+// class iterates over.
+inline std::vector<double> MultEdges(const std::string& fileName, const std::string& scheme = "")
+{
+  return Detail::MultBinning(Detail::LocateScheme(fileName, scheme).schemeDir, fileName);
+}
+inline std::vector<Range> Intervals(std::span<const double> edges)
+{
+  std::vector<Range> intervals;
+  for (int bin : BinningUtils::BinIndices(edges))
+    intervals.push_back({edges[bin], edges[bin + 1]});
+  return intervals;
+}
+// Which task wrote a file, told by what its scheme holds: the particles of a corrections file, the purity keys of a
+// purity file, the sections of a spectra file, the fits of the phi fit file.
+enum class FileKind { Corrections,
+                      Purity,
+                      Spectra,
+                      PhiFits };
+inline std::string_view Name(FileKind kind)
+{
+  switch (kind) {
+    case FileKind::Corrections:
+      return "corrections";
+    case FileKind::Purity:
+      return "purity";
+    case FileKind::Spectra:
+      return "spectra";
+    case FileKind::PhiFits:
+      return "phi_fits";
+  }
+  throw std::logic_error("[FATAL] PlotSeries: a kind of file with no name.");
+}
+inline FileKind KindOf(const std::string& fileName, const std::string& scheme = "")
+{
+  const Detail::Located at = Detail::LocateScheme(fileName, scheme);
+  if (at.schemeDir->GetListOfKeys()->FindObject(IONames::kCorrectionParticles.name.c_str()))
+    return FileKind::Corrections;
+  if (at.schemeDir->GetListOfKeys()->FindObject(IONames::kPurityKeys.name.c_str()))
+    return FileKind::Purity;
+  if (!Detail::Dirs(at.schemeDir, IONames::IsSectionDir).empty())
+    return FileKind::Spectra;
+  if (RootIO::FindPath(at.file.get(), IONames::PhiFitsPath(at.schemeDir->GetName())))
+    return FileKind::PhiFits;
+  throw NotInFiles(std::format(
+    "[FATAL] PlotSeries: scheme '{}' of '{}' holds neither '{}', '{}', a section nor phi fits: it is not a "
+    "file of the MC, purity, correlation or phi fit task, or it was written before they recorded what they hold.",
+    at.schemeDir->GetName(), fileName, IONames::kCorrectionParticles.name, IONames::kPurityKeys.name));
+}
+
+// An object of a file the framework did not write (a preliminary, a reference): by its path, and with no stamp, so that
+// only its X axis can be checked against another series.
+inline Series Object(const std::string& fileName, const std::string& path)
+{
+  Series s = Detail::Read(Detail::Open(fileName), fileName, path, "", {});
+  s.facts = {.kind = path};
+  return s;
+}
+
+// What a file holds, for whoever asks for a plot of it: per binning scheme, the task that wrote it, its multiplicity
+// classes, and what its finders take (the particles of a corrections file, the purity keys of a purity file, the
+// sections of a spectra file with their species, |dy| limits and species ratios, the pT bins of the phi fits), with
+// when and by what it was made. Built by the same functions the finders resolve through, so it lists exactly what a
+// request can name.
+struct Catalog {
+  struct Section {
+    std::string name;
+    std::vector<std::string> species;
+    std::vector<double> deltaYLimits;
+    std::vector<SpeciesRatioRow> speciesRatios;
+  };
+  struct Scheme {
+    std::string name;
+    FileKind kind;
+    std::vector<Range> classes;
+    std::optional<Range> classesUnion;   // a purity or corrections file with more than one class
+    std::vector<Range> ptIntervals;      // the phi fit file: the pT bins of its fits
+    std::vector<std::string> particles;  // a corrections file
+    std::vector<std::string> purityKeys; // a purity file
+    std::vector<Section> sections;       // a spectra file
+    std::string producedAt, gitCommit;   // from its provenance; empty when not recorded
+  };
+  std::string fileName;
+  std::vector<Scheme> schemes;
+};
+
+inline Catalog ReadCatalog(const std::string& fileName)
+{
+  auto file = Detail::Open(fileName);
+  Catalog catalog{.fileName = fileName};
+  for (TDirectory* schemeDir : Detail::Dirs(file.get(), RootIO::IsSchemeDir)) {
+    const std::string name = schemeDir->GetName();
+    const std::map<std::string, std::string> provenance = RootIO::ReadProvenance(file.get(), name);
+    auto fact = [&](const std::string& key) {
+      const auto it = provenance.find(key);
+      return it == provenance.end() ? std::string() : it->second;
+    };
+    const std::vector<double> multEdges = Detail::MultBinning(schemeDir, fileName);
+    Catalog::Scheme scheme{.name = name, .kind = KindOf(fileName, name), .classes = Intervals(multEdges), .producedAt = fact(RootIO::kProvenanceProducedAt), .gitCommit = fact(RunEnvironment::kGitCommit)};
+    switch (scheme.kind) {
+      case FileKind::Corrections:
+      case FileKind::Purity:
+        // The union of the classes, where the task wrote one: the binning ClassesAndUnion adds after the classes, the
+        // one MultClassOrUnion accepts.
+        if (const std::vector<std::vector<double>> binnings = BinningUtils::ClassesAndUnion(multEdges); binnings.size() > 1)
+          scheme.classesUnion = Intervals(binnings.back()).front();
+        if (scheme.kind == FileKind::Corrections)
+          scheme.particles = CorrectionParticles(fileName, name);
+        else
+          scheme.purityKeys = PurityKeys(fileName, name);
+        break;
+      case FileKind::PhiFits:
+        scheme.ptIntervals = Intervals(Detail::StampedBinning(schemeDir, RootIO::kStampPtPhi, fileName));
+        break;
+      case FileKind::Spectra:
+        for (const std::string& section : Sections(fileName, name)) {
+          const Where where{name, section};
+          scheme.sections.push_back({.name = section, .species = SpeciesIn(fileName, where), .deltaYLimits = DeltaYLimits(fileName, where), .speciesRatios = SpeciesRatios(fileName, where)});
+        }
+        break;
+    }
+    catalog.schemes.push_back(std::move(scheme));
+  }
+  if (catalog.schemes.empty())
+    throw NotInFiles(std::format("[FATAL] PlotSeries: '{}' holds no binning scheme the framework wrote.", fileName));
+  return catalog;
 }
 
 // -----------------------------------------------------------------------------

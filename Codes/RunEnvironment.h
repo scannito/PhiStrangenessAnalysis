@@ -112,6 +112,9 @@ inline std::string TimestampNow()
   return buffer;
 }
 
+// The key of the commit in a provenance, which readers look up (PlotSeries::ReadCatalog).
+inline const std::string kGitCommit{"git_commit"};
+
 // The facts, gathered once per process: reading 330 kB of headers is cheap, doing
 // it for every task is pointless.
 //
@@ -125,7 +128,7 @@ inline const std::map<std::string, std::string>& Facts()
     const std::string commit = GitCommit();
     const std::string sources = SourcesFingerprint();
     if (!commit.empty())
-      f["git_commit"] = commit;
+      f[kGitCommit] = commit;
     if (!sources.empty())
       f["sources_fingerprint"] = sources;
     return f;
