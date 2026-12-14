@@ -2,16 +2,19 @@
 
 #include "AnalysisStructures.h"
 #include "BinningUtils.h"
+#include "CanvasManager.h"
 #include "HistogramUtils.h"
 #include "IONames.h"
 #include "Logger.h"
 #include "RootIOHelpers.h"
 
 #include "TCanvas.h"
+#include "TF1.h"
 #include "TFile.h"
 #include "TH1.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -52,6 +55,13 @@ struct Facts {
   std::optional<std::string> kind, species, dy, mult, binning;
 };
 using Fact = std::optional<std::string> Facts::*;
+// The facts by name, in the order a legend reads them (what it is, of what, where): AutoLabels' order.
+inline constexpr std::pair<std::string_view, Fact> kFacts[] = {
+  {"kind", &Facts::kind},
+  {"species", &Facts::species},
+  {"dy", &Facts::dy},
+  {"mult", &Facts::mult},
+  {"binning", &Facts::binning}};
 // The quantity on a series' X axis: two series on one plot, or in one ratio, must share it. A binning that differs can
 // be drawn together; a quantity that differs makes the plot meaningless.
 enum class OnX { PT,
@@ -75,6 +85,12 @@ struct Look {
   std::optional<int> color, marker;
   std::optional<double> markerSize;
 };
+// The marker shapes, each filled and open (TAttMarker: ROOT's numbering pairs them by no rule, 20/24 but 33/27); the
+// first filled one is the marker of a series that is given none.
+struct Shape {
+  int filled, open;
+};
+inline constexpr Shape kShapes[] = {{20, 24}, {21, 25}, {33, 27}, {34, 28}, {29, 30}, {22, 26}, {23, 32}};
 struct Series {
   std::shared_ptr<TH1> hist;   // detached, as read: a non-finite bin stays non-finite
   std::vector<Origin> origins; // one when read, both operands' after Ratio or Sum
@@ -615,6 +631,242 @@ inline Series Relative(const Series& a)
   if (!a.label.empty())
     s.label = a.label + ", relative";
   return s;
+}
+
+// -----------------------------------------------------------------------------
+// Putting series on a pad, describing them
+// -----------------------------------------------------------------------------
+namespace Detail
+{
+// Each series against the first, the reference of a plot, with its position: what Draw warns about and Describe
+// reports.
+inline std::vector<std::pair<std::size_t, Comparison>> ComparedToFirst(std::span<const Series> series)
+{
+  std::vector<std::pair<std::size_t, Comparison>> out;
+  for (std::size_t i = 1; i < series.size(); ++i)
+    out.emplace_back(i, Compare(series.front(), series[i]));
+  return out;
+}
+} // namespace Detail
+
+// Each series on the current pad, the first one without SAME, a styled copy with its non-finite bins left empty (the
+// series keeps them); what the series drawn together disagree on is warned here, once. Returns the copies, for a
+// legend.
+inline std::vector<TH1*> Draw(const std::vector<Series>& series, const std::string& option = "E1")
+{
+  RequireOneQuantityOnX(series);
+  for (const auto& [i, c] : Detail::ComparedToFirst(series)) {
+    for (const std::string& d : c.differs)
+      Logger::Warn("PlotSeries: drawn together with a different binning, series 0 and {}: {}", i, d);
+    for (const std::string& n : c.notChecked)
+      Logger::Warn("PlotSeries: drawn together, not checked, series 0 and {}: {}", i, n);
+  }
+  // An emptied bin is left out only by the options that skip empty bins. Measured on a purity with one NaN bin (3-4 Nov
+  // 2026): E, E1 and P leave it out; so does no option at all on a histogram with errors (Sumw2), which ROOT then draws
+  // as E; E0 draws a marker at 0, HIST a drop to 0. Other options are refused rather than guessed, for a series that has
+  // such a bin.
+  std::string bare = option;
+  std::erase(bare, ' ');
+  std::ranges::transform(bare, bare.begin(), [](unsigned char ch) { return std::toupper(ch); });
+  for (const Series& s : series) {
+    const bool skipsEmpty = (bare.empty() && s.hist->GetSumw2N() > 0) || bare == "E" || bare == "E1" || bare == "P";
+    if (s.nonFiniteBins && !skipsEmpty)
+      throw std::runtime_error(std::format(
+        "[FATAL] PlotSeries::Draw: '{}' has {} non-finite bin(s), which option '{}' would draw at 0; "
+        "draw it with E, E1 or P.",
+        s.origins.front().path, s.nonFiniteBins, option));
+  }
+  std::vector<TH1*> drawn;
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    std::unique_ptr<TH1> copy = HistogramUtils::CloneDetached(series[i].hist.get(), series[i].hist->GetName());
+    for (int bin = 1; bin <= copy->GetNbinsX(); ++bin)
+      if (Detail::NonFiniteBin(copy.get(), bin)) {
+        copy->SetBinContent(bin, 0.);
+        copy->SetBinError(bin, 0.);
+      }
+    const Look& look = series[i].look;
+    TH1* d = CanvasManager::DrawStyledCopy(copy.get(), std::format("{} {}", option, CanvasManager::DrawOption(i)).c_str(),
+                                           look.color.value_or(CanvasManager::ClassColor(static_cast<int>(i))),
+                                           look.marker.value_or(kShapes[0].filled));
+    if (look.markerSize)
+      d->SetMarkerSize(*look.markerSize);
+    // No statistics box: a plot never wants one, and ROOT's default would draw it when the file is opened elsewhere.
+    d->SetStats(false);
+    // A curve attached to the series (the fit of an extended spectrum) is drawn with it, in its colour, so that it reads
+    // against its own points; its line style is the series' own (which fit it is).
+    for (TObject* function : *d->GetListOfFunctions())
+      if (auto* curve = dynamic_cast<TF1*>(function)) {
+        curve->SetLineColor(d->GetMarkerColor());
+        curve->SetLineWidth(2);
+      }
+    drawn.push_back(d);
+  }
+  return drawn;
+}
+
+// What was resolved, said before drawing: each series, where it comes from and what was done to it, and what the
+// series drawn together disagree on (DIFFERS) or could not be checked for (NOT checked).
+inline std::string Describe(const std::vector<Series>& series, const std::vector<Origin>& inputs)
+{
+  std::string out;
+  for (std::size_t i = 0; i < inputs.size(); ++i)
+    out += std::format("input {}: {} in {}\n", i, inputs[i].path, inputs[i].fileName);
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    const Series& s = series[i];
+    out += std::format("series {}: '{}'\n", i, s.label);
+    for (const Origin& o : s.origins)
+      out += std::format("  {} in {}\n", o.path, o.fileName);
+    for (const std::string& note : s.notes)
+      out += std::format("  {}\n", note);
+    if (s.nonFiniteBins)
+      out += std::format("  {} non-finite bin(s), left empty where drawn\n", s.nonFiniteBins);
+  }
+  for (const auto& [i, c] : Detail::ComparedToFirst(series)) {
+    for (const std::string& d : c.differs)
+      out += std::format("DIFFERS, series 0 and {}: {}\n", i, d);
+    for (const std::string& n : c.notChecked)
+      out += std::format("NOT checked, series 0 and {}: {}\n", i, n);
+  }
+  return out;
+}
+
+// -----------------------------------------------------------------------------
+// The legend and the output
+// -----------------------------------------------------------------------------
+struct LegendText {
+  std::string header;              // what every series shares
+  std::vector<std::string> labels; // per series, what tells it apart (or the label the composition gave it)
+};
+
+// The facts that differ between the series label them; the ones every series has, with the same value, go in the
+// header, in the order a reader expects (what it is, of what, where), the file last. A fact some series lack is not
+// shared. File names are cut to the part that tells them apart: the words (between '/', '_' and '.') they all start or
+// end with are removed. A single series is labelled by its facts alone.
+inline LegendText AutoLabels(const std::vector<Series>& series)
+{
+  auto words = [](const std::string& name) {
+    std::vector<std::string> out{""};
+    for (char ch : name) {
+      if (ch == '/' || ch == '_' || ch == '.')
+        out.emplace_back();
+      else
+        out.back() += ch;
+    }
+    return out;
+  };
+  std::vector<std::vector<std::string>> fileWords;
+  for (const Series& s : series)
+    fileWords.push_back(words(s.origins.front().fileName));
+  std::size_t prefix = 0, suffix = 0;
+  if (fileWords.size() > 1) {
+    const std::size_t shortest = std::ranges::min(fileWords | std::views::transform(std::ranges::size));
+    auto sameAt = [&](auto at) { return std::ranges::all_of(fileWords, [&](auto& w) { return at(w) == at(fileWords[0]); }); };
+    while (prefix < shortest && sameAt([&](auto& w) { return w[prefix]; }))
+      ++prefix;
+    while (suffix < shortest - prefix && sameAt([&](auto& w) { return w[w.size() - 1 - suffix]; }))
+      ++suffix;
+  }
+
+  constexpr std::size_t kFile = std::size(kFacts); // the file, after the facts
+  std::vector<std::vector<std::optional<std::string>>> all;
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    std::vector<std::optional<std::string>> values;
+    for (const auto& [name, field] : kFacts)
+      values.push_back(series[i].facts.*field);
+    std::string kept;
+    if (series.size() > 1) { // a file tells series apart: with one series there is nothing to tell
+      for (std::size_t w = prefix; w + suffix < fileWords[i].size(); ++w)
+        kept += std::format("{}{}", kept.empty() ? "" : "_", fileWords[i][w]);
+    }
+    values.push_back(kept.empty() ? std::nullopt : std::optional<std::string>(kept));
+    all.push_back(std::move(values));
+  }
+  // A fact every series has, with the same value: the header's. A fact no series has is shared by none.
+  auto shared = [&](std::size_t f) {
+    return series.size() > 1 && all[0][f] && std::ranges::all_of(all, [&](auto& v) { return v[f] == all[0][f]; });
+  };
+
+  LegendText text;
+  for (std::size_t f = 0; f < kFile; ++f)
+    if (shared(f))
+      text.header += std::format("{}{}", text.header.empty() ? "" : ", ", *all[0][f]);
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    if (!series[i].label.empty()) {
+      text.labels.push_back(series[i].label);
+      continue;
+    }
+    std::string label;
+    for (std::size_t f = 0; f <= kFile; ++f)
+      if (!shared(f) && all[i][f])
+        label += std::format("{}{}", label.empty() ? "" : ", ", *all[i][f]);
+    text.labels.push_back(label);
+  }
+  return text;
+}
+
+// The owner of a plot's provenance in its .root.
+inline const std::string kPlotOwner{"Plot"};
+
+// The formats a plot is exported to, next to its .root.
+inline const std::vector<std::string> kPlotFormats{"pdf", "png"};
+
+// A plot's .root, opened new with the plot's provenance (the recipe: the composition, the specification or the
+// command, as the config_block; when; the code's commit and fingerprint; and the caller's own facts, one each). It
+// replaces only a plot's .root: never an input of the plot, never a file the plots did not write.
+inline std::unique_ptr<TFile> OpenPlotFile(const std::string& rootName, const std::string& recipe, const std::string& ctx,
+                                           const std::map<std::string, std::string>& facts = {})
+{
+  if (const auto open = Detail::OpenFiles().find(Detail::Canonical(rootName)); open != Detail::OpenFiles().end() && !open->second.expired())
+    throw std::runtime_error(std::format("[FATAL] {}: '{}' is open as an input of this plot.", ctx, rootName));
+  if (std::filesystem::exists(rootName)) {
+    std::unique_ptr<TFile> existing(TFile::Open(rootName.c_str(), "READ"));
+    if (!existing || RootIO::ReadProvenance(existing.get(), kPlotOwner).empty())
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: '{}' exists and is not a plot written here; it is not overwritten. Choose another "
+        "output.",
+        ctx, rootName));
+  }
+  std::unique_ptr<TFile> out = RootIO::OpenOrThrow(rootName, "RECREATE", ctx);
+  std::map<std::string, std::string> provenance = RootIO::StartProvenance(recipe);
+  provenance.insert(facts.begin(), facts.end());
+  RootIO::WriteProvenance(out.get(), kPlotOwner, provenance);
+  return out;
+}
+
+// The provenance of an input file of a plot (its scheme's), copied into the plot's .root as 'record'.
+inline void CopyInputProvenance(TFile* plotFile, const std::string& fileName, const std::string& scheme, const std::string& record)
+{
+  RootIO::CopyProvenance(Detail::Open(fileName).get(), scheme, plotFile, kPlotOwner, record, fileName);
+}
+
+// The plot kept: 'outBase' with each extension of 'formats', and always 'outBase'.root (OpenPlotFile) with the canvas,
+// a copy of each series as it was computed (Objects/series<i>, a non-finite bin as it is), and per origin of each series
+// its file, its path and its own provenance (RootIO::CopyProvenance); the same for each input that is not a series (a
+// fit canvas).
+inline void Save(TCanvas* canvas, const std::string& outBase, const std::vector<Series>& series, const std::vector<Origin>& inputs,
+                 const std::string& recipe, const std::map<std::string, std::string>& facts = {},
+                 const std::vector<std::string>& formats = kPlotFormats)
+{
+  if (const std::filesystem::path dir = std::filesystem::path(outBase).parent_path(); !dir.empty())
+    RootIO::CreateDirectoriesOrThrow(dir, "PlotSeries::Save");
+  std::unique_ptr<TFile> out = OpenPlotFile(outBase + ".root", recipe, "PlotSeries::Save", facts);
+  for (const std::string& format : formats)
+    canvas->SaveAs(std::format("{}.{}", outBase, format).c_str());
+  out->WriteTObject(canvas, canvas->GetName(), "Overwrite");
+  auto record = [&](const Origin& o, const std::string& name) {
+    RootIO::WriteProvenance(out.get(), kPlotOwner, {{"file", o.fileName}, {"path", o.path}}, name);
+    RootIO::CopyProvenance(o.file.get(), o.scheme, out.get(), kPlotOwner, std::format("{}_input", name), o.fileName);
+  };
+  for (std::size_t i = 0; i < inputs.size(); ++i)
+    record(inputs[i], std::format("input{}", i));
+  for (std::size_t i = 0; i < series.size(); ++i) {
+    RootIO::MakePath(out.get(), {"Objects", std::format("series{}", i)})->WriteTObject(series[i].hist.get(), series[i].hist->GetName(), "Overwrite");
+    if (!series[i].notes.empty())
+      RootIO::WriteProvenance(out.get(), kPlotOwner, {{"operations", Logger::Join(series[i].notes, "\n")}}, std::format("series{}", i));
+    for (std::size_t j = 0; j < series[i].origins.size(); ++j)
+      record(series[i].origins[j], std::format("series{}_origin{}", i, j));
+  }
+  out->Close();
 }
 
 } // namespace PlotSeries

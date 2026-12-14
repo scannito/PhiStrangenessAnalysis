@@ -525,6 +525,12 @@ std::optional<T> TryReadParameter(TDirectory* dir, const std::string& name, std:
 namespace Detail
 {
 inline const std::string kProvenanceDir{"Provenance"};
+
+// A record of provenance besides the owner's own (an input of a plot, PlotSeries::Save) is a directory of its own.
+inline std::string ProvenanceDirName(std::string_view record)
+{
+  return record.empty() ? kProvenanceDir : std::format("{}_{}", kProvenanceDir, record);
+}
 } // namespace Detail
 
 // What every task records before anything of its own: when, its whole merged configuration block (so a key
@@ -539,11 +545,12 @@ inline std::map<std::string, std::string> StartProvenance(std::string configBloc
   return facts;
 }
 
-inline void WriteProvenance(TDirectory* base, const std::string& owner, const std::map<std::string, std::string>& facts)
+inline void WriteProvenance(TDirectory* base, const std::string& owner, const std::map<std::string, std::string>& facts,
+                            std::string_view record = {})
 {
   // MakePath throws if the directory cannot be created: that is the output file failing, and the results
   // written beside the provenance are lost with it. "Provenance never throws" is about the facts recorded.
-  MakePath(base, {owner, Detail::kProvenanceDir})->cd();
+  MakePath(base, {owner, Detail::ProvenanceDirName(record)})->cd();
   for (const auto& [key, value] : facts) {
     TNamed entry(key.c_str(), value.c_str());
     entry.Write(key.c_str(), TObject::kOverwrite);
@@ -568,6 +575,22 @@ inline std::map<std::string, std::string> ReadProvenance(TDirectory* base, const
       facts[entry->GetName()] = entry->GetTitle();
   }
   return facts;
+}
+
+// The provenance of an input, copied next to a result made from it (a plot, PlotSeries::Save). An input may
+// legitimately carry none - a file this framework did not write, or one produced before the records existed - and
+// then the reason is written instead of an empty directory, which would read as "something failed while writing
+// this"; the file name goes in because it is the only thing that identifies such an input. Never throws on the facts.
+inline void CopyProvenance(TDirectory* src, const std::string& srcOwner, TDirectory* dest, const std::string& destOwner,
+                           std::string_view record, const std::string& fileLabel)
+{
+  std::map<std::string, std::string> facts = src ? ReadProvenance(src, srcOwner) : std::map<std::string, std::string>{};
+  if (facts.empty())
+    facts["no_provenance"] = std::format(
+      "'{}' carries no provenance for '{}': either it was not produced by this framework, "
+      "or it predates the provenance records.",
+      fileLabel, srcOwner);
+  WriteProvenance(dest, destOwner, facts, record);
 }
 
 // For the task consuming the file. The serialised configuration is one long line,
