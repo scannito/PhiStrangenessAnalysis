@@ -1,16 +1,17 @@
 #pragma once
 
 #include "AnalysisStructures.h"
+#include "HistogramUtils.h"
 #include "Logger.h"
 
 #include "TF1.h"
 #include "TH1.h"
 #include "TMath.h"
 #include "TRandom3.h"
-#include "TString.h"
 #include "TVirtualFitter.h"
 
 #include <algorithm>
+#include <format>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -352,8 +353,7 @@ class SpectrumExtrapolator
   // untouched.
   std::unique_ptr<TH1> ShiftedHisto(const TH1* src, double sign, const char* suffix) const
   {
-    std::unique_ptr<TH1> hout(static_cast<TH1*>(src->Clone(Form("%s_%s", src->GetName(), suffix))));
-    hout->SetDirectory(0);
+    std::unique_ptr<TH1> hout = HistogramUtils::CloneDetached(src, std::format("{}_{}", src->GetName(), suffix));
     for (int bin = 1; bin <= src->GetNbinsX(); ++bin) {
       if (src->GetBinError(bin) <= 0.)
         continue;
@@ -370,9 +370,7 @@ class SpectrumExtrapolator
     if (!fSysSpectrum)
       return nullptr;
 
-    std::unique_ptr<TH1> hTotal(static_cast<TH1*>(fMeasuredSpectrum->Clone(
-      Form("%s_statplussys", fMeasuredSpectrum->GetName()))));
-    hTotal->SetDirectory(0);
+    std::unique_ptr<TH1> hTotal = HistogramUtils::CloneDetached(fMeasuredSpectrum, std::format("{}_statplussys", fMeasuredSpectrum->GetName()));
 
     for (int bin = 1; bin <= fMeasuredSpectrum->GetNbinsX(); bin++) {
       const double stat = fMeasuredSpectrum->GetBinError(bin);
@@ -636,11 +634,9 @@ class SpectrumExtrapolator
   {
     if (!hin)
       return nullptr;
-    auto hout = std::unique_ptr<TH1>(static_cast<TH1*>(hin->Clone("hout_rnd")));
-    // Clone inherits the directory of the original, and the measured spectrum
-    // lives in the output file: 1100 toy iterations under one name is what the
-    // "Replacing existing TH1" warnings were.
-    hout->SetDirectory(0);
+    // Detached (HistogramUtils::CloneDetached): the measured spectrum lives in the output file, and 1100 toy
+    // iterations under one name in it were the "Replacing existing TH1" warnings.
+    std::unique_ptr<TH1> hout = HistogramUtils::CloneDetached(hin, "hout_rnd");
     hout->Reset();
 
     for (int bin = 1; bin <= hin->GetNbinsX(); ++bin) {
@@ -658,11 +654,8 @@ class SpectrumExtrapolator
   {
     if (!hin)
       return nullptr;
-    auto hout = std::unique_ptr<TH1>(static_cast<TH1*>(hin->Clone("hout_cohrnd")));
-    // Clone inherits the directory of the original, and the measured spectrum
-    // lives in the output file: 1100 toy iterations under one name is what the
-    // "Replacing existing TH1" warnings were.
-    hout->SetDirectory(0);
+    // Detached, as in ReturnRandomHisto.
+    std::unique_ptr<TH1> hout = HistogramUtils::CloneDetached(hin, "hout_cohrnd");
     hout->Reset();
 
     double cohe = fRandomGen.Gaus(0., 1.);
@@ -704,8 +697,7 @@ class SpectrumExtrapolator
 
     for (int nodeBin = 1; nodeBin <= hin->GetNbinsX(); ++nodeBin) {
       const double ptnode = hin->GetBinCenter(nodeBin);
-      std::unique_ptr<TH1> hout(static_cast<TH1*>(hin->Clone("tmp_extreme")));
-      hout->SetDirectory(0);
+      std::unique_ptr<TH1> hout = HistogramUtils::CloneDetached(hin, "tmp_extreme");
 
       for (int bin = 1; bin <= hin->GetNbinsX(); ++bin) {
         if (hin->GetBinError(bin) <= 0.)
@@ -724,8 +716,7 @@ class SpectrumExtrapolator
 
       const double diff = TMath::Abs(mean - hout->GetMean());
       if (diff > maxdiff) {
-        hmax.reset(static_cast<TH1*>(hout->Clone(Form("%s_tilted", hin->GetName()))));
-        hmax->SetDirectory(0);
+        hmax = HistogramUtils::CloneDetached(hout.get(), std::format("{}_tilted", hin->GetName()));
         maxdiff = diff;
       }
     }

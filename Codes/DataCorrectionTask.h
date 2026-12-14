@@ -7,6 +7,7 @@
 #include "DynamicRooFitter.h"
 #include "FitConfigManager.h"
 #include "FitQualityRecorder.h"
+#include "HistogramUtils.h"
 #include "IAnalysisTask.h"
 #include "IONames.h"
 #include "JsonConfigHelpers.h"
@@ -589,8 +590,7 @@ class DataCorrectionTask : public IAnalysisTask
 
     // Clones, for the type and the axis of the spectra the readers take
     auto emptyCopy = [](const TH1* h, const std::string& name, const char* title) {
-      std::unique_ptr<TH1> copy(static_cast<TH1*>(h->Clone(name.c_str())));
-      copy->SetDirectory(0);
+      std::unique_ptr<TH1> copy = HistogramUtils::CloneDetached(h, name);
       copy->Reset();
       copy->SetTitle(title);
       return copy;

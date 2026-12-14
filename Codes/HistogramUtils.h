@@ -228,15 +228,26 @@ inline void FillTrendFromExtrapolation(TH1* hTrend, const AnalysisStructures::Ex
 // Histogram ratios utility
 // -----------------------------------------------------------------------------
 
+// A detached copy of 'hist' under 'name', of its own class (TH1, TH2, TH3). Clone inherits the directory of the
+// original: left there, a clone of a histogram read from a file replaces any other of its name ("Replacing existing
+// TH1", once per toy in SpectrumExtrapolator) and is deleted with the file, under the unique_ptr that owns it.
+template <class T>
+  requires std::derived_from<T, TH1>
+inline std::unique_ptr<T> CloneDetached(const T* hist, const std::string& name)
+{
+  std::unique_ptr<T> clone(static_cast<T*>(hist->Clone(name.c_str())));
+  clone->SetDirectory(0);
+  return clone;
+}
+
 // factor x num / den. 'option' is TH1::Divide's: pass "B" whenever the numerator counts a subset of
 // the denominator, as for an efficiency, otherwise the errors come out too large
 // and can exceed the range the ratio is bounded to.
 inline std::unique_ptr<TH1> MakeRatioHist(const TH1* num, const TH1* den, const std::string& name,
                                           const std::string& title, double factor = 1.0, Option_t* option = "")
 {
-  std::unique_ptr<TH1> h(static_cast<TH1*>(num->Clone(name.c_str())));
+  std::unique_ptr<TH1> h = CloneDetached(num, name);
   h->SetTitle(title.c_str());
-  h->SetDirectory(0);
   h->Divide(num, den, factor, 1.0, option);
   return h;
 }

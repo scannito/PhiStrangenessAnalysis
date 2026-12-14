@@ -188,8 +188,7 @@ class CorrelationCalculator
   {
     double norm = 0.0;
     if (opt.meNormalization == MENormalization::Fit) {
-      std::unique_ptr<TH1> copy(static_cast<TH1*>(me->Clone("tempME1D_fit")));
-      copy->SetDirectory(0);
+      std::unique_ptr<TH1> copy = HistogramUtils::CloneDetached(me, "tempME1D_fit");
       norm = GetZeroAvgFromFit(copy.get(), me->GetName());
     } else {
       norm = GetZeroAvg(me);
@@ -350,8 +349,7 @@ class CorrelationCalculator
       std::unique_ptr<TH1> h1QA_X_Sb = h2Sideband ? std::unique_ptr<TH1>(h2Sideband->ProjectionX(std::format("{}Sideband1D_dPhi_Uncut", histNameBase).c_str())) : nullptr;
       if (h1QA_X_Sb)
         h1QA_X_Sb->SetDirectory(0);
-      std::unique_ptr<TH1> h1QA_X_Final(static_cast<TH1*>(h1QA_X_Sig->Clone(std::format("{}Final_dPhi_Uncut", histNameBase).c_str())));
-      h1QA_X_Final->SetDirectory(0);
+      std::unique_ptr<TH1> h1QA_X_Final = HistogramUtils::CloneDetached(h1QA_X_Sig.get(), std::format("{}Final_dPhi_Uncut", histNameBase));
       if (h1QA_X_Sb && triggerBkgRatio > 0)
         h1QA_X_Final->Add(h1QA_X_Sb.get(), -1);
 
@@ -361,16 +359,14 @@ class CorrelationCalculator
       std::unique_ptr<TH1> h1QA_Y_Sb = h2Sideband ? std::unique_ptr<TH1>(h2Sideband->ProjectionY(std::format("{}Sideband1D_dy_Uncut", histNameBase).c_str())) : nullptr;
       if (h1QA_Y_Sb)
         h1QA_Y_Sb->SetDirectory(0);
-      std::unique_ptr<TH1> h1QA_Y_Final(static_cast<TH1*>(h1QA_Y_Sig->Clone(std::format("{}Final_dy_Uncut", histNameBase).c_str())));
-      h1QA_Y_Final->SetDirectory(0);
+      std::unique_ptr<TH1> h1QA_Y_Final = HistogramUtils::CloneDetached(h1QA_Y_Sig.get(), std::format("{}Final_dy_Uncut", histNameBase));
       if (h1QA_Y_Sb && triggerBkgRatio > 0)
         h1QA_Y_Final->Add(h1QA_Y_Sb.get(), -1);
 
       if (!orthogonalCut) {
         TH1* targetQA = (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? h1QA_X_Final.get() : h1QA_Y_Final.get();
 
-        h1Final1D.reset(static_cast<TH1*>(targetQA->Clone(std::format("{}Final{}", histNameBase, (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? "_dPhi" : "_dy").c_str())));
-        h1Final1D->SetDirectory(0);
+        h1Final1D = HistogramUtils::CloneDetached(targetQA, std::format("{}Final{}", histNameBase, (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? "_dPhi" : "_dy"));
       }
 
       h1QA_X_Sig->Write(nullptr, TObject::kOverwrite);
@@ -418,8 +414,7 @@ class CorrelationCalculator
         h1Sideband1D->SetDirectory(0);
       }
 
-      h1Final1D.reset(static_cast<TH1*>(h1Sig1D->Clone(std::format("{}Final{}", histNameBase, (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? "_dPhi" : "_dy").c_str())));
-      h1Final1D->SetDirectory(0);
+      h1Final1D = HistogramUtils::CloneDetached(h1Sig1D.get(), std::format("{}Final{}", histNameBase, (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? "_dPhi" : "_dy"));
       if (h1Sideband1D && triggerBkgRatio > 0) {
         h1Final1D->Add(h1Sideband1D.get(), -1);
       }
@@ -465,8 +460,7 @@ class CorrelationCalculator
     }
 
     // 4. Final Subtraction
-    std::unique_ptr<TH1> h1FinalSignal(static_cast<TH1*>(in.sig->Clone(req.cell.nameBase.c_str())));
-    h1FinalSignal->SetDirectory(0);
+    std::unique_ptr<TH1> h1FinalSignal = HistogramUtils::CloneDetached(in.sig.get(), req.cell.nameBase);
     if (in.sb && req.triggerBkgRatio > 0)
       h1FinalSignal->Add(in.sb.get(), -1);
 

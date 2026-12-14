@@ -69,8 +69,7 @@ class EfficiencyCalculator
       Logger::Warn("{}: {} bins of '{}' have entries in '{}' and none in '{}': they are left at 0.", errCtx, emptyBins, name,
                    num->GetName(), den->GetName());
 
-    std::unique_ptr<THType> ratio(static_cast<THType*>(num->Clone(name.c_str())));
-    ratio->SetDirectory(0);
+    std::unique_ptr<THType> ratio = HistogramUtils::CloneDetached(num, name);
     ratio->Divide(num, den, 1.0, 1.0, "B");
     return ratio;
   }
@@ -121,21 +120,18 @@ class EfficiencyCalculator
     std::unique_ptr<TH3> h3CorrectionMap;
     switch (mode) {
       case ParticleCorrectionMode::EfficiencyOnly:
-        h3CorrectionMap = std::unique_ptr<TH3>(static_cast<TH3*>(h3Efficiency->Clone(name.c_str())));
+        h3CorrectionMap = HistogramUtils::CloneDetached(h3Efficiency.get(), name);
         break;
 
       case ParticleCorrectionMode::SignalLossOnly:
-        h3CorrectionMap = std::unique_ptr<TH3>(static_cast<TH3*>(h3SignalLoss->Clone(name.c_str())));
+        h3CorrectionMap = HistogramUtils::CloneDetached(h3SignalLoss.get(), name);
         break;
 
       case ParticleCorrectionMode::Combined:
-        h3CorrectionMap = std::unique_ptr<TH3>(static_cast<TH3*>(h3Efficiency->Clone(name.c_str())));
+        h3CorrectionMap = HistogramUtils::CloneDetached(h3Efficiency.get(), name);
         h3CorrectionMap->Multiply(h3SignalLoss.get());
         break;
     }
-
-    if (h3CorrectionMap)
-      h3CorrectionMap->SetDirectory(0);
 
     return h3CorrectionMap;
   }
@@ -169,21 +165,18 @@ class EfficiencyCalculator
     std::unique_ptr<TH2> h2CorrectionMap;
     switch (mode) {
       case ParticleCorrectionMode::EfficiencyOnly:
-        h2CorrectionMap = std::unique_ptr<TH2>(static_cast<TH2*>(h2Efficiency->Clone(name.c_str())));
+        h2CorrectionMap = HistogramUtils::CloneDetached(h2Efficiency.get(), name);
         break;
 
       case ParticleCorrectionMode::SignalLossOnly:
-        h2CorrectionMap = std::unique_ptr<TH2>(static_cast<TH2*>(h2SignalLoss->Clone(name.c_str())));
+        h2CorrectionMap = HistogramUtils::CloneDetached(h2SignalLoss.get(), name);
         break;
 
       case ParticleCorrectionMode::Combined:
-        h2CorrectionMap = std::unique_ptr<TH2>(static_cast<TH2*>(h2Efficiency->Clone(name.c_str())));
+        h2CorrectionMap = HistogramUtils::CloneDetached(h2Efficiency.get(), name);
         h2CorrectionMap->Multiply(h2SignalLoss.get());
         break;
     }
-
-    if (h2CorrectionMap)
-      h2CorrectionMap->SetDirectory(0);
 
     return h2CorrectionMap;
   }
@@ -195,9 +188,8 @@ class EfficiencyCalculator
     if (!h2Source)
       return nullptr;
 
-    std::unique_ptr<TH2> h2Error(static_cast<TH2*>(h2Source->Clone(name.c_str())));
+    std::unique_ptr<TH2> h2Error = HistogramUtils::CloneDetached(h2Source, name);
     h2Error->Reset();
-    h2Error->SetDirectory(0);
 
     for (int binX = 1; binX <= h2Source->GetNbinsX(); ++binX) {
       for (int binY = 1; binY <= h2Source->GetNbinsY(); ++binY) {
@@ -215,9 +207,8 @@ class EfficiencyCalculator
     if (!h2Source)
       return nullptr;
 
-    std::unique_ptr<TH2> h2RelError(static_cast<TH2*>(h2Source->Clone(name.c_str())));
+    std::unique_ptr<TH2> h2RelError = HistogramUtils::CloneDetached(h2Source, name);
     h2RelError->Reset();
-    h2RelError->SetDirectory(0);
 
     for (int binX = 1; binX <= h2Source->GetNbinsX(); ++binX) {
       for (int binY = 1; binY <= h2Source->GetNbinsY(); ++binY) {
@@ -313,17 +304,15 @@ class EfficiencyCalculator
         return nullptr;
       const std::string name = IONames::CorrectionMapName(particle, IONames::CorrectionMap::SignalLossOverEventLoss, multTag, binning);
 
-      std::unique_ptr<TH1> hEventLossConst{static_cast<TH1*>(signalLoss->Clone(std::format("{}_evLossConst", name).c_str()))};
-      hEventLossConst->SetDirectory(0);
+      std::unique_ptr<TH1> hEventLossConst = HistogramUtils::CloneDetached(signalLoss, std::format("{}_evLossConst", name));
       hEventLossConst->Reset();
       for (int bin = 1; bin <= hEventLossConst->GetNbinsX(); bin++) {
         hEventLossConst->SetBinContent(bin, eventLoss.first);
         hEventLossConst->SetBinError(bin, eventLoss.second);
       }
 
-      std::unique_ptr<TH1> ratio{static_cast<TH1*>(signalLoss->Clone(name.c_str()))};
+      std::unique_ptr<TH1> ratio = HistogramUtils::CloneDetached(signalLoss, name);
       ratio->GetYaxis()->SetTitle("Signal Loss / Event Loss");
-      ratio->SetDirectory(0);
       ratio->Divide(hEventLossConst.get());
       return ratio;
     };

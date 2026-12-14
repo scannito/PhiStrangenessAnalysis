@@ -128,7 +128,8 @@ class CorrelationTaskBase : public IAnalysisTask
           double dyLimit = deltaYLimits[yIdx];
 
           std::string ratioName = IONames::Trend(pName, dyLimit, IONames::TrendKind::ExtrapOverMeas);
-          std::string title = Form("Extrap/Measured Contribution %s |#Delta y| < %.2f; Multiplicity percentile (%%); Yield_{Extrap} / Yield_{Meas}", pName.c_str(), dyLimit);
+          std::string title = std::format("Extrap/Measured Contribution {} |#Delta y| < {}; Multiplicity percentile (%); Yield_{{Extrap}} / Yield_{{Meas}}",
+                                          pName, BinningUtils::FormatDeltaY(dyLimit));
 
           std::unique_ptr<TH1> hRatioExtrapMeas = HistogramUtils::MakeRatioHist(h1MultTrendsExtrap[pIdx][yIdx].get(), h1MultTrends[pIdx][yIdx].get(),
                                                                                 ratioName, title);
@@ -1342,10 +1343,9 @@ class CorrelationTaskBase : public IAnalysisTask
       if (!hEfficiency && !hSignalLoss)
         return nullptr;
 
-      std::unique_ptr<TH1> hRes(static_cast<TH1*>(hEfficiency ? hEfficiency->Clone(name.c_str()) : hSignalLoss->Clone(name.c_str())));
+      std::unique_ptr<TH1> hRes = HistogramUtils::CloneDetached(hEfficiency ? hEfficiency : hSignalLoss, name);
       if (hEfficiency && hSignalLoss)
         hRes->Multiply(hSignalLoss);
-      hRes->SetDirectory(0);
 
       return hRes;
     };
@@ -2043,8 +2043,7 @@ class CorrelationTaskBase : public IAnalysisTask
 
           if (ptPhiBin == 0) {
             std::string accumName = std::format("h1Phi{}DataSignal{}", config.name, CellSuffix(config, multBin, ptAssocBin));
-            h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin].reset(static_cast<TH1*>(h1FinalSignal->Clone(accumName.c_str())));
-            h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin]->SetDirectory(0);
+            h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin] = HistogramUtils::CloneDetached(h1FinalSignal.get(), accumName);
           } else {
             h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin]->Add(h1FinalSignal.get());
           }
@@ -2177,8 +2176,7 @@ class CorrelationTaskBase : public IAnalysisTask
   static std::unique_ptr<TH1> SumOfTrends(const std::vector<std::vector<std::unique_ptr<TH1>>>& trends,
                                           const std::vector<size_t>& indices, size_t yIdx)
   {
-    std::unique_ptr<TH1> sum(static_cast<TH1*>(trends[indices.front()][yIdx]->Clone()));
-    sum->SetDirectory(0);
+    std::unique_ptr<TH1> sum = HistogramUtils::CloneDetached(trends[indices.front()][yIdx].get(), trends[indices.front()][yIdx]->GetName());
     for (size_t index : indices | std::views::drop(1))
       sum->Add(trends[index][yIdx].get());
     return sum;
