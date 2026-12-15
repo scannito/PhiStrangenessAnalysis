@@ -368,6 +368,27 @@ Two constraints remain:
   header had simply not been run since it was edited. What the compiled build adds is
   that it checks everything, whether or not a run goes through it.
 
+## Plots
+
+A plot is composed from the components, never written from scratch (the owner, 3 November 2026, after 45 macros that
+read no stamp, divided across binnings, skipped missing objects and drew NaN as 0). `PlotSeries.h` decides what is
+read and how it is combined: a series is found by meaning (`Spectrum`, `Trend`, `SpeciesRatio`, `Purity`,
+`CorrectionMap`; `Object` for a foreign file; `PhiFit` and `PurityFit` for the mass-fit canvases), with the names of
+`IONames` and the binning stamps, and the operations are a closed list (`Ratio`, `Sum`, `Scale`, `Relative`) that
+check comparability (the binning stamps, the axes) before they combine. Two productions are compared there too: there
+is no comparison task (retired 7 November 2026). `PlotDesigns.h` holds the recurring layouts (`Overlay`, `Grid`,
+`CompareWithRatio`, `JoinedPads`, `WithReference`, `FitGrid`) and `Table`. A composition chooses series, layout and
+look (colours, markers, ranges, text, legend corners) and nothing else: as a specification (`PlotSpec.h`, drawn by
+`build/phistrangeplot render`) or, for what a specification cannot say, in C++, compiled and run with
+`Macros/runplot.sh`. `PlotSeries::Save` keeps the canvas with the series and their provenance.
+
+When a request needs what the components do not provide (a new kind of series, an operation, a layout, a legend),
+it is added to them first, with its check, review and verification, and only then used. Occasional compositions stay
+out of the repository; a plot shown again and again becomes a recipe (`PlotSpecs/recipes/`), a design asked for again
+and again a function of `PlotDesigns`.
+
+`PLOTS.md` describes every component, the specification and the command `phistrangeplot`.
+
 ## Do not touch without asking
 
 - `OldCodes/YieldMean.h` — ALICE-standard code kept as received, no longer in the

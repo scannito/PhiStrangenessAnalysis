@@ -2464,6 +2464,35 @@ Considered and not worth it even then: `views::reverse` for `SpectrumExtrapolato
 YieldMean wrote them, the reference they are compared against), `views::keys`/`views::filter` for the few map walks
 and `continue`-filtered loops (a line saved, a reader's step added).
 
+## 15. Plots: what is left open
+
+The plotting layer was done on branch `plots`, 3-4 November 2026 (`DESIGN_HISTORY.md`, *Plots: deterministic
+components, composed*), and brought to main piece by piece between 2 and 15 December 2026; `PLOTS.md` explains every
+part and how to use it.
+
+- **The mass-fit canvases stay in the tasks** (`PhiFitTask`, `DataCorrectionTask`), drawn from the model as it was
+  fitted (section 1, *What stays as it is*).
+- **The summaries keep their own look** (`PlotSummaries::Detail::DrawSummary`, the one they always had) rather than
+  the designs of `PlotDesigns`, and the efficiency maps keep their titles ("Acceptance x Efficiency" at the analysis
+  binning, "Efficiency" at the source binning). Left as they are by the owner, 4 November, for the moment.
+- **The local model is at its limit.** qwen2.5-coder:7b, measured again on 15 December on the 2026 _epswin files
+  (`PLOTS.md` section 12, *Measured*): right on the plain requests, wrong on the choice among things that exist
+  (another purity key drawn, pions drawn for protons) and on the layouts other than overlay and ratio. The owner's
+  view (4 November): a larger model rather than more tuning of the prompt for this one. Not measured yet: a larger
+  model, and llama-server.
+- **The pT intervals of a purity key's fits are not in the catalog**: `list` gives those of the phi fits (from the
+  file's stamps) but a purity file stamps only the multiplicity, so the cells of a purity `fit_grid` are written as
+  the fits' binning has them, and a wrong one stops as not in the file.
+- **Not in the specification**: `Table` (`render --table` gives the values instead), a band (`Panel::band`) outside
+  `with_reference`, and the words of a key by value (a specification gives them by position). A request for them is
+  a C++ composition.
+- **Files written before the records of what they hold** (`particles`, `purity_keys`, `species_ratios`,
+  `deltaY_limits`) are refused by `list` and `summaries`, with the task to re-run; nothing reads their names back.
+  A purity file without its records is taken for a phi fit file by `KindOf`, and stops as missing the phi fits'
+  `binning_ptPhi` stamp: the message should name `DataCorrectionTask` (seen on the 12 December HighIR file).
+- **A legend header and a title can overlap** with the default corners when the title is long (the signal loss over
+  event loss recipe had to shorten its title and move its range): the defaults of `Frame` may want another look.
+
 ---
 
 # Part II. Opinions (Claude), not decisions
@@ -2714,7 +2743,7 @@ Checked against the code of main (`22c1b35`) and the branch `plots`. *Taken*: do
 | 3.3 Composition for the correlations | *Open*, to be weighed with the split of section 1. |
 | 3.4 Data structures by role | *Decided otherwise* for now: `AnalysisStructures.h` (renamed, with its namespace) stays one header of physics vocabulary (section 10). It has grown from 346 to 519 lines, the signal named there. |
 | 3.5 Config managers as functions | *Open.* |
-| 3.6 Fitting apart from drawing | *In part*, on `plots`: the summaries are drawn from the files by `PlotSummaries`; the mass-fit diagnostics stay in the tasks until 2.4 is done. |
+| 3.6 Fitting apart from drawing | *In part*, in main since 15 December: the summaries are drawn from the files by `PlotSummaries`; the mass-fit diagnostics stay in the tasks until 2.4 is done. |
 | 3.7 Explicit ownership | *In part*: no raw `TFile*`, files opened through `RootIO::OpenOrThrow`. `TH1::AddDirectory(false)` is not set; objects are detached one by one (`SetDirectory(0)`). |
 | 5 The path for the plots | *Superseded*: the inventory was made (section 1), then the plots were built as components on `plots` rather than by extending `phiplot`, which was deleted on 4 November. They come to main one piece at a time (section 1, *Where it stands*). |
 
