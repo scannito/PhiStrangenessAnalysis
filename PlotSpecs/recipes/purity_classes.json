@@ -1,0 +1,63 @@
+{
+ "design": "compare_with_ratio",
+ "divide_option": "",
+ "reference": 0,
+ "width": 800,
+ "height": 950,
+ "color_by": "mult",
+ "colors": [
+  1,
+  634,
+  628,
+  807,
+  797,
+  796,
+  815,
+  418,
+  429,
+  867,
+  856
+ ],
+ "legend_columns": 2,
+ "legend_box": [
+  0.5,
+  0.58,
+  0.95,
+  0.89
+ ],
+ "headroom": 0.9,
+ "x_title": "#it{p}_{T} (GeV/#it{c})",
+ "y_title": "S/(S+B)",
+ "ratio_title": "class / 0-100%",
+ "ratio_grid": true,
+ "zero_baseline": false,
+ "title": "K^{0}_{S} purity",
+ "legend_header": "Multiplicity class",
+ "notes": [
+  "pp, #sqrt{#it{s}} = 13.6 TeV",
+  "LHC26ac (high IR)",
+  "data (2-3 Dec)"
+ ],
+ "series": [
+  {
+   "of": "purity",
+   "file": "DataFile/pp/DeltaY/Purities/Data_2026_HighIR_epswin_Purity.root",
+   "purity_key": "k0s",
+   "binning": "analysis",
+   "mult": [
+    0,
+    100
+   ],
+   "label": "0-100%",
+   "marker_size": 1.2
+  },
+  {
+   "of": "purity",
+   "file": "DataFile/pp/DeltaY/Purities/Data_2026_HighIR_epswin_Purity.root",
+   "purity_key": "k0s",
+   "binning": "analysis",
+   "mult": "all",
+   "marker_size": 1.0
+  }
+ ]
+}
