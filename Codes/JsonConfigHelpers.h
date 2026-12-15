@@ -210,6 +210,14 @@ inline bool RequireBool(const rapidjson::Value& node, const char* key, std::stri
   return val.GetBool();
 }
 
+inline int RequireInt(const rapidjson::Value& node, const char* key, std::string_view errCtx)
+{
+  const auto& val = RequireMember(node, key, errCtx);
+  if (!val.IsInt())
+    throw std::runtime_error(std::format("[FATAL] {}: key '{}' exists but is NOT an integer!", errCtx, key));
+  return val.GetInt();
+}
+
 // The counterpart of OptionalDouble for a key that has to be there, with the same rule for
 // what counts as a number: IsNumber, not IsDouble (rapidjson stores "2" as an int), and
 // not a string - the JSON number accepted by the Optional form and nothing looser, so that
@@ -263,14 +271,19 @@ inline bool OptionalBool(const rapidjson::Value& node, const char* key, bool fal
   return val->GetBool();
 }
 
-inline int OptionalInt(const rapidjson::Value& node, const char* key, int fallback, std::string_view errCtx)
+inline std::optional<int> TryInt(const rapidjson::Value& node, const char* key, std::string_view errCtx)
 {
   const rapidjson::Value* val = OptionalMember(node, key);
   if (!val)
-    return fallback;
+    return std::nullopt;
   if (!val->IsInt())
     throw std::runtime_error(std::format("[FATAL] {}: key '{}' is present but is NOT an integer, so it would be silently ignored.", errCtx, key));
   return val->GetInt();
+}
+
+inline int OptionalInt(const rapidjson::Value& node, const char* key, int fallback, std::string_view errCtx)
+{
+  return TryInt(node, key, errCtx).value_or(fallback);
 }
 
 inline double OptionalDouble(const rapidjson::Value& node, const char* key, double fallback, std::string_view errCtx)
@@ -386,23 +399,29 @@ inline const rapidjson::Value* TryObject(const rapidjson::Value& node, const cha
 // old "HasMember && IsArray && Size()==2" idiom would have ignored it in silence.
 // The caller names the type it fills ({low, high}, AnalysisStructures::Range), so that this header, which reads
 // configurations, does not depend on the analysis types and on ROOT through them.
+// ToRange is the value in hand (an entry of an array of ranges), TryRange the key.
 template <typename RangeType>
-std::optional<RangeType> TryRange(const rapidjson::Value& node, const char* key, std::string_view errCtx)
+RangeType ToRange(const rapidjson::Value& value, std::string_view what, std::string_view errCtx)
 {
-  auto array = TryArray(node, key, errCtx);
-  if (!array)
-    return std::nullopt;
-
-  const std::vector<double> values = ReadNumberArray(*array, key, errCtx);
+  const std::vector<double> values = ReadNumberArray(ToArray(value, what, errCtx), what, errCtx);
   if (values.size() != 2)
     throw std::runtime_error(std::format("[FATAL] {}: '{}' must have exactly two entries, [low, high], but has {}.",
-                                         errCtx, key, values.size()));
+                                         errCtx, what, values.size()));
 
   // A reversed or empty range would integrate nothing, which reads as a range with nothing in it.
   if (!(values[0] < values[1]))
     throw std::runtime_error(std::format("[FATAL] {}: '{}' must be [low, high] with low < high, but is [{}, {}].",
-                                         errCtx, key, values[0], values[1]));
+                                         errCtx, what, values[0], values[1]));
   return RangeType{values[0], values[1]};
+}
+
+template <typename RangeType>
+std::optional<RangeType> TryRange(const rapidjson::Value& node, const char* key, std::string_view errCtx)
+{
+  const rapidjson::Value* value = OptionalMember(node, key);
+  if (!value)
+    return std::nullopt;
+  return ToRange<RangeType>(*value, key, errCtx);
 }
 
 inline std::optional<double> TryDouble(const rapidjson::Value& node, const char* key, std::string_view errCtx)

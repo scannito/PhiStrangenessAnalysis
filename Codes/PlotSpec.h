@@ -475,6 +475,308 @@ inline std::vector<std::pair<std::string, std::string>> FormDefinitions()
                               {kFact, kShows, kBox})},
   };
 }
+
+// The reader: a specification turned into the calls a composition makes. Every key it reads was let through by the
+// schema first, so what is checked here is only what a schema cannot say (a label per value of a fact, a class in the
+// file's binning): those checks are the components'.
+
+// The |dy| an entry asks for: one, a list, or every limit the file records; none when its form has no dy.
+inline std::vector<std::optional<double>> DyValues(const rapidjson::Value& s, const std::string& file, const PlotSeries::Where& where)
+{
+  const rapidjson::Value* v = JsonConfig::OptionalMember(s, kDy);
+  if (!v)
+    return {std::nullopt};
+  std::vector<std::optional<double>> values;
+  if (v->IsString()) {
+    for (double dy : PlotSeries::DeltaYLimits(file, where))
+      values.emplace_back(dy);
+  } else if (v->IsArray()) {
+    for (const auto& each : v->GetArray())
+      values.emplace_back(JsonConfig::ToNumber(each, kDy, kCtx));
+  } else {
+    values.emplace_back(JsonConfig::ToNumber(*v, kDy, kCtx));
+  }
+  return values;
+}
+
+// The classes an entry asks for: one [low, high], a list of them, or every class of the file ("all": the classes, not
+// their union); none when its form has no mult. A list is told from a single class by its first entry being an array.
+inline std::vector<std::optional<PlotSeries::Range>> MultValues(const rapidjson::Value& s, const std::string& file, const std::string& scheme)
+{
+  const rapidjson::Value* v = JsonConfig::OptionalMember(s, kMult);
+  if (!v)
+    return {std::nullopt};
+  std::vector<std::optional<PlotSeries::Range>> values;
+  if (v->IsString()) {
+    for (const PlotSeries::Range& mult : PlotSeries::Intervals(PlotSeries::MultEdges(file, scheme)))
+      values.emplace_back(mult);
+  } else if (v->IsArray() && !v->Empty() && v->Begin()->IsArray()) {
+    for (const auto& each : v->GetArray())
+      values.emplace_back(JsonConfig::ToRange<PlotSeries::Range>(each, kMult, kCtx));
+  } else {
+    values.emplace_back(JsonConfig::ToRange<PlotSeries::Range>(*v, kMult, kCtx));
+  }
+  return values;
+}
+
+// The label and the look an entry gives, a series' or an object's; what it does not give stays the design's.
+inline void ReadLook(const rapidjson::Value& s, PlotSeries::Series& series)
+{
+  series.label = JsonConfig::OptionalString(s, kLabel, "", kCtx);
+  series.look = {.color = JsonConfig::TryInt(s, kColor, kCtx), .marker = JsonConfig::TryInt(s, kMarker, kCtx), .markerSize = JsonConfig::TryDouble(s, kMarkerSize, kCtx)};
+}
+
+// The series an entry asks for: one, or a set when its dy or mult is a list or "all", the classes outer and the |dy|
+// inner; each with the entry's look, and its label followed by what tells the series of a set apart. The form is found
+// by its 'of' in SeriesForms and read by its own 'read'.
+inline std::vector<PlotSeries::Series> ReadSeries(const rapidjson::Value& s)
+{
+  const std::string of = JsonConfig::RequireString(s, kOf, kCtx);
+  const auto form = std::ranges::find(SeriesForms(), of, &SeriesForm::of);
+  if (form == SeriesForms().end())
+    throw std::logic_error(std::format("[FATAL] PlotSpec: the schema let through a series of kind '{}'.", of));
+  const std::string file = JsonConfig::RequireString(s, kFile, kCtx);
+  const PlotSeries::Where where{JsonConfig::OptionalString(s, kScheme, "", kCtx), JsonConfig::OptionalString(s, kSection, "", kCtx)};
+  const auto dys = DyValues(s, file, where);
+  const auto mults = MultValues(s, file, where.scheme);
+  std::vector<PlotSeries::Series> series;
+  for (const auto& mult : mults) {
+    for (const auto& dy : dys) {
+      PlotSeries::Series read = form->read(s, file, where, dy, mult);
+      ReadLook(s, read);
+      if (!read.label.empty() && dys.size() > 1)
+        read.label += ", " + read.facts.dy.value_or("");
+      if (!read.label.empty() && mults.size() > 1)
+        read.label += ", " + read.facts.mult.value_or("");
+      series.push_back(std::move(read));
+    }
+  }
+  return series;
+}
+
+// The keys of the look of a panel. The words of a key go by position: the values of its fact in the order the pad's
+// series bring them (PlotDesigns::FactValues, what the key itself lists), one each, so that a count that differs stops.
+inline std::vector<PlotDesigns::Key> ReadKeys(const rapidjson::Value& p, const std::vector<PlotSeries::Series>& series)
+{
+  std::vector<PlotDesigns::Key> keys;
+  auto entries = JsonConfig::TryArray(p, kKeys, kCtx);
+  if (!entries)
+    return keys;
+  for (const auto& k : *entries) {
+    const std::vector<double> box = JsonConfig::ReadNumberArray(JsonConfig::RequireArray(k, kBox, kCtx), kBox, kCtx);
+    const PlotSeries::Fact fact = Resolve(FactNames(), JsonConfig::RequireString(k, kFact, kCtx), kFact);
+    std::vector<std::pair<std::string, std::string>> text;
+    if (auto labels = JsonConfig::TryArray(k, kLabels, kCtx)) {
+      const std::vector<std::string> values = PlotDesigns::FactValues(series, fact, "key");
+      if (labels->Size() != values.size())
+        throw std::runtime_error(std::format("[FATAL] PlotSpec: a key gives {} labels for {} values ({}).", labels->Size(), values.size(),
+                                             Logger::Join(values, ", ")));
+      for (std::size_t i = 0; i < values.size(); ++i)
+        text.emplace_back(values[i], JsonConfig::ToString((*labels)[static_cast<rapidjson::SizeType>(i)], kLabels, kCtx));
+    }
+    keys.push_back({.fact = fact,
+                    .shows = Resolve(kShowsNames, JsonConfig::RequireString(k, kShows, kCtx), kShows),
+                    .where = {box[0], box[1], box[2], box[3], JsonConfig::OptionalInt(k, kColumns, 1, kCtx)},
+                    .text = std::move(text)});
+  }
+  return keys;
+}
+
+// A panel: its series, its axes, legends and notes, the defaults Panel's.
+inline PlotDesigns::Panel ReadPanel(const rapidjson::Value& p)
+{
+  PlotDesigns::Panel panel;
+  for (const auto& s : JsonConfig::RequireArray(p, kSeries, kCtx))
+    std::ranges::move(ReadSeries(s), std::back_inserter(panel.series));
+  panel.title = JsonConfig::OptionalString(p, kTitle, "", kCtx);
+  panel.xTitle = JsonConfig::OptionalString(p, kXTitle, "", kCtx);
+  panel.yTitle = JsonConfig::OptionalString(p, kYTitle, "", kCtx);
+  panel.yRange = JsonConfig::TryRange<std::pair<double, double>>(p, kYRange, kCtx);
+  panel.logY = JsonConfig::OptionalBool(p, kLogY, panel.logY, kCtx);
+  panel.zeroBaseline = JsonConfig::OptionalBool(p, kZeroBaseline, panel.zeroBaseline, kCtx);
+  panel.headroom = JsonConfig::OptionalDouble(p, kHeadroom, panel.headroom, kCtx);
+  panel.legend = JsonConfig::OptionalBool(p, kLegend, panel.legend, kCtx);
+  panel.legendHeader = JsonConfig::OptionalString(p, kLegendHeader, "", kCtx);
+  panel.keys = ReadKeys(p, panel.series);
+  if (auto notes = JsonConfig::TryArray(p, kNotes, kCtx))
+    for (const auto& n : *notes)
+      panel.notes.push_back(JsonConfig::ToString(n, kNotes, kCtx));
+  return panel;
+}
+
+// The look by fact of a design, over every series of all its panels: one value, one look in every pad. What a look
+// given by hand allows is PlotDesigns' rule (ColourBy, ShapeBy, FillBy), the same for a specification and for a
+// composition.
+inline void ApplyLooks(const rapidjson::Value& spec, std::vector<PlotDesigns::Panel>& panels)
+{
+  if (auto by = JsonConfig::TryString(spec, kColorBy, kCtx)) {
+    std::vector<int> palette;
+    if (auto colors = JsonConfig::TryArray(spec, kColors, kCtx))
+      for (const auto& c : *colors)
+        palette.push_back(static_cast<int>(JsonConfig::ToNumber(c, kColors, kCtx)));
+    PlotDesigns::ColourBy(panels, Resolve(FactNames(), *by, kColorBy), palette);
+  }
+  if (auto by = JsonConfig::TryString(spec, kShapeBy, kCtx))
+    PlotDesigns::ShapeBy(panels, Resolve(FactNames(), *by, kShapeBy));
+  if (auto by = JsonConfig::TryString(spec, kFillBy, kCtx))
+    PlotDesigns::FillBy(panels, Resolve(FactNames(), *by, kFillBy));
+}
+
+// The frame of a design, the defaults Frame's. The ALICE label is not in it: it is the caller's (Draw).
+inline PlotDesigns::Frame ReadFrame(const rapidjson::Value& spec)
+{
+  PlotDesigns::Frame frame;
+  frame.width = JsonConfig::OptionalInt(spec, kWidth, frame.width, kCtx);
+  frame.height = JsonConfig::OptionalInt(spec, kHeight, frame.height, kCtx);
+  frame.textPx = JsonConfig::OptionalInt(spec, kTextPx, frame.textPx, kCtx);
+  frame.drawOption = JsonConfig::OptionalString(spec, kDrawOption, frame.drawOption, kCtx);
+  if (auto box = JsonConfig::TryArray(spec, kLegendBox, kCtx)) {
+    const std::vector<double> corners = JsonConfig::ReadNumberArray(*box, kLegendBox, kCtx);
+    frame.legend = {corners[0], corners[1], corners[2], corners[3], frame.legend.columns};
+  }
+  frame.legend.columns = JsonConfig::OptionalInt(spec, kLegendColumns, frame.legend.columns, kCtx);
+  return frame;
+}
+
+// The panels of a design: its "panels", or the one panel its top level is; the looks by fact applied over all of them.
+inline std::vector<PlotDesigns::Panel> ReadPanels(const rapidjson::Value& spec, bool several)
+{
+  std::vector<PlotDesigns::Panel> panels;
+  if (several) {
+    for (const auto& p : JsonConfig::RequireArray(spec, kPanels, kCtx))
+      panels.push_back(ReadPanel(p));
+  } else {
+    panels.push_back(ReadPanel(spec));
+  }
+  ApplyLooks(spec, panels);
+  return panels;
+}
+
+// An object of a file the framework did not write (a preliminary), with its look.
+inline PlotSeries::Series ReadObject(const rapidjson::Value& o)
+{
+  PlotSeries::Series s = PlotSeries::Object(JsonConfig::RequireString(o, kFile, kCtx), JsonConfig::RequireString(o, kPath, kCtx));
+  ReadLook(o, s);
+  return s;
+}
+
+// The ratio pad of a design that has one, its defaults RatioPad's.
+inline PlotDesigns::RatioPad ReadRatioPad(const rapidjson::Value& spec)
+{
+  const PlotDesigns::RatioPad defaults;
+  return {.divideOption = JsonConfig::RequireString(spec, kDivideOption, kCtx),
+          .range = JsonConfig::TryRange<std::pair<double, double>>(spec, kRatioRange, kCtx),
+          .title = JsonConfig::OptionalString(spec, kRatioTitle, defaults.title, kCtx),
+          .grid = JsonConfig::OptionalBool(spec, kRatioGrid, defaults.grid, kCtx)};
+}
+
+// The fits of a fit_grid: the cells asked for, each found by PlotSeries (the purity key's fits, or the phi's when there
+// is no key), so that a cell not in the fits' binning is NotInFiles with those available. PlotDesigns reads no file.
+inline std::vector<PlotDesigns::FitPad> ReadFitPads(const rapidjson::Value& spec)
+{
+  const std::string file = JsonConfig::RequireString(spec, kFile, kCtx);
+  const std::string scheme = JsonConfig::OptionalString(spec, kScheme, "", kCtx);
+  const std::optional<std::string> purityKey = JsonConfig::TryString(spec, kPurityKey, kCtx);
+  const IONames::SpectrumBinning binning = ReadBinning(spec);
+  std::vector<PlotDesigns::FitPad> pads;
+  for (const auto& c : JsonConfig::RequireArray(spec, kCells, kCtx)) {
+    const auto mult = JsonConfig::ToRange<PlotSeries::Range>(JsonConfig::RequireMember(c, kMult, kCtx), kMult, kCtx);
+    const auto pt = JsonConfig::ToRange<PlotSeries::Range>(JsonConfig::RequireMember(c, kPt, kCtx), kPt, kCtx);
+    pads.push_back({.fit = purityKey ? PlotSeries::PurityFit(file, *purityKey, mult, pt, binning, scheme) : PlotSeries::PhiFit(file, mult, pt, scheme),
+                    .label = JsonConfig::OptionalString(c, kLabel, "", kCtx)});
+  }
+  return pads;
+}
+
+// A design: its schema, and how it is drawn from a specification of it, on 'canvases' as 'name' in 'frame'. One table
+// for both, as SeriesForm is for the series, so that a design the schema lets through is one the reader draws, and Draw
+// needs no switch on the design.
+struct DesignForm {
+  std::string_view name;
+  std::string_view description;
+  std::vector<KeySchema> keys;
+  std::vector<std::string_view> required;
+  std::vector<std::pair<const char*, const char*>> dependencies;
+  PlotDesigns::Drawn (*draw)(const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const PlotDesigns::Frame& frame);
+};
+
+// One form per design of PlotDesigns:
+//   - overlay, compare_with_ratio and with_reference: a single panel, whose keys are at the top of the specification;
+//     compare_with_ratio needs two series (one divided by the other) and its divide option, with_reference its object;
+//   - grid (and its columns) and joined_pads (and the one Y range the pads share): panels of their own;
+//   - the look by fact at the top of all of these;
+//   - fit_grid: the fits' own keys, the canvases being already in the file.
+inline const std::vector<DesignForm>& DesignForms()
+{
+  using PlotDesigns::Frame;
+  using Range = std::pair<double, double>;
+  static const std::vector<DesignForm> forms = [] {
+    const std::vector<KeySchema> look = Refs(LookValueKeys()), frame = Refs(FrameValueKeys());
+    const std::vector<std::pair<const char*, const char*>> colorsNeedBy = {{kColors, kColorBy}};
+    // The ratio pad's keys (PlotDesigns::RatioPad), the same in both designs that have one.
+    const std::vector<KeySchema> ratioPad = {Ref(kDivideOption), Ref(kRatioRange), Ref(kRatioTitle), Ref(kRatioGrid)};
+    const std::vector<KeySchema> ratio = Joined(
+      {{kReference, R"({"type": "integer", "minimum": 0, "description": "The index of the series the others are divided by; 0 when absent."})"}}, ratioPad);
+    const std::string object = R"({"$ref": "#/definitions/form_object"})";
+    const std::vector<KeySchema> reference = Joined({{kReferenceObject, object}, {kSystematic, object}}, ratioPad);
+    const std::vector<KeySchema> grid = {
+      {kPanels, R"({"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/form_panel"}})"},
+      {kNCols, R"({"type": "integer", "minimum": 1, "description": "Panels per row."})"}};
+    const std::vector<KeySchema> joined = {
+      {kPanels, R"({"type": "array", "minItems": 2, "items": {"$ref": "#/definitions/form_joined_panel"}})"}, Ref(kYRange)};
+    const std::vector<KeySchema> fits = {
+      {kFile, R"({"type": "string", "description": "A purity file, or the phi fit file."})"},
+      Ref(kScheme),
+      {kPurityKey, R"({"type": "string", "description": "The purity key whose fits are shown; the phi's when absent."})"},
+      {kCells, std::format(R"({{"type": "array", "minItems": 1, "items": {}, "description": "The fits shown: a multiplicity class and a pT interval each, as the fits' binning has them."}})",
+                           ObjectSchema({{kMult, kRangeSchema}, {kPt, kRangeSchema}, {kLabel, kStringSchema}}, {kMult, kPt}))},
+      {kNCols, R"({"type": "integer", "minimum": 1, "description": "Fits per row."})"},
+      Ref(kBinning),
+      Ref(kWidth),
+      Ref(kHeight),
+      Ref(kTextPx)};
+    return std::vector<DesignForm>{
+      {"overlay", "Every series on one pad.", Joined(Joined(PanelKeys(1, true), look), frame), {kSeries}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+         return PlotDesigns::Overlay(canvases, name, ReadPanels(spec, false).front(), f);
+       }},
+      {"compare_with_ratio", "The series on top, and below the ratio of each to the reference series.", Joined(Joined(Joined(PanelKeys(2, true), look), frame), ratio), {kSeries, kDivideOption}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+         return PlotDesigns::CompareWithRatio(canvases, name, ReadPanels(spec, false).front(),
+                                              static_cast<std::size_t>(JsonConfig::OptionalInt(spec, kReference, 0, kCtx)), ReadRatioPad(spec), f);
+       }},
+      {"with_reference", "The series against an object of a file the framework did not write (a preliminary), with its systematic uncertainty as a band, and the ratio of each to it below.", Joined(Joined(Joined(PanelKeys(1, true), look), frame), reference), {kSeries, kReferenceObject, kDivideOption}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+         const rapidjson::Value* systematic = JsonConfig::OptionalMember(spec, kSystematic);
+         return PlotDesigns::WithReference(canvases, name, ReadPanels(spec, false).front(), ReadObject(JsonConfig::RequireMember(spec, kReferenceObject, kCtx)),
+                                           systematic ? std::optional(ReadObject(*systematic)) : std::nullopt, ReadRatioPad(spec), f);
+       }},
+      {"grid", "Panels in a grid, row by row, n_cols per row.", Joined(Joined(grid, look), frame), {kPanels, kNCols}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+         return PlotDesigns::Grid(canvases, name, ReadPanels(spec, true), JsonConfig::RequireInt(spec, kNCols, kCtx), f);
+       }},
+      {"joined_pads", "Panels side by side, joined, with one Y axis and one range for all.", Joined(Joined(joined, look), frame), {kPanels}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+         return PlotDesigns::JoinedPads(canvases, name, ReadPanels(spec, true), JsonConfig::TryRange<Range>(spec, kYRange, kCtx), f);
+       }},
+      // The phi's fits have one binning: a binning is the purity key's.
+      {"fit_grid", "The mass-fit canvases of some cells, already in the file, laid out in a grid.", fits, {kFile, kCells, kNCols}, {{kBinning, kPurityKey}}, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+         return PlotDesigns::FitGrid(canvases, name, ReadFitPads(spec), JsonConfig::RequireInt(spec, kNCols, kCtx), f);
+       }},
+    };
+  }();
+  return forms;
+}
 } // namespace Detail
+
+// What a specification draws: its design run on its panels, on 'canvases'. The ALICE label is not the specification's
+// to say (the collision system is not in the files): the caller gives it, or none.
+inline PlotDesigns::Drawn Draw(const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name,
+                               const std::optional<std::pair<std::string, std::string>>& alice = std::nullopt)
+{
+  using namespace Detail;
+  PlotDesigns::Frame frame = ReadFrame(spec);
+  frame.alice = alice;
+  const std::string design = JsonConfig::RequireString(spec, kDesign, kCtx);
+  const auto form = std::ranges::find(DesignForms(), design, &DesignForm::name);
+  if (form == DesignForms().end())
+    throw std::logic_error(std::format("[FATAL] PlotSpec: the schema let through a design '{}' with nothing to draw it.", design));
+  return form->draw(spec, canvases, name, frame);
+}
 
 } // namespace PlotSpec
