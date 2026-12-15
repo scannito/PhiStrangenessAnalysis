@@ -6,11 +6,16 @@
 #include "PlotDesigns.h"
 #include "PlotSeries.h"
 
+#include "rapidjson/pointer.h"
+#include "rapidjson/schema.h"
+#include "rapidjson/stringbuffer.h"
+
 #include <algorithm>
 #include <format>
 #include <iterator>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -762,7 +767,153 @@ inline const std::vector<DesignForm>& DesignForms()
   }();
   return forms;
 }
+
+// A JSON pointer as text ("/panels/0/series/1"), the way the messages name where a specification fails.
+inline std::string PointerText(const rapidjson::Pointer& pointer)
+{
+  rapidjson::StringBuffer buffer;
+  pointer.Stringify(buffer);
+  return buffer.GetString();
+}
+
+// Why 'value' fails 'schema', in words, or "" when it does not fail; 'at' is where 'value' is in the specification and
+// 'definitions' are what the references of a sub-schema point to.
+//
+// rapidjson's validator says only which keyword failed ("additionalProperties", "required", "enum", "oneOf", ...),
+// where in the specification (a JSON pointer) and where in the schema: right, but not something a person, or a model,
+// writing a specification can act on. This turns each keyword into what to change: the key an object does not take
+// (with the keys it takes, and for a series the forms that do take it, since what is wrong is often the form), the
+// keys it lacks, the key another needs, the values allowed. An object matching none of a oneOf's forms is explained by
+// its own form's failure when its "design" or "of" names one, with the forms there are otherwise: the validator alone
+// would say "fails oneOf" at the top of the specification for a misspelled key three levels down.
+inline std::string Explain(const rapidjson::Value& schema, const rapidjson::Value& value, const std::string& at, const rapidjson::Value& definitions)
+{
+  // A sub-schema validated on its own has lost the definitions its references point to: they go back in.
+  rapidjson::Document withDefinitions;
+  withDefinitions.CopyFrom(schema, withDefinitions.GetAllocator());
+  if (withDefinitions.IsObject() && !withDefinitions.HasMember("definitions"))
+    withDefinitions.AddMember("definitions", rapidjson::Value(definitions, withDefinitions.GetAllocator()), withDefinitions.GetAllocator());
+  rapidjson::SchemaDocument schemaDoc(withDefinitions);
+  rapidjson::SchemaValidator validator(schemaDoc);
+  if (value.Accept(validator))
+    return "";
+  const std::string keyword = validator.GetInvalidSchemaKeyword();
+  const rapidjson::Pointer& docPointer = validator.GetInvalidDocumentPointer();
+  const std::string inner = at + PointerText(docPointer);
+  const std::string where = inner.empty() ? "/" : inner;
+  const rapidjson::Value* failedSchema = validator.GetInvalidSchemaPointer().Get(withDefinitions);
+  const rapidjson::Value* failedValue = docPointer.Get(value);
+  // A key the object does not take: the validator points at the key itself, its schema is the object's.
+  if (keyword == "additionalProperties" && failedSchema && failedSchema->HasMember("properties") && docPointer.GetTokenCount() > 0) {
+    const rapidjson::Value& properties = (*failedSchema)["properties"];
+    const std::string object = at + PointerText(rapidjson::Pointer(docPointer.GetTokens(), docPointer.GetTokenCount() - 1));
+    const std::string key = docPointer.GetTokens()[docPointer.GetTokenCount() - 1].name;
+    std::vector<std::string> known;
+    for (const auto& p : properties.GetObject())
+      known.emplace_back(p.name.GetString());
+    std::string hint;
+    if (properties.HasMember(kOf)) {
+      std::vector<std::string_view> takenBy;
+      for (const SeriesForm& f : SeriesForms())
+        if (std::ranges::any_of(f.keys, [&](const KeySchema& k) { return key == k.name; }))
+          takenBy.push_back(f.of);
+      if (!takenBy.empty())
+        hint = std::format(" ('{}' belongs to a series of: {})", key, Logger::Join(takenBy, ", "));
+    }
+    return std::format("{}: unknown key '{}'; the object takes {}{}", object.empty() ? "/" : object, key, Logger::Join(known, ", "), hint);
+  }
+  if (keyword == "required" && failedSchema && failedValue && failedValue->IsObject()) {
+    std::vector<std::string> missing;
+    for (const auto& key : (*failedSchema)["required"].GetArray())
+      if (!failedValue->HasMember(key))
+        missing.emplace_back(key.GetString());
+    return std::format("{}: missing {}", where, Logger::Join(missing, ", "));
+  }
+  if (keyword == "dependencies" && failedSchema && failedValue && failedValue->IsObject()) {
+    for (const auto& d : (*failedSchema)["dependencies"].GetObject())
+      if (failedValue->HasMember(d.name))
+        for (const auto& needed : d.value.GetArray())
+          if (!failedValue->HasMember(needed))
+            return std::format("{}: '{}' needs '{}'", where, d.name.GetString(), needed.GetString());
+  }
+  if (keyword == "minItems" && failedSchema)
+    return std::format("{}: needs at least {} entries", where, (*failedSchema)["minItems"].GetInt());
+  if (keyword == "enum" && failedSchema)
+    return std::format("{}: not one of {}", where, JsonConfig::Serialize((*failedSchema)["enum"]));
+  if (keyword == "oneOf" && failedSchema && failedValue && failedValue->IsObject()) {
+    std::vector<std::string> kinds;
+    for (const auto& form : (*failedSchema)["oneOf"].GetArray())
+      for (const char* discriminator : {kDesign, kOf})
+        // Only the forms of a design or of a series have properties: the alternatives of a key that takes several
+        // shapes (dy: a number, a list, "all") have none, and an object given to such a key arrives here too.
+        if (form.HasMember("properties") && form["properties"].HasMember(discriminator)) {
+          const rapidjson::Value& name = form["properties"][discriminator]["enum"][0];
+          if (failedValue->HasMember(discriminator) && (*failedValue)[discriminator] == name)
+            return Explain(form, *failedValue, inner, definitions);
+          kinds.push_back(std::format("{} {}", discriminator, name.GetString()));
+        }
+    if (!kinds.empty())
+      return std::format("{}: matches none of the forms ({})", where, Logger::Join(kinds, ", "));
+  }
+  // A value of the wrong shape for a key that takes several (dy, mult): what the key takes, in its own words.
+  // Its final full stop dropped: Parse ends the sentence.
+  if (keyword == "oneOf" && failedSchema && failedSchema->HasMember("description")) {
+    std::string_view description = (*failedSchema)["description"].GetString();
+    if (description.ends_with('.'))
+      description.remove_suffix(1);
+    return std::format("{}: {}", where, description);
+  }
+  return std::format("{}: fails '{}' (schema {})", where, keyword, PointerText(validator.GetInvalidSchemaPointer()));
+}
 } // namespace Detail
+
+// The schema: what a specification may say, as text. Built once, at the first call, from the tables: the definitions
+// (FormDefinitions, then every shared key under its own name) and, at the top, a oneOf of the designs (DesignForms).
+// Checked when it is built, before anyone is given it: it must be JSON, and no two definitions may share a name (the
+// second would silently replace the first, and a key would be checked against the wrong rule).
+inline const std::string& Schema()
+{
+  static const std::string text = [] {
+    std::string definitions;
+    std::set<std::string> names;
+    auto add = [&](const std::string& name, const std::string& schema) {
+      if (!names.insert(name).second)
+        throw std::logic_error(std::format("[FATAL] PlotSpec: two definitions named '{}' in the schema.", name));
+      definitions += std::format("{}\n    \"{}\": {}", definitions.empty() ? "" : ",", name, schema);
+    };
+    for (const auto& [name, schema] : Detail::FormDefinitions())
+      add(name, schema);
+    for (const Detail::KeySchema& k : Detail::SharedKeys())
+      add(k.name, k.schema);
+    std::string designs;
+    for (const Detail::DesignForm& f : Detail::DesignForms())
+      designs += (designs.empty() ? "" : ",") + Detail::Form(Detail::kDesign, f.name, f.description, f.keys, f.required, f.dependencies);
+    std::string t = std::format(
+      "{{\n  \"$schema\": \"http://json-schema.org/draft-04/schema#\",\n"
+      "  \"title\": \"A plot of the phi-strangeness analysis: one design and the series it draws\",\n"
+      "  \"definitions\": {{{}\n  }},\n  \"oneOf\": [{}]\n}}",
+      definitions, designs);
+    rapidjson::Document check;
+    if (check.Parse(t.c_str()).HasParseError())
+      throw std::logic_error(std::format("[FATAL] PlotSpec: the schema built from the tables is not JSON (at offset {}).", check.GetErrorOffset()));
+    return t;
+  }();
+  return text;
+}
+
+// A specification read from 'text' and checked against the schema, before anything is drawn; 'origin' names it in
+// the messages (its file). One that is not JSON, or fails the schema, stops with why (Detail::Explain).
+inline rapidjson::Document Parse(const std::string& text, const std::string& origin)
+{
+  rapidjson::Document spec;
+  if (spec.Parse(text.c_str()).HasParseError())
+    throw std::runtime_error(std::format("[FATAL] PlotSpec: '{}' is not JSON (at offset {}).", origin, spec.GetErrorOffset()));
+  rapidjson::Document schema;
+  schema.Parse(Schema().c_str());
+  if (const std::string why = Detail::Explain(schema, spec, "", schema["definitions"]); !why.empty())
+    throw std::runtime_error(std::format("[FATAL] PlotSpec: '{}' is not a valid specification: {}.", origin, why));
+  return spec;
+}
 
 // What a specification draws: its design run on its panels, on 'canvases'. The ALICE label is not the specification's
 // to say (the collision system is not in the files): the caller gives it, or none.
