@@ -2,11 +2,17 @@
 
 #include "IONames.h"
 #include "JsonConfigHelpers.h"
+#include "Logger.h"
 #include "PlotDesigns.h"
 #include "PlotSeries.h"
 
 #include <algorithm>
+#include <format>
 #include <iterator>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,10 +20,21 @@
 
 // A plot as data: one design of PlotDesigns and the series it draws, named the way a C++ composition names them
 // (PlotSeries' finders), with the cosmetics of Panel and Frame. A specification can only name what the components find
-// and check, and every check is theirs: it is translated into the same calls a composition makes. The schema is the one
-// description of what a specification may say; it is built from the tables below, which the reader dispatches through,
-// and every key is named once (the constants below), for the schema, the reader and the catalog of the files alike, so
-// that none of them can speak of a key the others do not know.
+// and check, and every check is theirs: it is translated into the same calls a composition makes.
+//
+// The schema is the one description of what a specification may say: a JSON Schema (draft 04, the one rapidjson's
+// validator implements), that is a JSON document stating, for every object a specification may hold, the keys it
+// takes, their types, the values allowed, and which are required. It is not a file: it is built in memory from the
+// tables below whenever it is needed, so that it is
+//   - the output of Schema(), which assembles it from the tables;
+//   - an input of the validator, with the specification: every specification is checked against it before it is read,
+//     so that a wrong one stops with where and why ("/panels/0/series/1: unknown key 'colour'") and not halfway
+//     through a drawing;
+//   - what `phistrangeplot schema` prints, for whoever writes a specification, a person or a model.
+// A schema written by hand next to the code would be a second copy of the rules, and would drift from the reader: it
+// would let through what the reader cannot read, or refuse what it can. Built from the tables the reader dispatches
+// through, the two cannot disagree. For the same reason every key is named once (the constants below), for the schema,
+// the reader and the catalog of the files alike, so that none of them can speak of a key the others do not know.
 namespace PlotSpec
 {
 
@@ -113,6 +130,13 @@ inline constexpr std::pair<std::string_view, PlotDesigns::Key::Shows> kShowsName
 
 // A correction map is named by its title in words (IONames::CorrectionMapTitle) with '_' for the spaces: "efficiency",
 // "signal_loss", "window_efficiency", ... Derived from IONames, so that a new map is nameable without a line here.
+//
+// The table is a static const built by a lambda called at once ([] { ... }()), here and in FactNames: a const must be
+// complete when it is initialised, and an initialiser is one expression, while building the table takes several
+// statements; the lambda holds them and its result is the one expression. Being a local static, it is built once, at
+// the first call (thread-safe since C++11), and every later call returns the same table. A named builder function
+// would add a name used in one place; a non-const static filled on first use would stay modifiable and test for it at
+// every call.
 inline const std::vector<std::pair<std::string, IONames::CorrectionMap>>& Maps()
 {
   static const std::vector<std::pair<std::string, IONames::CorrectionMap>> table = [] {
@@ -130,6 +154,12 @@ inline const std::vector<std::pair<std::string, IONames::CorrectionMap>>& Maps()
 // A fact is named as PlotSeries names it (kFacts), or by the key of a series that gives it alone (the trend or the map
 // tell the kind; the purity key or the particle tell the species): what a person, or a model, writing a series calls
 // it. Not the numerator: a species ratio's species is the pair.
+//
+// The table is kFacts copied, then the four aliases appended: kind, species, dy, mult, binning, trend, map,
+// purity_key, particle, so that "color_by": "trend" and "color_by": "kind" do the same. Two names for one field is
+// what ResolveEnum allows (it returns the value of the first name that matches). Built and not written out, because
+// kFacts is where the five names live: written again here they would be a second copy, and C++20 has no simple way
+// to join two arrays at compile time (std::views::concat is C++26).
 inline const std::vector<std::pair<std::string_view, PlotSeries::Fact>>& FactNames()
 {
   static const std::vector<std::pair<std::string_view, PlotSeries::Fact>> names = [] {
@@ -148,6 +178,303 @@ inline const std::string kCtx = "PlotSpec";
 // The value of 'name' in one of the tables above, read under 'key': JsonConfig::ResolveEnum, whose message lists what
 // the table has.
 auto Resolve(const auto& table, std::string_view name, const char* key) { return JsonConfig::ResolveEnum(name, table, key, kCtx); }
+
+inline IONames::SpectrumBinning ReadBinning(const rapidjson::Value& node)
+{
+  return Resolve(kBinnings, JsonConfig::OptionalString(node, kBinning, kDefaultBinning, kCtx), kBinning);
+}
+
+// A side of a species ratio: one species, or a list of them summed (Lambda and AntiLambda), as the catalog's
+// species_ratios have it.
+inline std::vector<std::string> ReadSide(const rapidjson::Value& node, const char* key)
+{
+  const rapidjson::Value& side = JsonConfig::RequireMember(node, key, kCtx);
+  if (side.IsString())
+    return {side.GetString()};
+  std::vector<std::string> species;
+  for (const auto& each : JsonConfig::ToArray(side, key, kCtx))
+    species.push_back(JsonConfig::ToString(each, key, kCtx));
+  return species;
+}
+
+// -----------------------------------------------------------------------------
+// The schema, built from the tables
+// -----------------------------------------------------------------------------
+// Names as the entries of a JSON "enum": each in quotes, separated by commas, for the caller to put in brackets.
+// EnumList(kBinnings | std::views::keys) is
+//   "analysis", "source"
+// and {"enum": [{}]} around it gives {"enum": ["analysis", "source"]}. The values the schema allows are generated from
+// the table the reader resolves through, so an entry added to a table appears in the schema and in the "Available:"
+// message alike. 'names' is any range of what converts to a string_view (the keys of a table, an array of names);
+// taken by forwarding reference, so that a named table and a temporary view are both taken without a copy. No
+// escaping: the names are constants of this code with no quote or backslash, and Schema() parses the text it builds,
+// so a name that broke the JSON would stop it there.
+template <class Names>
+std::string EnumList(Names&& names)
+{
+  return Logger::Join(names | std::views::transform([](std::string_view n) { return std::format("\"{}\"", n); }));
+}
+
+// A key of a form and the schema of its value, as JSON text: the brick the schema is built of. Every form (a series, a
+// panel, a design) is a list of these, which ObjectSchema assembles into an object of the schema. For example
+//   {kPurityKey, R"({"type": "string"})"}
+// becomes "purity_key": {"type": "string"} among the object's properties.
+struct KeySchema {
+  const char* name;
+  std::string schema;
+};
+// A key whose schema is written once, in the definitions, under its own name: what two forms that take the key share.
+// Ref(kMult) is {"mult", R"({"$ref": "#/definitions/mult"})"}: the rule of mult (an interval, a list of them, or "all")
+// is in one place, though the spectrum, the purity and the correction map all take it.
+inline KeySchema Ref(const char* name) { return {name, std::format(R"({{"$ref": "#/definitions/{}"}})", name)}; }
+inline std::vector<KeySchema> Refs(const std::vector<KeySchema>& keys)
+{
+  std::vector<KeySchema> refs;
+  for (const KeySchema& k : keys)
+    refs.push_back(Ref(k.name));
+  return refs;
+}
+inline std::vector<KeySchema> Joined(std::vector<KeySchema> a, const std::vector<KeySchema>& b)
+{
+  a.insert(a.end(), b.begin(), b.end());
+  return a;
+}
+inline const std::string kRangeSchema = R"({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2})";
+inline const std::string kStringSchema = R"({"type": "string"})";
+
+// An object of the schema: the keys it takes, the ones it requires, and the keys that need others ("dependencies").
+// Any other key is refused (additionalProperties), so that a misspelled optional key stops instead of being skipped.
+// ObjectSchema({{kFile, kStringSchema}, Ref(kBinning)}, {kFile}) is
+//   {"type": "object", "additionalProperties": false, "required": ["file"],
+//    "properties": {"file": {"type": "string"}, "binning": {"$ref": "#/definitions/binning"}}}
+inline std::string ObjectSchema(const std::vector<KeySchema>& keys, const std::vector<std::string_view>& required,
+                                const std::vector<std::pair<const char*, const char*>>& dependencies = {})
+{
+  // A key required, or named by a dependency, must be one the object takes: otherwise the schema would demand a key
+  // that additionalProperties refuses, no specification could pass, and nothing would say why until one was written.
+  // Checked here, so that it stops the first time the schema is built, whatever the specification.
+  auto requireTaken = [&](std::string_view name, std::string_view as) {
+    if (std::ranges::none_of(keys, [&](const KeySchema& k) { return name == k.name; }))
+      throw std::logic_error(std::format("[FATAL] PlotSpec: the schema of an object names '{}' {} but does not take it (it takes {}).", name, as,
+                                         Logger::Join(keys | std::views::transform([](const KeySchema& k) { return std::string_view(k.name); }))));
+  };
+  for (std::string_view name : required)
+    requireTaken(name, "as required");
+  for (const auto& [key, needed] : dependencies) {
+    requireTaken(key, "in a dependency");
+    requireTaken(needed, "in a dependency");
+  }
+  std::string properties;
+  for (const KeySchema& k : keys)
+    properties += std::format("{}\"{}\": {}", properties.empty() ? "" : ", ", k.name, k.schema);
+  std::string needs;
+  for (const auto& [key, needed] : dependencies)
+    needs += std::format("{}\"{}\": [\"{}\"]", needs.empty() ? "" : ", ", key, needed);
+  return std::format(R"({{"type": "object", "additionalProperties": false, "required": [{}], "properties": {{{}}}{}}})", EnumList(required),
+                     properties, needs.empty() ? "" : std::format(R"(, "dependencies": {{{}}})", needs));
+}
+
+// One form of a oneOf: the object with a discriminating key of one value first ("of" for a series, "design" for a
+// plot), required.
+//
+// A form is one of the shapes an object may take: an object that can be of several kinds, each with keys of its own,
+// has one form per kind. A series is one of five, told apart by "of":
+//   spectrum        species, dy, mult, extended
+//   trend           species, dy, trend
+//   species_ratio   numerator, denominator, dy, trend
+//   purity          purity_key, mult, binning
+//   correction_map  particle, map, mult, binning
+// and a plot one of its designs, told apart by "design" (DesignForms). In C++ terms the object is a std::variant, a
+// form one of its alternatives, and the discriminating key the tag that says which one is held; in JSON Schema it is
+// a oneOf, which an object passes when it matches exactly one of the forms listed. The discriminator's value is an
+// enum of one value, which is what "must be exactly this" is in draft 04 ("const" came later); a form's description
+// goes on it, next to the value whoever writes a specification has to choose.
+//
+// 'required' is taken by value, unlike 'keys', because the discriminator is added to it here; the caller's list (the
+// form's own, in SeriesForms) stays as it is.
+inline std::string Form(const char* discriminator, std::string_view value, std::string_view description, const std::vector<KeySchema>& keys,
+                        std::vector<std::string_view> required, const std::vector<std::pair<const char*, const char*>>& dependencies = {})
+{
+  std::vector<KeySchema> entries{{discriminator, std::format(R"({{"enum": ["{}"], "description": "{}"}})", value, description)}};
+  entries.insert(entries.end(), keys.begin(), keys.end());
+  required.insert(required.begin(), discriminator);
+  return "\n    " + ObjectSchema(entries, required, dependencies);
+}
+
+// The keys written once in the definitions, by their names: those of a series, of a panel, of the look by fact, of the
+// frame, and of a ratio. Where a key has a default, the description gives it from the struct that holds it.
+inline std::vector<KeySchema> SeriesValueKeys()
+{
+  return {
+    {kFile, R"({"type": "string", "description": "A file the framework wrote."})"},
+    {kScheme, R"({"type": "string", "description": "The binning_name; the only one in the file when absent."})"},
+    {kSection, R"({"type": "string", "description": "Extract1D or Extract2D; the only one in the file when absent."})"},
+    {kLabel, R"({"type": "string", "description": "The legend's text; written from what the series is when absent; given to a set, what its series share, each adding what tells it apart."})"},
+    {kColor, R"({"type": "integer", "description": "A ROOT colour number."})"},
+    {kMarker, R"({"type": "integer", "description": "A ROOT marker style."})"},
+    {kMarkerSize, R"({"type": "number"})"},
+    {kDy, std::format(R"({{"oneOf": [{{"type": "number"}}, {{"type": "array", "items": {{"type": "number"}}, "minItems": 1}}, {{"enum": ["{}"]}}], "description": "The |Delta y| limit, one the file holds (two decimals); a list of them, or \"{}\" for every one, makes one series each."}})",
+                      kAll, kAll)},
+    {kMult, std::format(R"({{"oneOf": [{0}, {{"type": "array", "items": {0}, "minItems": 1}}, {{"enum": ["{1}"]}}], "description": "A multiplicity class, low and high edge in percent, as the file's binning has it, or, for a purity or a correction map, the union of the classes (its interval, the catalog's {2}); a list of them, or \"{1}\" for every class, makes one series each."}})",
+                        kRangeSchema, kAll, kMultUnion)},
+    {kBinning, std::format(R"({{"enum": [{}], "description": "The pT binning; {} when absent."}})", EnumList(kBinnings | std::views::keys), kDefaultBinning)},
+  };
+}
+
+inline std::vector<KeySchema> PanelValueKeys()
+{
+  const PlotDesigns::Panel panel;
+  return {
+    {kTitle, R"({"type": "string", "description": "Written in the top left corner of the pad."})"},
+    {kXTitle, kStringSchema},
+    {kYTitle, kStringSchema},
+    {kLogY, R"({"type": "boolean"})"},
+    {kZeroBaseline, std::format(R"({{"type": "boolean", "description": "The automatic Y range starts at 0; {} when absent."}})", panel.zeroBaseline)},
+    {kHeadroom, std::format(R"({{"type": "number", "minimum": 0, "description": "Room above the data, a fraction of their span; {} when absent."}})", panel.headroom)},
+    {kLegend, std::format(R"({{"type": "boolean", "description": "The legend written from what the series are; {} when absent."}})", panel.legend)},
+    {kLegendHeader, R"({"type": "string", "description": "The legend's header, in place of what the series share."})"},
+    {kKeys, R"({"type": "array", "items": {"$ref": "#/definitions/form_key"}, "description": "Legends of the look: what the colour or the filling stands for, by the fact it was taken from."})"},
+    {kNotes, R"({"type": "array", "items": {"type": "string"}, "description": "Lines of text under the title."})"},
+  };
+}
+
+// The look by fact: one value, one look, over every series of the design (all its panels).
+inline std::vector<KeySchema> LookValueKeys()
+{
+  const std::string fact = R"({"$ref": "#/definitions/form_fact"})";
+  return {
+    {kColorBy, fact},
+    {kShapeBy, fact},
+    {kFillBy, fact},
+    {kColors, R"({"type": "array", "items": {"type": "integer"}, "minItems": 1, "description": "The ROOT colours color_by gives the values, in order, one per value."})"},
+  };
+}
+
+inline std::vector<KeySchema> FrameValueKeys()
+{
+  const PlotDesigns::Frame frame;
+  return {
+    {kLegendBox, R"({"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "x1, y1, x2, y2 of the legend, fractions of the pad."})"},
+    {kLegendColumns, R"({"type": "integer", "minimum": 1})"},
+    {kWidth, std::format(R"({{"type": "integer", "minimum": 200, "description": "Pixels; {} when absent."}})", frame.width)},
+    {kHeight, std::format(R"({{"type": "integer", "minimum": 200, "description": "Pixels; {} when absent."}})", frame.height)},
+    {kTextPx, std::format(R"({{"type": "integer", "minimum": 8, "description": "Size of the text in pixels; {} when absent."}})", frame.textPx)},
+    {kDrawOption, std::format(R"({{"enum": [{}], "description": "E1 error bars with ends, E without, P markers only; {} when absent."}})",
+                              EnumList(kDrawOptions), frame.drawOption)},
+  };
+}
+
+inline std::vector<KeySchema> RatioValueKeys()
+{
+  return {
+    {kDivideOption, std::format(R"({{"enum": [{}], "description": "\"\" for independent samples, \"B\" when the numerator is a subset of the denominator (a closure)."}})",
+                                EnumList(kDivideOptions))},
+    {kRatioRange, kRangeSchema},
+    {kRatioTitle, std::format(R"({{"type": "string", "description": "The ratio pad's Y title; \"{}\" when absent."}})", PlotDesigns::RatioPad{}.title)},
+    {kRatioGrid, R"({"type": "boolean", "description": "The ratio pad's horizontal grid, a dotted line at each labelled value; none when absent."})"},
+    {kYRange, kRangeSchema},
+  };
+}
+
+inline std::vector<KeySchema> SharedKeys()
+{
+  std::vector<KeySchema> keys = SeriesValueKeys();
+  for (const auto& more : {PanelValueKeys(), LookValueKeys(), FrameValueKeys(), RatioValueKeys()})
+    keys.insert(keys.end(), more.begin(), more.end());
+  return keys;
+}
+
+// What finds the series of one form: from the series' object in the spec (for the keys of its own form), its file,
+// where in it (scheme and section, empty when not given), and the one |dy| and the one class of the series when its
+// form has them, empty when it has not (a purity has no |dy|, a trend no class). A spec may give a set of either
+// ([1.0, 0.5] or "all"); the reader resolves the set and calls this once per value, so it always gets one.
+// A pointer to a function, not a std::function: every form's reader is a lambda that captures nothing, which converts
+// to this pointer by itself, so there is no state to carry and nothing to allocate. An argument a form does not use is
+// left unnamed in its lambda.
+using Read = PlotSeries::Series (*)(const rapidjson::Value&, const std::string& file, const PlotSeries::Where& where, std::optional<double> dy,
+                                    std::optional<PlotSeries::Range> mult);
+
+// A form of series: its schema and how it is found, in one table, so that a form the schema lets through is one the
+// reader finds. The reader finds the row by its 'of' and calls its 'read' (form->read(object, file, where, dy, mult)):
+// each form carries its own way to be read, and no switch on the form is needed.
+struct SeriesForm {
+  std::string_view of;
+  PlotSeries::FileKind reads; // the kind of file it is found in
+  std::string_view description;
+  std::vector<KeySchema> keys;
+  std::vector<std::string_view> required;
+  Read read;
+};
+
+inline const std::vector<SeriesForm>& SeriesForms()
+{
+  using namespace PlotSeries;
+  using JsonConfig::RequireString;
+  // A side of a species ratio, ReadSide's two spellings.
+  const std::string side = R"({"oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}, "minItems": 1}], "description": "A species, or a list of them summed, as the catalog's species_ratios have it."})";
+  static const std::vector<SeriesForm> forms = {
+    {"spectrum", FileKind::Spectra, "The pT spectrum of an associated species in one multiplicity class; with extended, the same extended to pT = 0 with its fitted curve.", {{kSpecies, kStringSchema}, Ref(kDy), Ref(kMult), Ref(kSection), {kExtended, R"({"type": "boolean"})"}}, {kSpecies, kDy, kMult}, [](const rapidjson::Value& s, const std::string& file, const Where& where, std::optional<double> dy, std::optional<Range> mult) {
+       const SpectrumKind kind = JsonConfig::OptionalBool(s, kExtended, false, kCtx) ? SpectrumKind::Extended : SpectrumKind::Measured;
+       return Spectrum(file, RequireString(s, kSpecies, kCtx), *dy, *mult, kind, where);
+     }},
+    {"trend", FileKind::Spectra, "The yield of a species against multiplicity: measured, extrapolated to pT = 0, or the one over the other.", {{kSpecies, kStringSchema}, Ref(kDy), {kTrend, std::format(R"({{"enum": [{}]}})", EnumList(kTrendKinds | std::views::keys))}, Ref(kSection)}, {kSpecies, kDy, kTrend}, [](const rapidjson::Value& s, const std::string& file, const Where& where, std::optional<double> dy, std::optional<Range>) {
+       return Trend(file, RequireString(s, kSpecies, kCtx), *dy, Resolve(kTrendKinds, RequireString(s, kTrend, kCtx), kTrend), where);
+     }},
+    // A species ratio is measured or extrapolated, the first two kinds of a trend.
+    {"species_ratio", FileKind::Spectra, "The ratio of two species' yields against multiplicity, as the correlation task wrote it.", {{kNumerator, side}, {kDenominator, side}, Ref(kDy), {kTrend, std::format(R"({{"enum": [{}]}})", EnumList(std::span(kTrendKinds).first(2) | std::views::keys))}, Ref(kSection)}, {kNumerator, kDenominator, kDy, kTrend}, [](const rapidjson::Value& s, const std::string& file, const Where& where, std::optional<double> dy, std::optional<Range>) {
+       return SpeciesRatio(file, ReadSide(s, kNumerator), ReadSide(s, kDenominator), *dy,
+                           Resolve(kTrendKinds, RequireString(s, kTrend, kCtx), kTrend), where);
+     }},
+    {"purity", FileKind::Purity, "The purity S/(S+B) of a purity key against pT, in one multiplicity class or in the union of the classes.", {{kPurityKey, kStringSchema}, Ref(kMult), Ref(kBinning)}, {kPurityKey, kMult}, [](const rapidjson::Value& s, const std::string& file, const Where& where, std::optional<double>, std::optional<Range> mult) {
+       return Purity(file, RequireString(s, kPurityKey, kCtx), *mult, ReadBinning(s), where.scheme);
+     }},
+    {"correction_map", FileKind::Corrections, "A correction map of a particle against pT, in one multiplicity class or in the union of the classes.", {{kParticle, kStringSchema}, {kMap, std::format(R"({{"enum": [{}]}})", EnumList(Maps() | std::views::keys))}, Ref(kMult), Ref(kBinning)}, {kParticle, kMap, kMult}, [](const rapidjson::Value& s, const std::string& file, const Where& where, std::optional<double>, std::optional<Range> mult) {
+       return CorrectionMap(file, RequireString(s, kParticle, kCtx), Resolve(Maps(), RequireString(s, kMap, kCtx), kMap), *mult,
+                            ReadBinning(s), where.scheme);
+     }},
+  };
+  return forms;
+}
+
+// The keys of a panel: its series, at least 'minSeries' of them, and the panel's own keys; 'withYRange' is false where
+// the range is the design's (joined pads).
+inline std::vector<KeySchema> PanelKeys(int minSeries, bool withYRange)
+{
+  std::vector<KeySchema> keys = {
+    {kSeries, std::format(R"({{"type": "array", "minItems": {}, "items": {{"$ref": "#/definitions/form_series"}}, "description": "What is drawn, each found by what it is in a file the framework wrote."}})",
+                          minSeries)}};
+  keys = Joined(keys, Refs(PanelValueKeys()));
+  if (withYRange)
+    keys.push_back(Ref(kYRange));
+  return keys;
+}
+
+// The structural definitions (prefixed with form_, so that no key's name can take their place), each referred to by
+// its name.
+inline std::vector<std::pair<std::string, std::string>> FormDefinitions()
+{
+  std::string forms;
+  for (const SeriesForm& f : SeriesForms()) {
+    std::vector<std::string_view> required{kFile};
+    required.insert(required.end(), f.required.begin(), f.required.end());
+    forms += (forms.empty() ? "" : ",") + Form(kOf, f.of, f.description, Joined({Ref(kFile), Ref(kScheme), Ref(kLabel), Ref(kColor), Ref(kMarker), Ref(kMarkerSize)}, f.keys), required);
+  }
+  return {
+    {"form_series", std::format(R"({{"oneOf": [{}]}})", forms)},
+    {"form_panel", ObjectSchema(PanelKeys(1, true), {kSeries})},
+    {"form_joined_panel", ObjectSchema(PanelKeys(1, false), {kSeries})},
+    // An object of a file the framework did not write (a preliminary): by its path, only its X axis checked.
+    {"form_object", ObjectSchema({Ref(kFile), {kPath, R"({"type": "string", "description": "The object's path in the file."})"}, Ref(kLabel), Ref(kColor), Ref(kMarker), Ref(kMarkerSize)},
+                                 {kFile, kPath})},
+    {"form_fact", std::format(R"({{"enum": [{}]}})", EnumList(FactNames() | std::views::keys))},
+    {"form_key", ObjectSchema({{kFact, R"({"$ref": "#/definitions/form_fact"})"},
+                               {kShows, std::format(R"({{"enum": [{}]}})", EnumList(kShowsNames | std::views::keys))},
+                               {kBox, R"({"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "x1, y1, x2, y2, fractions of the pad."})"},
+                               {kColumns, R"({"type": "integer", "minimum": 1})"},
+                               {kLabels, R"({"type": "array", "items": {"type": "string"}, "description": "The words of the entries, one per value of the fact in the order the pad's series bring them; what tells the values apart when absent."})"}},
+                              {kFact, kShows, kBox})},
+  };
+}
 } // namespace Detail
 
 } // namespace PlotSpec
