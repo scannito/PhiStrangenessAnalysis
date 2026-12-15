@@ -8,12 +8,16 @@
 
 #include "TCanvas.h"
 #include "TFile.h"
+#include "TKey.h"
 #include "TLegend.h"
 
 #include <algorithm>
 #include <concepts>
+#include <filesystem>
 #include <format>
 #include <iterator>
+#include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -349,6 +353,63 @@ inline void WriteInto(const std::string& fileName, const std::string& owner, con
   auto file = RootIO::OpenOrThrow(fileName, "UPDATE", owner);
   summaries.WriteAll(file.get());
   file->Close();
+}
+
+namespace Detail
+{
+// The names of the canvases in 'dir' and below it.
+inline void CanvasNames(TDirectory* dir, std::vector<std::string>& names)
+{
+  for (TObject* object : *dir->GetListOfKeys()) {
+    auto* key = static_cast<TKey*>(object);
+    if (std::string_view(key->GetClassName()) == "TCanvas")
+      names.emplace_back(key->GetName());
+    else if (TDirectory* sub = dir->GetDirectory(key->GetName()))
+      CanvasNames(sub, names);
+  }
+}
+} // namespace Detail
+
+// The summaries drawn on 'canvases' from 'fileName' (at 'where', resolved), kept with no task, in '<outDir>/<name>/',
+// where <name> is the file's stem with the scheme and the section: each canvas as '<canvas name>.pdf' and '.png', and
+// all of them in '<name>.root' at the paths the task gives them, with the command, the input file (its canonical path)
+// and its provenance (PlotSeries::OpenPlotFile).
+// The directory is that of one input, which its .root records: saved again from the same file, the images the previous
+// save wrote (its canvases) are removed first, so that the directory holds the current summaries and only them, a
+// canvas the file no longer has included; asked of another file with the same stem, it stops, rather than mix the two.
+// A file there that is not a plot written here is refused by OpenPlotFile. Nothing else in the directory is touched.
+inline void Save(const CanvasManager& canvases, const std::string& fileName, const PlotSeries::Where& where, const std::string& outDir,
+                 const std::string& recipe)
+{
+  std::string name = std::format("{}_{}", std::filesystem::path(fileName).stem().string(), where.scheme);
+  if (!where.section.empty())
+    name += "_" + where.section;
+  const std::string dir = std::format("{}/{}", outDir, name);
+  const std::string rootName = std::format("{}/{}.root", dir, name);
+  const std::string input = PlotSeries::Detail::Canonical(fileName);
+
+  std::vector<std::string> previous;
+  if (std::filesystem::exists(rootName)) {
+    std::unique_ptr<TFile> existing(TFile::Open(rootName.c_str(), "READ"));
+    const std::map<std::string, std::string> facts = existing ? RootIO::ReadProvenance(existing.get(), PlotSeries::kPlotOwner) : std::map<std::string, std::string>{};
+    if (!facts.empty()) {
+      if (const auto from = facts.find("input"); from == facts.end() || from->second != input)
+        throw std::runtime_error(std::format("[FATAL] PlotSummaries::Save: '{}' holds the summaries of '{}', not of '{}'; choose another --out.", dir,
+                                             from == facts.end() ? "a file it does not record" : from->second, input));
+      Detail::CanvasNames(existing.get(), previous);
+    }
+  }
+
+  RootIO::CreateDirectoriesOrThrow(dir, "PlotSummaries::Save");
+  std::unique_ptr<TFile> out = PlotSeries::OpenPlotFile(rootName, recipe, "PlotSummaries::Save", {{"input", input}});
+  for (const std::string& canvas : previous)
+    for (const std::string& format : PlotSeries::kPlotFormats)
+      std::filesystem::remove(std::format("{}/{}.{}", dir, canvas, format));
+  for (const std::string& format : PlotSeries::kPlotFormats)
+    canvases.ExportAll(dir, format);
+  canvases.WriteAll(out.get());
+  PlotSeries::CopyInputProvenance(out.get(), fileName, where.scheme, "input");
+  out->Close();
 }
 
 } // namespace PlotSummaries

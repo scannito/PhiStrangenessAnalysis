@@ -48,3 +48,12 @@ target_link_libraries(phistrangeanalysis PRIVATE
   ROOT::Core ROOT::RIO ROOT::Hist ROOT::Tree ROOT::Physics ROOT::Matrix
   ROOT::Graf ROOT::Gpad ROOT::RooFit ROOT::RooFitCore
 )
+
+# The plots command (Codes/phistrangeplot.cpp).
+add_executable(phistrangeplot Codes/phistrangeplot.cpp)
+target_include_directories(phistrangeplot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Codes)
+# Rebuilt when any header changes, not only those it includes: the fingerprint it records covers them all, and it
+# refuses to run older than any of them (phistrangeplot.cpp, Stale).
+file(GLOB PHISTRANGE_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Codes/*.h)
+set_source_files_properties(Codes/phistrangeplot.cpp PROPERTIES OBJECT_DEPENDS "${PHISTRANGE_HEADERS}")
+target_link_libraries(phistrangeplot PRIVATE ROOT::Core ROOT::RIO ROOT::Hist ROOT::Tree ROOT::Gpad ROOT::Graf)
