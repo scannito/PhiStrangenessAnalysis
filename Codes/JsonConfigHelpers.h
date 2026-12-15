@@ -296,9 +296,9 @@ inline double OptionalDouble(const rapidjson::Value& node, const char* key, doub
 // Split from the reading below so that a caller who needs the name as well - to
 // record it, to log it - gets it from the read and does not have to ask twice.
 
-template <typename E>
-inline E ResolveEnum(std::string_view requested, std::initializer_list<std::pair<std::string_view, E>> options,
-                     std::string_view key, std::string_view errCtx)
+// 'options' is any range of (name, value) pairs: an initializer list, a table.
+template <typename Options>
+inline auto ResolveEnum(std::string_view requested, const Options& options, std::string_view key, std::string_view errCtx)
 {
   for (const auto& [name, value] : options)
     if (name == requested)
@@ -315,7 +315,7 @@ template <typename E>
 inline E OptionalEnum(const rapidjson::Value& node, const char* key, std::string_view defaultName,
                       std::initializer_list<std::pair<std::string_view, E>> options, std::string_view errCtx)
 {
-  return ResolveEnum<E>(OptionalString(node, key, std::string(defaultName), errCtx), options, key, errCtx);
+  return ResolveEnum(OptionalString(node, key, std::string(defaultName), errCtx), options, key, errCtx);
 }
 
 // The same with no default: for a choice that changes the numbers (CLAUDE.md, Configuration).
@@ -323,7 +323,7 @@ template <typename E>
 inline E RequireEnum(const rapidjson::Value& node, const char* key,
                      std::initializer_list<std::pair<std::string_view, E>> options, std::string_view errCtx)
 {
-  return ResolveEnum<E>(RequireString(node, key, errCtx), options, key, errCtx);
+  return ResolveEnum(RequireString(node, key, errCtx), options, key, errCtx);
 }
 
 // ---------------------------------------------------------------------------
