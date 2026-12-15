@@ -8,6 +8,7 @@
 
 #include "TCanvas.h"
 #include "TFile.h"
+#include "TLegend.h"
 
 #include <algorithm>
 #include <concepts>
@@ -132,6 +133,14 @@ std::vector<PlotSeries::Series> Each(const std::vector<Value>& values, Find find
   return series;
 }
 
+// One series per multiplicity class, in the colour of the class: for what the task writes per class only (the spectra,
+// whose union nobody computes).
+template <FindsSeries<AnalysisStructures::Range> Find>
+std::vector<PlotSeries::Series> ByClass(const std::string& fileName, const std::string& scheme, Find find, Presence presence)
+{
+  return Each(PlotSeries::Intervals(PlotSeries::MultEdges(fileName, scheme)), find, [](int i) { return CanvasManager::ClassColor(i); }, presence);
+}
+
 // One series per multiplicity class, in the colour of the class, then the union of the classes in black, as present as
 // the classes are ('presence'): the binnings the task wrote (BinningUtils::ClassesAndUnion), so with a single class the
 // class alone, which is the union under the same name.
@@ -226,6 +235,85 @@ inline void DataCorrections(CanvasManager& canvases, const std::string& fileName
   }
 }
 
+// The correlation task's summaries of one section, for each species the section holds:
+// - its spectra per |dy|, the classes on a log scale; where it was extrapolated, the same extended to pT = 0, each with
+//   its fitted curves, which travel with the spectrum in the file (the measured canvas starts at the first measured
+//   bin, so the region the extrapolation is about, a third of the yield, is the part it cannot show);
+// - its yield trends against multiplicity, the |dy| limits in the colours of the variants: measured, and where it was
+//   extrapolated the extrapolated ones and the one over the other.
+// Then the species ratios the section records, per |dy| the measured one open and the extrapolated one filled, with
+// their legend, titled by their label (the Y title of the ratio).
+inline void Correlations(CanvasManager& canvases, const std::string& fileName, const std::string& scheme, const std::string& section)
+{
+  using Detail::Presence;
+  using IONames::SpectrumKind;
+  using IONames::TrendKind;
+  const PlotSeries::Where where{scheme, section};
+  const std::vector<double> deltaYLimits = PlotSeries::DeltaYLimits(fileName, where);
+  // One series per |dy| limit, in the colour of its variant
+  auto byDeltaY = [&](auto find, Presence presence) {
+    return Detail::Each(deltaYLimits, find, [](int i) { return CanvasManager::VariantColor(i); }, presence);
+  };
+
+  for (const std::string& species : PlotSeries::SpeciesIn(fileName, where)) {
+    const std::vector<std::string> spectraPath = IONames::SpectraPath(scheme, section, species);
+    for (double dy : deltaYLimits) {
+      const std::string dyText = BinningUtils::FormatDeltaY(dy);
+      auto spectra = [&](SpectrumKind kind, Presence presence) {
+        return Detail::ByClass(
+          fileName, scheme, [&](const AnalysisStructures::Range& mult) { return PlotSeries::Spectrum(fileName, species, dy, mult, kind, where); },
+          presence);
+      };
+      Detail::DrawSummary(canvases, IONames::SpectraCanvas(species, dy), std::format("Spectra {} |#Delta y| < {}", species, dyText), spectraPath,
+                          spectra(SpectrumKind::Measured, Presence::Required), true);
+      if (const std::vector<PlotSeries::Series> extended = spectra(SpectrumKind::Extended, Presence::IfProduced); !extended.empty())
+        Detail::DrawSummary(canvases, IONames::SpectraExtrapCanvas(species, dy), std::format("Spectra with extrapolation {} |#Delta y| < {}", species, dyText),
+                            spectraPath, extended, true);
+    }
+
+    const std::vector<std::string> trendsPath = IONames::TrendsPath(scheme, section, species);
+    auto trends = [&](TrendKind kind, Presence presence) {
+      return byDeltaY([&](double dy) { return PlotSeries::Trend(fileName, species, dy, kind, where); }, presence);
+    };
+    Detail::DrawSummary(canvases, IONames::TrendCanvas(species), "Measured Yield Trend", trendsPath, trends(TrendKind::Measured, Presence::Required));
+    if (const std::vector<PlotSeries::Series> extrapolated = trends(TrendKind::Extrapolated, Presence::IfProduced); !extrapolated.empty()) {
+      Detail::DrawSummary(canvases, IONames::TrendExtrapCanvas(species), "Extrapolated Yield Trend", trendsPath, extrapolated);
+      Detail::DrawSummary(canvases, IONames::TrendExtrapOverMeasCanvas(species), "Extrap / Measured Ratio", trendsPath,
+                          trends(TrendKind::ExtrapOverMeas, Presence::Required));
+    }
+  }
+
+  for (const auto& [num, den] : PlotSeries::SpeciesRatios(fileName, where)) {
+    auto ratios = [&](TrendKind kind, Presence presence) {
+      return byDeltaY([&](double dy) { return PlotSeries::SpeciesRatio(fileName, num, den, dy, kind, where); }, presence);
+    };
+    const std::vector<PlotSeries::Series> measured = ratios(TrendKind::Measured, Presence::Required);
+    const std::vector<PlotSeries::Series> extrapolated = ratios(TrendKind::Extrapolated, Presence::IfProduced);
+    // Per |dy|, the measured ratio (open) and then the extrapolated one (filled), in the order the legend lists them
+    const auto [filled, open] = PlotSeries::kShapes[0];
+    std::vector<PlotSeries::Series> series;
+    std::vector<std::string> labels;
+    for (std::size_t yIdx = 0; yIdx < deltaYLimits.size(); ++yIdx) {
+      const std::string dyText = BinningUtils::FormatDeltaY(deltaYLimits[yIdx]);
+      series.push_back(measured[yIdx]);
+      series.back().look.marker = open;
+      labels.push_back(std::format("Meas. |#Delta y| < {}", dyText));
+      if (!extrapolated.empty()) {
+        series.push_back(extrapolated[yIdx]);
+        series.back().look.marker = filled;
+        labels.push_back(std::format("Extrap. |#Delta y| < {}", dyText));
+      }
+    }
+    const std::vector<TH1*> drawn = Detail::DrawSummary(canvases, IONames::ParticleRatioCanvas(IONames::RatioSide(num), IONames::RatioSide(den)),
+                                                        std::format("Ratio Mult Trend {}", PlotSeries::SpeciesRatioLabel(fileName, num, den, where)),
+                                                        IONames::RatiosPath(scheme, section), series);
+    TLegend* legend = CanvasManager::CreateLegend(0.7, 0.7, 0.9, 0.9, 2);
+    for (std::size_t i = 0; i < drawn.size(); ++i)
+      legend->AddEntry(drawn[i], labels[i].c_str(), "p");
+    legend->Draw("SAME");
+  }
+}
+
 // Every summary of a file, whichever task wrote it (PlotSeries::KindOf), at 'where' (PlotSeries::Resolve: an empty
 // scheme or section is the only one the file has). Returns where they were drawn from, resolved.
 inline PlotSeries::Where OfFile(CanvasManager& canvases, const std::string& fileName, const PlotSeries::Where& where)
@@ -240,8 +328,13 @@ inline PlotSeries::Where OfFile(CanvasManager& canvases, const std::string& file
       DataCorrections(canvases, fileName, at.scheme);
       break;
     case PlotSeries::FileKind::Spectra:
+      Correlations(canvases, fileName, at.scheme, at.section);
+      break;
     case PlotSeries::FileKind::PhiFits:
-      throw std::runtime_error(std::format("[FATAL] PlotSummaries: no summaries of a {} file ('{}').", PlotSeries::Name(kind), fileName));
+      throw std::runtime_error(std::format(
+        "[FATAL] PlotSummaries: '{}' is the phi fit file, whose task draws no summary (its fits: "
+        "PlotDesigns::FitGrid).",
+        fileName));
   }
   return at;
 }
