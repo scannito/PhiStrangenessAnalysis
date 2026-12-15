@@ -30,13 +30,16 @@ PR #6332 is merged that ROOT is built alone in `~/alice/sw640`:
   it, so one that nobody has run since it was edited can hide errors until then (see
   *Cling constraints*).
 - **Compiled** is the real compiler. Use it after changing headers: it checks every
-  line, not just the ones a run happens to reach. The script asks CMake whether the
-  binary is stale and rebuilds only if it is, then runs it. If the ROOT in the
-  environment is not the one `build/` was configured with, it recreates `build/`
-  first, which CMake would not do on its own. The build output goes to
-  `Logs/build.log` and the screen gets one line; if the build fails it is shown and
-  the analysis is not launched. To build without running:
-  `cmake -B build -S . && cmake --build build`.
+  line, not just the ones a run happens to reach. The script builds through
+  `Codes/build.sh`, which asks CMake whether the binary is stale and rebuilds only if
+  it is. If the ROOT in the environment is not the one `build/` was configured with,
+  it recreates `build/` first, which CMake would not do on its own. Two builds wait for
+  each other, and a build of the analysis binary stops while a run, compiled or
+  interpreted, is going on in the checkout (`Codes/lock.sh`). The build output goes to `Logs/build.log` and the
+  screen gets one line; if the build fails it is shown and the analysis is not
+  launched. To build without running: `Codes/build.sh`, or
+  `Codes/build.sh phistrangeplot` for one target. Not a bare `cmake --build`, which
+  does neither.
 
 **The two modes write to the same files.** Output paths come from the JSON, not from
 the mode, and so does `Logs/log_output_<config>.log`. Running one after the other

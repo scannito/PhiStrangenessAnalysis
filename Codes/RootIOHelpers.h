@@ -532,7 +532,7 @@ inline std::string ProvenanceDirName(std::string_view record)
 // added to the JSON tomorrow is recorded without touching the task), and the facts about the run itself.
 // 'configBlock' is that block already serialised (JsonConfig::Serialize), so that RootIO, which writes files,
 // does not depend on the format of the configuration. Documentation, not a check: see WriteProvenance.
-// The key of the time a file was produced in its provenance, which readers look up (PlotSeries::ReadCatalog).
+// The key of the time a file was produced in its provenance, which readers look up (PlotSeries::ProducedOf).
 inline const std::string kProvenanceProducedAt{"produced_at"};
 inline std::map<std::string, std::string> StartProvenance(std::string configBlock)
 {
@@ -542,22 +542,21 @@ inline std::map<std::string, std::string> StartProvenance(std::string configBloc
   return facts;
 }
 
-inline void WriteProvenance(TDirectory* base, const std::string& owner, const std::map<std::string, std::string>& facts,
-                            std::string_view record = {})
+// A set of named facts, one TNamed per fact in 'dir' (CLAUDE.md, Conventions): the provenance, and what was applied to
+// the spectra of a species (IONames::kAppliedDir).
+inline void WriteFacts(TDirectory* dir, const std::map<std::string, std::string>& facts)
 {
-  // MakePath throws if the directory cannot be created: that is the output file failing, and the results
-  // written beside the provenance are lost with it. "Provenance never throws" is about the facts recorded.
-  MakePath(base, {owner, Detail::ProvenanceDirName(record)})->cd();
+  dir->cd();
   for (const auto& [key, value] : facts) {
     TNamed entry(key.c_str(), value.c_str());
     entry.Write(key.c_str(), TObject::kOverwrite);
   }
 }
 
-inline std::map<std::string, std::string> ReadProvenance(TDirectory* base, const std::string& owner)
+// The facts of 'dir'; none when it is null.
+inline std::map<std::string, std::string> ReadFacts(TDirectory* dir)
 {
   std::map<std::string, std::string> facts;
-  TDirectory* dir = FindPath(base, {owner, Detail::kProvenanceDir});
   if (!dir || !dir->GetListOfKeys())
     return facts;
 
@@ -572,6 +571,33 @@ inline std::map<std::string, std::string> ReadProvenance(TDirectory* base, const
       facts[entry->GetName()] = entry->GetTitle();
   }
   return facts;
+}
+
+inline void WriteProvenance(TDirectory* base, const std::string& owner, const std::map<std::string, std::string>& facts,
+                            std::string_view record = {})
+{
+  // MakePath throws if the directory cannot be created: that is the output file failing, and the results
+  // written beside the provenance are lost with it. "Provenance never throws" is about the facts recorded.
+  WriteFacts(MakePath(base, {owner, Detail::ProvenanceDirName(record)}), facts);
+}
+
+inline std::map<std::string, std::string> ReadProvenance(TDirectory* base, const std::string& owner)
+{
+  return ReadFacts(FindPath(base, {owner, Detail::kProvenanceDir}));
+}
+
+// Whose provenance describes what is at 'path', a path that begins with 'top' (the binning_name of the task that wrote
+// it): the nearest above it, since each task writes its own at the top of what it owns, a correlation task its section
+// (from 15 December 2026) and every other task its binning_name. "" for a 'top' of "": a file with its provenance at
+// its top, or none.
+inline std::string ProvenanceOwner(TDirectory* base, const std::string& top, const std::string& path)
+{
+  if (top.empty())
+    return "";
+  for (std::string dir = path; dir.size() > top.size(); dir.resize(dir.rfind('/')))
+    if (!ReadProvenance(base, dir).empty())
+      return dir;
+  return top;
 }
 
 // The provenance of an input, copied next to a result made from it (a plot, PlotSeries::Save). An input may

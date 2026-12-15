@@ -38,6 +38,7 @@
 //   With --file, a specification (a checked example) is drawn from other files: the files it names, in the order they
 //   first appear, are replaced one for one by those given (PlotSpec::WithFiles), and the specification made so is the
 //   one described and kept as the recipe.
+// Every verb ends with the summary of the warnings, on the standard error (PlotDesigns::Run).
 // Exit codes: 0 done, 1 refused or failed, 2 wrong use, 3 not in the files (a scheme, a section, a record, an object).
 namespace
 {
@@ -137,7 +138,7 @@ int main(int argc, char* argv[])
   if (argc < 2)
     return Usage();
   if (const std::string changed = Stale(argv[0]); !changed.empty()) {
-    Logger::Error("[FATAL] phistrangeplot: Codes/{} changed after this binary was built; rebuild it: cmake --build build --target phistrangeplot", changed);
+    Logger::Error("[FATAL] phistrangeplot: Codes/{} changed after this binary was built; rebuild it: Codes/build.sh phistrangeplot", changed);
     return 1;
   }
   const std::string_view verb = argv[1];

@@ -360,7 +360,7 @@ inline void Save(const CanvasManager& canvases, const std::string& fileName, con
   for (const std::string& format : PlotSeries::kPlotFormats)
     canvases.ExportAll(dir, format);
   canvases.WriteAll(out.get());
-  PlotSeries::CopyInputProvenance(out.get(), fileName, where.scheme, "input");
+  PlotSeries::CopyInputProvenance(out.get(), fileName, where, "input");
   out->Close();
 }
 

@@ -26,35 +26,17 @@ echo "== the old ratio, remade (output/export.log)"
   || fail "$out/export.log" "the old macro"
 mv "$work/oldK0SPiRatio.root" "$out/"
 
-# The plot command, from the repository root, where the paths of the specification start. CMake rebuilds it only if a
-# file of Codes/ is newer than it (phistrangeplot refuses to run otherwise).
-echo "== phistrangeplot (output/build.log)"
-(cd "$repo" && cmake -B build -S . && cmake --build build --target phistrangeplot) > "$out/build.log" 2>&1 \
-  || { tail -20 "$out/build.log"; echo "[ERROR] phistrangeplot does not build: see $out/build.log"; exit 1; }
-
-# When and from which commit each 2024 file was produced: the comparison is only as current as they are. Read by
-# 'list', which also refuses a file written before the records (an output of the chain older than its current layout).
-echo "== the 2024 files"
-files=$(python3 -I -c '
-import json, sys
-print("\n".join(s["file"] for s in json.load(open(sys.argv[1]))["series"]))' "$spec")
-# shellcheck disable=SC2086 # one path per line, none with spaces (the specification names them)
-catalog=$(cd "$repo" && build/phistrangeplot list $files 2> "$out/list.log") || fail "$out/list.log" "phistrangeplot list"
-python3 -I -c '
-import json, sys
-for f in json.load(sys.stdin):
-    for s in f["schemes"]:
-        print("{} ({}): produced {}, commit {}".format(f["file"], s["scheme"], s["produced_at"], s["git_commit"]))' <<< "$catalog"
+# The plot command, rebuilt if a file of Codes/ is newer than it or ROOT changed (Codes/build.sh; phistrangeplot
+# refuses to run otherwise).
+"$repo/Codes/build.sh" phistrangeplot || exit 1
 
 # The plot (output/overlay.pdf, .png, .root, the specification and the inputs' provenance kept in the .root) and the
-# values it drew, bin by bin, the ratios included (output/overlay.txt). What each series is and where it comes from is
-# printed first, with what could not be checked: the preliminary is not a file of the framework and has no binning
-# stamp, so only the axes are compared, which the series' own warnings repeat once per pair; those are counted here,
-# and left in the log.
+# values it drew, bin by bin, the ratios included (output/overlay.txt). From the repository root, where the paths of
+# the specification start. On the screen: what each series is, where it comes from and when and from which commit
+# each 2024 file was produced (the comparison is only as current as they are), the summary of the warnings (the
+# preliminary is not a file of the framework and has no binning stamp: only the axes are compared), and the values.
 echo "== the plot (output/overlay.png) and its values (output/overlay.txt)"
 (cd "$repo" && build/phistrangeplot render "$spec" --out "$out/overlay" --table "$out/overlay.txt") > "$out/plot.log" 2>&1 \
   || fail "$out/plot.log" "phistrangeplot render"
-grep -v '^\[\|^Info in' "$out/plot.log" || true
-warnings=$(grep -c '^\[WARNING\]\|^\[ERROR\]\|^Error in\|^Warning in' "$out/plot.log" || true)
-[ "$warnings" -eq 0 ] || echo "   $warnings warning/error lines, in $out/plot.log"
+grep -v '^\[INFO\]\|^\[DEBUG\]\|^\[WARNING\]\|^Info in' "$out/plot.log" || true
 cat "$out/overlay.txt"

@@ -123,10 +123,19 @@ that rewording a legend does not rename a key of the saved specifications.
 ### Comparing and combining
 
 - `Compare(a, b)`: the stamps of the directories the two were read from (mult and ptPhi of the scheme, ptAssoc of each
-  species they share, `RootIO::CompareBinningStamps`) and their X axes. It only says: what differs, and what could not
-  be checked. `ComparedToFirst(series)` does it for a set.
+  species they share, `RootIO::CompareBinningStamps`), what was applied to the spectra of each species they share (every
+  fact of their `Applied` directories, by key, through every origin of a combined series, section 6), and their X
+  axes. It only says: what differs, what was
+  applied differently (`appliedDiffers`), and what could not be checked (a record absent from a file written before
+  it, a foreign file). `ComparedToFirst(series)` does it for a set.
 - `RequireOneQuantityOnX(series)`: a spectrum (pT) and a trend (multiplicity) on one plot, or in one ratio, stop.
-- `RequireCombinable(a, b)`: the X quantity, then `Compare`: a difference stops, a stamp not checked is warned.
+- `RequireCombinable(a, b)`: the X quantity, then `Compare`: a difference of binning stops; a stamp not checked, and
+  what was applied differently, are warned. The second is not stopped because a ratio of spectra with and without a
+  correction, or with two of its methods (`pi_tpc` and `pi_tof`), is how that correction is measured.
+- `RequireSameApplied(series)`: where a composition says that its series must not differ in what was applied to them
+  (a specification's `same_applied`), each against the first: a difference stops. For a comparison where a mix is never
+  meant (`OldComparison`: a mix would read the purity as a difference between the procedures). A record absent from a
+  file stays a warning.
 - The operations, a closed list: `Ratio(a, b, divideOption)` (the option stated, never guessed: `""` for independent
   samples, `"B"` when the numerator is a subset of the denominator), `Sum(a, b)`, `Scale(a, factor)`, `Relative(a)`
   (each bin 1, its error the relative one: a systematic band on a ratio pad; a bin of content 0 becomes non-finite).
@@ -140,8 +149,10 @@ that rewording a legend does not rename a key of the saved specifications.
   (allowed: `E`, `E1`, `P`, and no option on a histogram with errors, which ROOT draws as `E`); no statistics box; a
   curve attached to a series drawn in the series' colour (the task writes the curve with its line style only, which
   says which fit it is).
-- `Describe(series, inputs)`: each input that is not a series (a fit canvas), each series, where it comes from, what
-  was done to it, what the series disagree on.
+- `Describe(series, inputs)`: each input that is not a series (a fit canvas), each series, where it comes from (with
+  when and from which commit it was produced, from the nearest provenance above it, its section's for a spectra file
+  written since 15 December 2026 and its scheme's otherwise: a plot says how current its inputs are), what was done to
+  it, what the series disagree on.
 - `AutoLabels(series)`: the legend from the facts: what the series share as a header, what tells each apart as its
   label, file names cut to the words that differ.
 - `Save(canvas, outBase, series, inputs, recipe, facts)`: `outBase.pdf`, `.png` and `.root` with the canvas, a copy of
@@ -186,7 +197,9 @@ what is not a series was read (the fit canvases), so that `Save` records it too.
 | `FitGrid(canvases, name, pads, nCols, frame)` | mass-fit canvases already in a file (`FitPad{fit, label}`, the fits found by the caller with `PhiFit` or `PurityFit`: `PlotDesigns` reads no file) |
 
 `Table(series)` gives the values bin by bin, the series on one X axis. `Run(body)` wraps a composition's `main`: batch
-mode, and exit code 0 done, 1 refused or failed, 3 not in the files.
+mode, the summary of the warnings at the end, done or failed (`Logger::PrintSummary`, as the chain prints it: every
+distinct warning once, with its count; on the standard error, where the warning lines go, since the standard output of
+`list` and `schema` is a document), and exit code 0 done, 1 refused or failed, 3 not in the files.
 
 ### Looks from facts
 
@@ -234,6 +247,15 @@ small tables (`RootIO::WriteTable`: a detached `TTree`, one row per entry and on
 | `deltaY_limits` | `{scheme}/{section}` of a spectra file | the correlation tasks | dy (a number) |
 | `species_ratios` | `{scheme}/{section}` of a spectra file | the correlation tasks | numerator, denominator (each a list of species) |
 
+And one record that is not a table, read by `Compare`: what was applied to the spectra of a species, a directory
+`Applied` in each species directory of a spectra file (`{scheme}/{section}/{species}/Applied`, `IONames::kAppliedDir`),
+one `TNamed` per correction (`RootIO::WriteFacts`). Today one: `purity`, the purity key the task multiplied the
+spectra by, or `none`. The key, not the production of `Purity.root`: two productions corrected with `pi_tpc` from two
+fits compare equal (recording the production would make every comparison of two periods differ). Written by `CorrelationTaskBase` from the hook that applied it, so it says what was done and not
+what the configuration asked; a further correction is one more fact there, and `Compare` reads every fact by key.
+Files written before 15 December 2026 lack it: their comparison is not checked, and says so. The provenance of a
+spectra file is its section's since that day (`{scheme}/{section}/Provenance`): the two sections are two runs.
+
 Each table is one value in `IONames` (`Table<...>`), its descriptor carrying the types of its columns with its name,
 its columns and the task to re-run when it is missing; `RootIO::WriteTable` and `ReadTable` take the descriptor. The
 phi fit file has no table: it is told by its phi pT stamp, and its binnings are stamped (`binning_mult`, `binning_ptPhi`),
@@ -259,7 +281,8 @@ specification is checked against the schema (section 8) before it is read, and t
 Panel keys: `title`, `x_title`, `y_title`, `y_range` (not in a joined panel: the range is the design's), `log_y`,
 `zero_baseline`, `headroom`, `legend`, `legend_header`, `keys`, `notes`. Looks (at the top of every design but the fit
 grid, over all its panels): `color_by`, `shape_by`, `fill_by`, `colors`. Frame: `width`, `height`, `text_px`,
-`draw_option`, `legend_box`, `legend_columns`. `fit_grid` without `purity_key` shows the phi's fits; a `binning` needs a
+`draw_option`, `legend_box`, `legend_columns`. Checks: `same_applied` (`RequireSameApplied`; false when absent).
+`fit_grid` without `purity_key` shows the phi's fits; a `binning` needs a
 `purity_key` (the phi's fits have one binning).
 
 ### The series
@@ -428,7 +451,7 @@ schema. `Explain` turns that into what to change:
 
 ## 9. The command `phistrangeplot`
 
-Built with the chain: `cmake -B build -S . && cmake --build build` (or `--target phistrangeplot`). Run from the
+Built with the chain, or alone: `Codes/build.sh phistrangeplot` (CLAUDE.md, *How to run it*). Run from the
 repository root, so that the relative paths of the examples and recipes resolve. It refuses to run older than any file
 of `Codes/` (it would record the tree's commit and fingerprint as its own).
 
@@ -442,7 +465,7 @@ build/phistrangeplot list DataFile/pp/DeltaY/FinalResults/Data_OfflineEff_2026_L
 # what a specification may say
 build/phistrangeplot schema
 
-# what a specification resolves to, without drawing
+# what a specification resolves to, without drawing (every verb ends with the summary of the warnings, on stderr)
 build/phistrangeplot describe my.spec.json
 
 # a recipe or an example on other files: the files it names, in the order they first appear, replaced one for one;
@@ -613,7 +636,8 @@ Every refusal starts with `[FATAL]` and names what it refused; the exit code say
 | `/series/0: unknown key '...'; the object takes ...` and the like | the specification does not follow the schema (section 8, *Explain*). |
 | `'...' names 2 file(s) (...); 1 given.` | `--file` once per file the specification names, in the order they first appear. |
 | `cannot read the specification '...'` (exit 1) | the path of the specification. |
-| `[FATAL] phistrangeplot: Codes/... changed after this binary was built` | `cmake --build build --target phistrangeplot`. |
+| `[FATAL] phistrangeplot: Codes/... changed after this binary was built` | `Codes/build.sh phistrangeplot`. |
+| `Error: the runAnalysis lock of this checkout is held by: ...` | from `Codes/build.sh`: a run is going (compiled or interpreted), and the build would change the analysis binary (no target, `phistrangeanalysis`, or `build/` recreated because ROOT changed): run it again when the run is over. |
 | `[FATAL] plot_ask: cannot reach the model at ...` | the engine is not running: `ollama serve` (or `brew services start ollama`), or `llama-server -m ... -c 16384`. |
 | `[plot_ask] WARNING: the prompt filled the whole context ...` | Ollama cut the prompt: fewer files in one request, or a larger `--num-ctx`. |
 | `[plot_ask] WARNING: ... is not the model measured` | section 12's results do not apply to it: run `plot_ask_test.py` before relying on it. |

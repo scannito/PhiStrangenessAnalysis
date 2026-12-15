@@ -127,6 +127,11 @@ class CorrelationTask : public CorrelationTaskBase
     // With apply_purity every associated species has one (LoadPurities)
     return applyPurity ? purityCollection.at(particle)[multBin].get() : nullptr;
   }
+  // The key LoadPurities read for every class of the species, when GetPurityHist applies it.
+  std::optional<std::string> AppliedPurityKey(const AnalysisStructures::AssocParticleConfig& assoc) const override
+  {
+    return applyPurity ? std::optional<std::string>(assoc.purityKey) : std::nullopt;
+  }
 
   // The error is the phi fit's (PhiFitTask writes it with the yield).
   std::pair<double, double> GetTriggerSignal(int multBin, int ptPhiBin) override

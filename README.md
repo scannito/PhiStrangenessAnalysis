@@ -89,7 +89,7 @@ says it is stale, and `build/` is recreated when the ROOT in the environment is 
 configured with. The build goes to `Logs/build.log`; a failed build is shown and the analysis is
 not launched. `--interpret` (`-i`) is the default. Both need ROOT in the environment
 (6.40, `CLAUDE.md`, *How to run it*), and the compiled one needs CMake. To build without running:
-`cmake -B build -S . && cmake --build build`. **The two modes write the same output files**, and
+`Codes/build.sh` (or `Codes/build.sh <target>`), which the run uses too. **The two modes write the same output files**, and
 `mc` writes the `Corrections/` that the data runs read back: copy the outputs before comparing
 the modes. A run ends with every distinct warning and its count, then one verdict.
 
@@ -745,11 +745,13 @@ correlation section the spectra file is laid out per species:
 ```
 PhiAssocSpectra.root
 └── MoreFullDifferential/
-    ├── Provenance/                 config block, timestamp, git commit, header fingerprint, the train record of
-    │                               each input, the fit/extrapolation configuration as it was read
     ├── Extract1D/
+    │   ├── Provenance/             config block, timestamp, git commit, header fingerprint, the train record of
+    │   │                           each input, the fit/extrapolation configuration as it was read (the section's:
+    │   │                           Extract1D and Extract2D are two runs; in the scheme before 15 December 2026)
     │   ├── K0S/
     │   │   ├── binning_ptAssoc     stamp: the associated-pT binning these objects mean
+    │   │   ├── Applied/purity      what was applied to these spectra: the purity key, or "none"
     │   │   ├── Spectra/            one corrected spectrum per multiplicity interval
     │   │   └── Trends/             yields against multiplicity, measured and extrapolated
     │   ├── Xi/ …

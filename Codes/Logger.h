@@ -176,29 +176,31 @@ inline std::size_t WarningCount() { return Detail::GetState().totalWarnings; }
 inline std::size_t ErrorCount() { return Detail::GetState().totalErrors; }
 
 // Prints what was warned about during the run, once per distinct message, with its
-// count. Always to stdout, whatever the threshold, and only when there is something
-// to say: a run without warnings prints one line saying so, so that its absence in a
-// log cannot be mistaken for a summary that was never reached.
-inline void PrintSummary()
+// count. Whatever the threshold, and only when there is something to say: a run
+// without warnings prints one line saying so, so that its absence in a log cannot be
+// mistaken for a summary that was never reached. To stdout for the chain, the last
+// thing in its log before the verdict; a program whose standard output is a document
+// (the plot command) gives std::cerr, where its warning lines already go.
+inline void PrintSummary(std::ostream& out = std::cout)
 {
   const Detail::State& state = Detail::GetState();
-  std::cout << "------------------------------------------------------" << std::endl;
+  out << "------------------------------------------------------" << std::endl;
   if (state.totalWarnings == 0 && state.totalErrors == 0) {
-    std::cout << "[SUMMARY] No warnings." << std::endl;
-    std::cout << "------------------------------------------------------" << std::endl;
+    out << "[SUMMARY] No warnings." << std::endl;
+    out << "------------------------------------------------------" << std::endl;
     return;
   }
   std::string header = std::format("[SUMMARY] {} warning(s), {} error(s) logged", state.totalWarnings, state.totalErrors);
   if (state.totalWarnings > 0)
     header += std::format(", {} distinct warning(s):", state.warnings.size());
-  std::cout << header << std::endl;
+  out << header << std::endl;
   for (const auto& [message, count] : state.warnings) {
     const std::string marker = count > 1 ? std::format("(x{}) ", count) : std::string("      ");
-    std::cout << std::format("  {}{}", marker, message) << std::endl;
+    out << std::format("  {}{}", marker, message) << std::endl;
   }
   if (state.totalWarnings > 0 && state.warnings.size() == Detail::kMaxDistinctWarnings)
-    std::cout << "  ... further distinct warnings were counted but not listed." << std::endl;
-  std::cout << "------------------------------------------------------" << std::endl;
+    out << "  ... further distinct warnings were counted but not listed." << std::endl;
+  out << "------------------------------------------------------" << std::endl;
 }
 
 // The summary as data, for the run of several processes (runAnalysis.sh -j): "errors<TAB>n", "warnings<TAB>n", then

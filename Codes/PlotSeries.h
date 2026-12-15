@@ -13,6 +13,7 @@
 #include "TF1.h"
 #include "TFile.h"
 #include "TH1.h"
+#include "TNamed.h"
 
 #include <algorithm>
 #include <cctype>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -141,6 +143,29 @@ inline std::map<std::string, std::weak_ptr<TFile>>& OpenFiles()
   static std::map<std::string, std::weak_ptr<TFile>> open;
   return open;
 }
+
+} // namespace Detail
+
+// When a scheme of a file was produced, and from which commit, as its provenance records them: what a catalog lists and
+// a description says of each input, so that a plot says how current its inputs are. Empty when not recorded (a file
+// written before the records).
+struct Produced {
+  std::string at, commit;
+};
+
+namespace Detail
+{
+// When and from which commit what is at 'path', below 'scheme', was produced (RootIO::ProvenanceOwner).
+inline Produced ProducedOf(TDirectory* file, const std::string& scheme, const std::string& path)
+{
+  const std::map<std::string, std::string> facts = RootIO::ReadProvenance(file, RootIO::ProvenanceOwner(file, scheme, path));
+  auto fact = [&](const std::string& key) {
+    const auto it = facts.find(key);
+    return it == facts.end() ? std::string() : it->second;
+  };
+  return {.at = fact(RootIO::kProvenanceProducedAt), .commit = fact(RunEnvironment::kGitCommit)};
+}
+inline Produced ProducedOf(const Origin& o) { return ProducedOf(o.file.get(), o.scheme, o.path); }
 
 // One open file per file, shared by every series read from it.
 inline std::shared_ptr<TFile> Open(const std::string& fileName)
@@ -700,6 +725,7 @@ struct Catalog {
     std::vector<std::string> species;
     std::vector<double> deltaYLimits;
     std::vector<SpeciesRatioRow> speciesRatios;
+    Produced produced; // from its provenance (RootIO::ProvenanceOwner)
   };
   struct Scheme {
     std::string name;
@@ -710,7 +736,7 @@ struct Catalog {
     std::vector<std::string> particles;  // a corrections file
     std::vector<std::string> purityKeys; // a purity file
     std::vector<Section> sections;       // a spectra file
-    std::string producedAt, gitCommit;   // from its provenance; empty when not recorded
+    std::optional<Produced> produced;    // from its provenance; a spectra file's is per section
   };
   std::string fileName;
   std::vector<Scheme> schemes;
@@ -722,13 +748,10 @@ inline Catalog ReadCatalog(const std::string& fileName)
   Catalog catalog{.fileName = fileName};
   for (TDirectory* schemeDir : Detail::Dirs(file.get(), RootIO::IsSchemeDir)) {
     const std::string name = schemeDir->GetName();
-    const std::map<std::string, std::string> provenance = RootIO::ReadProvenance(file.get(), name);
-    auto fact = [&](const std::string& key) {
-      const auto it = provenance.find(key);
-      return it == provenance.end() ? std::string() : it->second;
-    };
     const std::vector<double> multEdges = Detail::MultBinning(schemeDir, fileName);
-    Catalog::Scheme scheme{.name = name, .kind = KindOf(fileName, name), .classes = Intervals(multEdges), .producedAt = fact(RootIO::kProvenanceProducedAt), .gitCommit = fact(RunEnvironment::kGitCommit)};
+    Catalog::Scheme scheme{.name = name, .kind = KindOf(fileName, name), .classes = Intervals(multEdges)};
+    if (scheme.kind != FileKind::Spectra)
+      scheme.produced = Detail::ProducedOf(file.get(), name, name);
     switch (scheme.kind) {
       case FileKind::Corrections:
       case FileKind::Purity:
@@ -747,7 +770,7 @@ inline Catalog ReadCatalog(const std::string& fileName)
       case FileKind::Spectra:
         for (const std::string& section : Sections(fileName, name)) {
           const Where where{name, section};
-          scheme.sections.push_back({.name = section, .species = SpeciesIn(fileName, where), .deltaYLimits = DeltaYLimits(fileName, where), .speciesRatios = SpeciesRatios(fileName, where)});
+          scheme.sections.push_back({.name = section, .species = SpeciesIn(fileName, where), .deltaYLimits = DeltaYLimits(fileName, where), .speciesRatios = SpeciesRatios(fileName, where), .produced = Detail::ProducedOf(file.get(), name, std::format("{}/{}", name, section))});
         }
         break;
     }
@@ -763,8 +786,11 @@ inline Catalog ReadCatalog(const std::string& fileName)
 // -----------------------------------------------------------------------------
 // What two series disagree on: the stamps that differ and those that could not be checked, and their X axes.
 struct Comparison {
-  std::vector<std::string> differs;
+  std::vector<std::string> binningDiffers; // the stamps and the X axes
   std::vector<std::string> notChecked;
+  // What was applied to them (IONames::kAppliedDir) differs: warned, never stopped, since a ratio of spectra with and
+  // without a correction, or with two of its methods, is how the correction is measured.
+  std::vector<std::string> appliedDiffers;
 };
 
 // Series on one plot, or in one ratio, share the quantity on their X axis: each that has one against the first that has
@@ -786,8 +812,10 @@ inline void RequireOneQuantityOnX(std::span<const Series> series)
 }
 
 // The stamps of the directories the two series were read from (mult and ptPhi of the scheme, ptAssoc of each species
-// they share), by RootIO::CompareBinningStamps, and their X axes. Only says: RequireCombinable stops, a plot warns. A
-// combined series is compared through its first origin, whose stamps its operands shared.
+// they share), by RootIO::CompareBinningStamps, what was applied to the spectra of each species they share
+// (IONames::kAppliedDir), and their X axes. Only says: RequireCombinable stops on a binning, a plot warns, and what was
+// applied is warned by both. The stamps of a combined series are compared through its first origin, whose stamps its
+// operands shared (RequireCombinable); what was applied, through every origin.
 inline Comparison Compare(const Series& a, const Series& b)
 {
   Comparison result;
@@ -806,7 +834,37 @@ inline Comparison Compare(const Series& a, const Series& b)
     if (c.outcome == RootIO::StampComparison::Outcome::NotChecked)
       result.notChecked.push_back(std::format("{} ({}): {}", stamp, where, c.detail));
     else if (c.outcome == RootIO::StampComparison::Outcome::Differs)
-      result.differs.push_back(std::format("{} ({}): {}", stamp, where, c.detail));
+      result.binningDiffers.push_back(std::format("{} ({}): {}", stamp, where, c.detail));
+  };
+  // Every fact of the two directories, by key. One absent from a file was not recorded when it was written (the
+  // directory, from 15 December 2026): not checked, as a stamp that is missing. A line already said for another pair of
+  // origins is not said again.
+  auto once = [](std::vector<std::string>& lines, std::string line) {
+    if (std::ranges::find(lines, line) == lines.end())
+      lines.push_back(std::move(line));
+  };
+  auto applied = [&](const Origin& oa, const Origin& ob, TDirectory* da, TDirectory* db, const std::string& where) {
+    if (da == db)
+      return;
+    const std::map<std::string, std::string> fa = RootIO::ReadFacts(da->GetDirectory(IONames::kAppliedDir.c_str()));
+    const std::map<std::string, std::string> fb = RootIO::ReadFacts(db->GetDirectory(IONames::kAppliedDir.c_str()));
+    std::set<std::string> keys;
+    for (const auto& facts : {fa, fb})
+      for (const auto& [key, value] : facts)
+        keys.insert(key);
+    if (keys.empty()) {
+      once(result.notChecked, std::format("applied ({}): not recorded in '{}' nor in '{}' (written before the record)", where, oa.fileName, ob.fileName));
+      return;
+    }
+    for (const std::string& key : keys) {
+      const auto ia = fa.find(key), ib = fb.find(key);
+      if (ia == fa.end() || ib == fb.end())
+        once(result.notChecked, std::format("applied {} ({}): not recorded in '{}' (written before the record)", key, where,
+                                            ia == fa.end() ? oa.fileName : ob.fileName));
+      else if (ia->second != ib->second)
+        once(result.appliedDiffers,
+             std::format("applied {} ({}): '{}' in '{}', '{}' in '{}'", key, where, ia->second, oa.fileName, ib->second, ob.fileName));
+    }
   };
   auto dir = [](const Origin& o, const std::string& path) { return path.empty() ? nullptr : o.file->GetDirectory(path.c_str()); };
   check(dir(oa, oa.scheme), dir(ob, ob.scheme), RootIO::kStampMult, "scheme");
@@ -815,28 +873,36 @@ inline Comparison Compare(const Series& a, const Series& b)
     for (const std::string& pb : ob.speciesPaths)
       if (TDirectory* sa = dir(oa, pa), *sb = dir(ob, pb); std::string_view(sa->GetName()) == sb->GetName())
         check(sa, sb, RootIO::kStampPtAssoc, sa->GetName());
+  // What was applied, through every origin: the operands of a combined series may differ in it, which was only warned.
+  for (const Origin& xa : a.origins)
+    for (const Origin& xb : b.origins)
+      for (const std::string& pa : xa.speciesPaths)
+        for (const std::string& pb : xb.speciesPaths)
+          if (TDirectory* sa = dir(xa, pa), *sb = dir(xb, pb); std::string_view(sa->GetName()) == sb->GetName())
+            applied(xa, xb, sa, sb, sa->GetName());
 
   const std::string axes = BinningUtils::Compare(BinningUtils::AxisEdges(a.hist->GetXaxis()), BinningUtils::AxisEdges(b.hist->GetXaxis()),
                                                  oa.fileName, ob.fileName);
   if (!axes.empty())
-    result.differs.push_back(std::format("X axis:\n{}", axes));
+    result.binningDiffers.push_back(std::format("X axis:\n{}", axes));
   return result;
 }
 
-// Dividing or summing two series needs them to describe the same bins: a difference stops the run, a stamp that could
-// not be checked is warned.
+// Dividing or summing two series needs them to describe the same bins: a difference stops the run; a stamp or a record
+// that could not be checked, and a difference in what was applied to them (Comparison::appliedDiffers), is warned.
 inline void RequireCombinable(const Series& a, const Series& b)
 {
   RequireOneQuantityOnX(std::vector<Series>{a, b});
   const Comparison c = Compare(a, b);
   for (const std::string& n : c.notChecked)
     Logger::Warn("PlotSeries: '{}' and '{}', not checked: {}", a.origins.front().path, b.origins.front().path, n);
-  if (!c.differs.empty())
+  for (const std::string& d : c.appliedDiffers)
+    Logger::Warn("PlotSeries: '{}' and '{}', combined though they differ: {}", a.origins.front().path, b.origins.front().path, d);
+  if (!c.binningDiffers.empty())
     throw std::runtime_error(std::format(
-      "[FATAL] PlotSeries: '{}' of '{}' and '{}' of '{}' cannot be combined, their binnings "
-      "differ:\n{}",
+      "[FATAL] PlotSeries: '{}' of '{}' and '{}' of '{}' cannot be combined, their binnings differ:\n{}",
       a.origins.front().path, a.origins.front().fileName, b.origins.front().path,
-      b.origins.front().fileName, Logger::Join(c.differs, "\n")));
+      b.origins.front().fileName, Logger::Join(c.binningDiffers, "\n")));
 }
 
 namespace Detail
@@ -929,6 +995,20 @@ inline std::vector<std::pair<std::size_t, Comparison>> ComparedToFirst(std::span
 }
 } // namespace Detail
 
+// Series that must not differ in what was applied to them, where a composition says so (PlotSpec's same_applied: the
+// three procedures of OldComparison, where a mix would read the purity as a difference between them): each against the
+// first, a difference stops, where elsewhere it is warned. A record absent from a file stays a warning (Draw).
+inline void RequireSameApplied(std::span<const Series> series)
+{
+  std::vector<std::string> lines;
+  for (const auto& [i, c] : Detail::ComparedToFirst(series))
+    for (const std::string& d : c.appliedDiffers)
+      lines.push_back(std::format("series 0 and {}: {}", i, d));
+  if (!lines.empty())
+    throw std::runtime_error(
+      std::format("[FATAL] PlotSeries: these series must not differ in what was applied to them, and they do:\n{}", Logger::Join(lines, "\n")));
+}
+
 // Each series on the current pad, the first one without SAME, a styled copy with its non-finite bins left empty (the
 // series keeps them); what the series drawn together disagree on is warned here, once. Returns the copies, for a
 // legend.
@@ -936,8 +1016,10 @@ inline std::vector<TH1*> Draw(const std::vector<Series>& series, const std::stri
 {
   RequireOneQuantityOnX(series);
   for (const auto& [i, c] : Detail::ComparedToFirst(series)) {
-    for (const std::string& d : c.differs)
-      Logger::Warn("PlotSeries: drawn together with a different binning, series 0 and {}: {}", i, d);
+    for (const std::string& d : c.binningDiffers)
+      Logger::Warn("PlotSeries: drawn together, and their binnings differ, series 0 and {}: {}", i, d);
+    for (const std::string& d : c.appliedDiffers)
+      Logger::Warn("PlotSeries: drawn together, and what was applied to them differs, series 0 and {}: {}", i, d);
     for (const std::string& n : c.notChecked)
       Logger::Warn("PlotSeries: drawn together, not checked, series 0 and {}: {}", i, n);
   }
@@ -984,25 +1066,35 @@ inline std::vector<TH1*> Draw(const std::vector<Series>& series, const std::stri
   return drawn;
 }
 
-// What was resolved, said before drawing: each series, where it comes from and what was done to it, and what the
-// series drawn together disagree on (DIFFERS) or could not be checked for (NOT checked).
+// What was resolved, said before drawing: each series, where it comes from (with when and from which commit it was
+// produced, RootIO::ProvenanceOwner; a foreign file has no scheme) and what was done to it, and what the series drawn
+// together disagree on (DIFFERS) or could not be checked for (NOT checked).
 inline std::string Describe(const std::vector<Series>& series, const std::vector<Origin>& inputs)
 {
+  auto where = [](const Origin& o) {
+    if (o.scheme.empty())
+      return std::format("{} in {}", o.path, o.fileName);
+    const Produced produced = Detail::ProducedOf(o);
+    return std::format("{} in {} (produced {}, commit {})", o.path, o.fileName, produced.at.empty() ? "unknown" : produced.at,
+                       produced.commit.empty() ? "unknown" : produced.commit);
+  };
   std::string out;
   for (std::size_t i = 0; i < inputs.size(); ++i)
-    out += std::format("input {}: {} in {}\n", i, inputs[i].path, inputs[i].fileName);
+    out += std::format("input {}: {}\n", i, where(inputs[i]));
   for (std::size_t i = 0; i < series.size(); ++i) {
     const Series& s = series[i];
     out += std::format("series {}: '{}'\n", i, s.label);
     for (const Origin& o : s.origins)
-      out += std::format("  {} in {}\n", o.path, o.fileName);
+      out += std::format("  {}\n", where(o));
     for (const std::string& note : s.notes)
       out += std::format("  {}\n", note);
     if (const int nonFinite = NonFiniteBins(s))
       out += std::format("  {} non-finite bin(s), left empty where drawn\n", nonFinite);
   }
   for (const auto& [i, c] : Detail::ComparedToFirst(series)) {
-    for (const std::string& d : c.differs)
+    for (const std::string& d : c.binningDiffers)
+      out += std::format("DIFFERS, series 0 and {}: {}\n", i, d);
+    for (const std::string& d : c.appliedDiffers)
       out += std::format("DIFFERS, series 0 and {}: {}\n", i, d);
     for (const std::string& n : c.notChecked)
       out += std::format("NOT checked, series 0 and {}: {}\n", i, n);
@@ -1129,10 +1221,13 @@ inline std::unique_ptr<TFile> OpenPlotFile(const std::string& rootName, const st
   return CreatePlotFile(rootName, recipe, ctx, facts);
 }
 
-// The provenance of an input file of a plot (its scheme's), copied into the plot's .root as 'record'.
-inline void CopyInputProvenance(TFile* plotFile, const std::string& fileName, const std::string& scheme, const std::string& record)
+// The provenance of what a plot read at 'where' of an input file (RootIO::ProvenanceOwner), copied into the plot's .root
+// as 'record'.
+inline void CopyInputProvenance(TFile* plotFile, const std::string& fileName, const Where& where, const std::string& record)
 {
-  RootIO::CopyProvenance(Detail::Open(fileName).get(), scheme, plotFile, kPlotOwner, record, fileName);
+  const std::shared_ptr<TFile> file = Detail::Open(fileName);
+  const std::string path = where.section.empty() ? where.scheme : std::format("{}/{}", where.scheme, where.section);
+  RootIO::CopyProvenance(file.get(), RootIO::ProvenanceOwner(file.get(), where.scheme, path), plotFile, kPlotOwner, record, fileName);
 }
 
 // The plot kept: 'outBase' with each extension of kPlotFormats, and 'outBase'.root (OpenPlotFile) with the canvas,
@@ -1150,7 +1245,7 @@ inline void Save(TCanvas* canvas, const std::string& outBase, const std::vector<
   out->WriteTObject(canvas, canvas->GetName(), "Overwrite");
   auto record = [&](const Origin& o, const std::string& name) {
     RootIO::WriteProvenance(out.get(), kPlotOwner, {{"file", o.fileName}, {"path", o.path}}, name);
-    RootIO::CopyProvenance(o.file.get(), o.scheme, out.get(), kPlotOwner, std::format("{}_input", name), o.fileName);
+    RootIO::CopyProvenance(o.file.get(), RootIO::ProvenanceOwner(o.file.get(), o.scheme, o.path), out.get(), kPlotOwner, std::format("{}_input", name), o.fileName);
   };
   for (std::size_t i = 0; i < inputs.size(); ++i)
     record(inputs[i], std::format("input{}", i));

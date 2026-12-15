@@ -19,10 +19,14 @@ OldComparison/run.sh
 
 It writes `OldComparison/output/`: `oldK0SPiRatio.root` (the old ratio), `overlay.pdf`, `.png` and `.root` (the plot;
 the `.root` keeps the specification and the provenance of every input), `overlay.txt` (the values drawn, bin by bin,
-the ratios included), and the logs. On the screen: when and from which commit each 2024 file was produced (the
-comparison is only as current as they are), what each series of the plot is and where it comes from, and the values.
-A 2024 file written before the records of what a file holds (any of the chain's outputs before December 2026; those in
-`DataFile/` are of August) is refused by `phistrangeplot list`, so run the chain first.
+the ratios included), and the logs. On the screen: what each series of the plot is and where it comes from, with
+when and from which commit each 2024 file was produced (the comparison is only as current as they are), the summary of
+the warnings, and the values. The three 2024 files must have had the same purity applied: a mix would read the
+purity's 4 % as a difference between the procedures. Each file records the purity applied to each species
+(`Applied/purity`, main `PLOTS.md` section 6), and the specification says that its series must not differ in it
+(`same_applied`): a mix stops the plot, naming the files and the values.
+The 2024 files in `DataFile/` are of August, older than the current layout, and are refused: run the chain
+first.
 
 | | |
 |---|---|
@@ -223,9 +227,7 @@ To remake the two snapshots, in order: the 2024 MC corrections (`mc_correction_t
 for the second); the three 2024 correlation tasks with that `Pi` block, once with `apply_purity: false` and once with
 `true`; `OldComparison/run.sh` after each. The plot was `output/overlay.png` and the table what `run.sh` printed;
 `show.C` stopped if the three files differed in `apply_purity`, and wrote the setting on the plot. Since 15 December
-`run.sh` draws with the plot components, which do not read the inputs' configurations: neither is done any more, and
-the setting is only in the provenance of the three files kept in `output/overlay.root` (main `DESIGN_NOTES.md` section
-15).
+a mix stops it too (`same_applied`, read from `Applied/purity`), and the setting is not written on the plot.
 
 ## Removing it
 

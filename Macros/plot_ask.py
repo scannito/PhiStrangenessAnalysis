@@ -178,7 +178,7 @@ def main():
         sys.exit("[FATAL] plot_ask: --alice and --system go together: the system is not in the files.")
     tool = args.phistrangeplot
     if not Path(tool).exists():
-        sys.exit(f"[FATAL] plot_ask: no phistrangeplot at {tool}. Build it: cmake -B build -S . && cmake --build build --target phistrangeplot")
+        sys.exit(f"[FATAL] plot_ask: no phistrangeplot at {tool}. Build it: Codes/build.sh phistrangeplot")
 
     model, measured = served_model(args)
     if not measured:
@@ -238,7 +238,10 @@ def main():
                 described = run([tool, "describe", str(spec_path)], check=False)
                 if described.returncode == 0:
                     break
-                problem = (described.stderr or described.stdout).strip()
+                # The refusal, without the summary of the warnings phistrangeplot prints after it (PlotDesigns::Run),
+                # which says nothing to the model: what comes before its [SUMMARY] line and the separator above it
+                # (Logger::PrintSummary).
+                problem = described.stderr.split("\n[SUMMARY]")[0].rstrip().rstrip("-").strip()
         print(f"[plot_ask] attempt {attempt + 1} refused:\n{problem}\n", file=sys.stderr)
         cannot_allowed = described is not None and described.returncode == EXIT_NOT_IN_FILES
         current = schema if cannot_allowed else spec_schema

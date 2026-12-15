@@ -89,6 +89,7 @@ inline constexpr const char* kDivideOption = "divide_option";
 inline constexpr const char* kRatioRange = "ratio_range";
 inline constexpr const char* kRatioTitle = "ratio_title";
 inline constexpr const char* kRatioGrid = "ratio_grid";
+inline constexpr const char* kSameApplied = "same_applied";
 inline constexpr const char* kPanels = "panels";
 inline constexpr const char* kNCols = "n_cols";
 inline constexpr const char* kColorBy = "color_by";
@@ -184,6 +185,15 @@ inline IONames::SpectrumBinning ReadBinning(const rapidjson::Value& node)
   return Resolve(kBinnings, JsonConfig::OptionalString(node, kBinning, kDefaultBinning, kCtx), kBinning);
 }
 
+// The strings of an array of the specification, its key naming it in a refusal.
+inline std::vector<std::string> ReadStrings(rapidjson::Value::ConstArray array, const char* key)
+{
+  std::vector<std::string> strings;
+  for (const auto& each : array)
+    strings.push_back(JsonConfig::ToString(each, key, kCtx));
+  return strings;
+}
+
 // A side of a species ratio: one species, or a list of them summed (Lambda and AntiLambda), as the catalog's
 // species_ratios have it.
 inline std::vector<std::string> ReadSide(const rapidjson::Value& node, const char* key)
@@ -191,10 +201,7 @@ inline std::vector<std::string> ReadSide(const rapidjson::Value& node, const cha
   const rapidjson::Value& side = JsonConfig::RequireMember(node, key, kCtx);
   if (side.IsString())
     return {side.GetString()};
-  std::vector<std::string> species;
-  for (const auto& each : JsonConfig::ToArray(side, key, kCtx))
-    species.push_back(JsonConfig::ToString(each, key, kCtx));
-  return species;
+  return ReadStrings(JsonConfig::ToArray(side, key, kCtx), key);
 }
 
 // -----------------------------------------------------------------------------
@@ -377,10 +384,18 @@ inline std::vector<KeySchema> RatioValueKeys()
   };
 }
 
+// What the series of a plot must share beyond their binnings, which only a composition knows.
+inline std::vector<KeySchema> CheckValueKeys()
+{
+  return {
+    {kSameApplied, R"({"type": "boolean", "description": "true when the series must not differ in what was applied to them (the purity): a difference then stops, where it is otherwise warned. For a comparison where a mix is never meant; false when absent."})"},
+  };
+}
+
 inline std::vector<KeySchema> SharedKeys()
 {
   std::vector<KeySchema> keys = SeriesValueKeys();
-  for (const auto& more : {PanelValueKeys(), LookValueKeys(), FrameValueKeys(), RatioValueKeys()})
+  for (const auto& more : {PanelValueKeys(), LookValueKeys(), FrameValueKeys(), RatioValueKeys(), CheckValueKeys()})
     keys.insert(keys.end(), more.begin(), more.end());
   return keys;
 }
@@ -600,8 +615,7 @@ inline PlotDesigns::Panel ReadPanel(const rapidjson::Value& p)
   panel.legendHeader = JsonConfig::OptionalString(p, kLegendHeader, "", kCtx);
   panel.keys = ReadKeys(p, panel.series);
   if (auto notes = JsonConfig::TryArray(p, kNotes, kCtx))
-    for (const auto& n : *notes)
-      panel.notes.push_back(JsonConfig::ToString(n, kNotes, kCtx));
+    panel.notes = ReadStrings(*notes, kNotes);
   return panel;
 }
 
@@ -711,7 +725,7 @@ inline const std::vector<DesignForm>& DesignForms()
 {
   using PlotDesigns::Frame;
   static const std::vector<DesignForm> forms = [] {
-    const std::vector<KeySchema> look = Refs(LookValueKeys()), frame = Refs(FrameValueKeys());
+    const std::vector<KeySchema> look = Refs(LookValueKeys()), frame = Joined(Refs(FrameValueKeys()), Refs(CheckValueKeys()));
     const std::vector<std::pair<const char*, const char*>> colorsNeedBy = {{kColors, kColorBy}};
     // The ratio pad's keys (PlotDesigns::RatioPad), the same in both designs that have one.
     const std::vector<KeySchema> ratioPad = {Ref(kDivideOption), Ref(kRatioRange), Ref(kRatioTitle), Ref(kRatioGrid)};
@@ -922,7 +936,10 @@ inline PlotDesigns::Drawn Draw(const rapidjson::Value& spec, CanvasManager& canv
   const auto form = std::ranges::find(DesignForms(), design, &DesignForm::name);
   if (form == DesignForms().end())
     throw std::logic_error(std::format("[FATAL] PlotSpec: the schema let through a design '{}' with nothing to draw it.", design));
-  return form->draw(spec, canvases, name, frame);
+  PlotDesigns::Drawn drawn = form->draw(spec, canvases, name, frame);
+  if (JsonConfig::OptionalBool(spec, kSameApplied, false, kCtx))
+    PlotSeries::RequireSameApplied(drawn.series);
+  return drawn;
 }
 
 namespace Detail
@@ -1052,14 +1069,18 @@ inline std::string CatalogJson(const std::vector<PlotSeries::Catalog>& catalogs)
               ratios.PushBack(r, a);
             }
             sec.AddMember(rapidjson::StringRef(kSpeciesRatios), ratios, a);
+            sec.AddMember(rapidjson::StringRef(kProducedAt), str(section.produced.at), a);
+            sec.AddMember(rapidjson::StringRef(kGitCommit), str(section.produced.commit), a);
             sections.PushBack(sec, a);
           }
           sc.AddMember(rapidjson::StringRef(kSections), sections, a);
           break;
         }
       }
-      sc.AddMember(rapidjson::StringRef(kProducedAt), str(scheme.producedAt), a);
-      sc.AddMember(rapidjson::StringRef(kGitCommit), str(scheme.gitCommit), a);
+      if (scheme.produced) {
+        sc.AddMember(rapidjson::StringRef(kProducedAt), str(scheme.produced->at), a);
+        sc.AddMember(rapidjson::StringRef(kGitCommit), str(scheme.produced->commit), a);
+      }
       schemes.PushBack(sc, a);
     }
     file.AddMember(rapidjson::StringRef(kSchemes), schemes, a);

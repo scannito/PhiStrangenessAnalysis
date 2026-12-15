@@ -97,6 +97,15 @@ inline const std::string kPurityFile{"Purity.root"};             // DataCorrecti
 // had no train configuration. CorrelationTask compares it with the weight of its own pairs, which must be the same for
 // the per-trigger yield to be right (CorrelationTaskBase::CheckOnlineCorrections).
 inline const std::string kPhiWeightedOnline{"PhiWeightedOnline"};
+
+// What was applied to the spectra of a species: a directory in the species' ({scheme}/{section}/{species}/Applied), one
+// fact per correction (RootIO::WriteFacts), written by CorrelationTaskBase from what it applied, not from what the
+// configuration asked. PlotSeries::Compare compares every fact the two directories hold, by key, and warns a difference
+// without stopping: a ratio of spectra with and without a correction, or with two of its methods, measures it.
+// The purity: the purity key the spectra were multiplied by, or kNotApplied (the key, not which Purity.root).
+inline const std::string kAppliedDir{"Applied"};
+inline const std::string kAppliedPurity{"purity"};
+inline const std::string kNotApplied{"none"};
 // MCCorrectionTask -> the correlation tasks: whether the MC of a corrections file counted only the events with a phi
 // (TrainConfig::PhiTriggered), a TParameter<bool> in {binningName}, next to the binning stamp; absent when its inputs had
 // no train configuration. corrections_file must be of an MC without it, wtrigger_corrections_file of one with it

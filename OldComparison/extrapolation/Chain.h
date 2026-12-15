@@ -68,8 +68,9 @@ class Source
       Fail(std::format("no {} stamp under {} in {}", RootIO::kStampMult, fBinning, path));
 
     // The extrapolation configuration the file was made with, the whole extrapConfig.json as text. The manager
-    // reads a file, so it gets a copy of it.
-    const auto facts = RootIO::ReadProvenance(&fFile, fBinning);
+    // reads a file, so it gets a copy of it. In the provenance of the section Extract1D (RootIO::ProvenanceOwner).
+    const auto facts =
+      RootIO::ReadProvenance(&fFile, RootIO::ProvenanceOwner(&fFile, fBinning, std::format("{}/{}", fBinning, IONames::kExtract1D)));
     const auto text = facts.find("extrap_config");
     if (text == facts.end())
       Fail(std::format("no extrap_config in the provenance of {} in {}", fBinning, path));

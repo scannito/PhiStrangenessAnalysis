@@ -1,4 +1,4 @@
-{"design": "with_reference", "divide_option": "",
+{"design": "with_reference", "divide_option": "", "same_applied": true,
  "series": [
   {"of": "species_ratio", "file": "DataFile/pp/DeltaY/FinalResults/Data_OfflineEff_2024_PhiAssocSpectra.root", "numerator": "K0S", "denominator": "Pi", "dy": 1.0, "trend": "extrapolated", "scheme": "MoreFullDifferential", "section": "Extract1D",
    "label": "2024, new: offline eff. (stat)", "color": 633, "marker": 20, "marker_size": 1.6},

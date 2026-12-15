@@ -700,21 +700,25 @@ inline void Save(const Drawn& drawn, const std::string& outBase, const std::stri
   PlotSeries::Save(drawn.canvas, outBase, drawn.series, drawn.inputs, recipe, facts);
 }
 
-// The body of a composition's main: batch mode, no window, and the exit code a caller acts on: 0 done, 1 refused or
-// failed, 3 not in the files (PlotSeries::NotInFiles).
+// The body of a composition's main: batch mode, no window, the summary of the warnings, done or failed, and the exit
+// code a caller acts on: 0 done, 1 refused or failed, 3 not in the files (PlotSeries::NotInFiles). The summary
+// (Logger::PrintSummary, as the chain prints it) so that a warning of a plot is not only a line that scrolled past; on
+// the standard error, with the warning lines, since the standard output may be a document (phistrangeplot list).
 inline int Run(const std::function<void()>& body)
 {
   gROOT->SetBatch(kTRUE);
+  int code = 0;
   try {
     body();
-    return 0;
   } catch (const PlotSeries::NotInFiles& e) {
     Logger::Error("{}", e.what());
-    return 3;
+    code = 3;
   } catch (const std::exception& e) {
     Logger::Error("{}", e.what());
-    return 1;
+    code = 1;
   }
+  Logger::PrintSummary(std::cerr);
+  return code;
 }
 
 } // namespace PlotDesigns

@@ -9,8 +9,8 @@ The rule is in CLAUDE.md, *Plots*: a plot is composed from the components, never
 compared and computed is the components'; you choose the series, the layout and the look. Everything is in `PLOTS.md`;
 the command is its section 9. Run from the repository root: the paths of the specifications are relative to it.
 
-1. **Build** if needed: `cmake -B build -S . && cmake --build build --target phistrangeplot` (ROOT in the environment,
-   CLAUDE.md, *How to run it*). The binary refuses to run older than any file of `Codes/`: rebuild, do not touch it.
+1. **Build**: `Codes/build.sh phistrangeplot` (ROOT in the environment, CLAUDE.md, *How to run it*); it rebuilds only
+   what is stale. The binary refuses to run older than any file of `Codes/`: rebuild, do not touch it.
 2. **What the files hold:** `build/phistrangeplot list <file>...`. Ask for nothing it does not list. Something asked
    that is not there (a species, a |dy|, a class, a scheme): draw no substitute, say what is missing and what there is.
    A file it refuses ("holds no binning scheme", no record) was written before the records: name the task to re-run.
@@ -24,6 +24,9 @@ the command is its section 9. Run from the repository root: the paths of the spe
    what the series disagree on (DIFFERS, NOT checked); a DIFFERS is said to the user, not drawn over. Then
    `build/phistrangeplot render <spec> --out <base>`, and show the PNG. `--table <file>` writes the values drawn, bin
    by bin, when numbers are asked for.
+   - Productions that differ in what was applied to them (the purity, `Applied/purity`) show it as a DIFFERS, and a
+     ratio of them is drawn with a warning (it measures the correction): say it, and whether that was the point. Where a
+     mix is never meant, the specification says `"same_applied": true` and a difference stops.
    - A division's option is stated, never guessed: `""` for independent samples (two productions, two years, a
      preliminary), `"B"` only for a closure; ask if unsure.
    - The ALICE label only with the status and the system the user gives (`--alice`, `--system`).

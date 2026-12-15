@@ -13,22 +13,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 # One run at a time in this checkout: two runs share DataFile (mc writes Corrections/, which data reads) and the build
 # directory. On 9 November 2026 several `--compile` runs started together, each rebuilding ../build, and some crashed
 # at startup; started from one binary built once, 5 processes in the same second never did (19 November, 15 starts).
-# The script runs itself again under lockf(1): the kernel lock goes with the process, so a run that dies leaves none.
-LOCK_FILE="$PWD/../Logs/.runAnalysis.lock"
-if [ -z "$RUNANALYSIS_HOLDS_LOCK" ]; then
-    if ! command -v lockf > /dev/null; then
-        echo "Error: lockf(1) not found. It comes with macOS; elsewhere this script cannot take its lock."
-        exit 1
-    fi
-    mkdir -p ../Logs
-    RUNANALYSIS_HOLDS_LOCK=1 lockf -s -k -t 0 "$LOCK_FILE" "$PWD/$(basename "${BASH_SOURCE[0]}")" "$@"
-    STATUS=$?
-    if [ "$STATUS" -eq 75 ]; then
-        echo "Error: another runAnalysis.sh is running in this checkout ($(cat "$LOCK_FILE")). Wait for it to finish."
-    fi
-    exit "$STATUS"
-fi
-echo "$* (pid $$), started $(date '+%F %T')" > "$LOCK_FILE"
+# The lock is lock.sh's (the kernel lock goes with the process, so a run that dies leaves none); build.sh takes it too
+# while it may change the binary of a run.
+source ./lock.sh
+hold_lock runAnalysis stop "$@"
 
 # 1. Parse execution flags and positional arguments
 # A missing value would leave the option empty, and the run would do something else than asked: every group, one
@@ -239,37 +227,8 @@ run_groups() {
 # 5. Execute analysis (compiled binary or interpreted ROOT macro)
 if [ "$MODE" = "compile" ]; then
     BINARY="../build/phistrangeanalysis"
-    BUILD_LOG="../Logs/build.log"
-    mkdir -p "$(dirname "$BUILD_LOG")"
-    : > "$BUILD_LOG"
-
-    # cmake is the staleness detector: it knows the exact dependencies of every
-    # file, so the build is a no-op when nothing changed and recompiles when a header
-    # was edited. Running the binary only because it exists would silently execute a
-    # stale version of the code. The output goes to the log and not to the screen;
-    # it is shown only if the build fails, and the analysis is not launched then.
-    # cmake does not notice a different ROOT on its own: the one it found is kept in
-    # the cache and reused. If the environment now provides another, start from a
-    # clean build directory (a full rebuild is a few seconds).
-    if [ -f ../build/CMakeCache.txt ] && command -v root-config > /dev/null; then
-        CACHED_ROOT=$(sed -n 's/^ROOT_DIR:[A-Z]*=//p' ../build/CMakeCache.txt)
-        CURRENT_ROOT="$(root-config --prefix)/cmake"
-        if [ "$CACHED_ROOT" != "$CURRENT_ROOT" ]; then
-            echo "Build          : ROOT changed ($CACHED_ROOT -> $CURRENT_ROOT), recreating ../build"
-            rm -rf ../build
-        fi
-    fi
-
-    if [ ! -f ../build/CMakeCache.txt ]; then
-        cmake -B ../build -S .. >> "$BUILD_LOG" 2>&1 || { cat "$BUILD_LOG"; echo "[ERROR] cmake configuration failed (log: $BUILD_LOG)"; exit 1; }
-    fi
-    cmake --build ../build >> "$BUILD_LOG" 2>&1 || { cat "$BUILD_LOG"; echo "[ERROR] Build failed (log: $BUILD_LOG)"; exit 1; }
-
-    if grep -q "Building CXX" "$BUILD_LOG"; then
-        echo "Build          : sources changed, binary rebuilt ($(grep -c 'warning:' "$BUILD_LOG") warnings, log: $BUILD_LOG)"
-    else
-        echo "Build          : binary up to date"
-    fi
+    # Stale or built against another ROOT, it is rebuilt; if the build fails the analysis is not launched (build.sh).
+    ./build.sh || exit 1
 
     if [ -n "$JOBS" ]; then
         run_groups

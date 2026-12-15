@@ -85,8 +85,11 @@ class CorrelationTaskBase : public IAnalysisTask
       // encoded in the object name. What it guards is the Trends directory next to
       // it: those are integrals over pT, so a disagreement there does not show up in
       // any axis. See the note by the scheme-level stamps below.
-      RootIO::WriteBinningStamp(RootIO::MakePath(outputFile.get(), particlePath),
-                                RootIO::kStampPtAssoc, assocParticles[pIdx].binning);
+      TDirectory* particleDir = RootIO::MakePath(outputFile.get(), particlePath);
+      RootIO::WriteBinningStamp(particleDir, RootIO::kStampPtAssoc, assocParticles[pIdx].binning);
+      // What was applied to these spectra (IONames::kAppliedDir).
+      RootIO::WriteFacts(RootIO::MakePath(particleDir, {IONames::kAppliedDir}),
+                         {{IONames::kAppliedPurity, AppliedPurityKey(assocParticles[pIdx]).value_or(IONames::kNotApplied)}});
       trendsDir->cd();
 
       // --- Save measured trends ---
@@ -155,8 +158,9 @@ class CorrelationTaskBase : public IAnalysisTask
     RootIO::WriteTable(sectionDir, IONames::kDeltaYLimits, deltaYLimits);
 
     // The spectra leave this task and, once the trends and ratios move to a task
-    // of their own, this is what will say which method produced them.
-    RootIO::WriteProvenance(outputFile.get(), globalCfgs.binningName, provenance);
+    // of their own, this is what will say which method produced them. In the section, which is what this run owns:
+    // the sections of one file are separate runs (until 15 December 2026 it was the scheme's, the last run's).
+    RootIO::WriteProvenance(sectionDir, "", provenance);
 
     // Last, as the projections are complete: a run that stops halfway leaves a cache section with no stamps, which a
     // reuse refuses, and not one that claims a build it does not hold.
@@ -311,6 +315,9 @@ class CorrelationTaskBase : public IAnalysisTask
   // for this particle/multBin, or nullptr if none should be applied.
   // CorrelationTask overrides this; CorrelationWPDGTask leaves the default.
   virtual const TH1* GetPurityHist(const std::string& /*particle*/, int /*multBin*/) const { return nullptr; }
+  // The key of the purity GetPurityHist multiplied the spectra of a species by, in every class; none when it did not.
+  // Recorded with the spectra (IONames::kAppliedDir). Overridden with GetPurityHist.
+  virtual std::optional<std::string> AppliedPurityKey(const AnalysisStructures::AssocParticleConfig& /*assoc*/) const { return std::nullopt; }
   // The file of data_correction_task this task reads, none for a task that reads no purity (the WPDG task)
   virtual std::optional<std::string> PurityFilePath() const { return std::nullopt; }
 

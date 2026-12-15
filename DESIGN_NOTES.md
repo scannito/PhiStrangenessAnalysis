@@ -2487,12 +2487,15 @@ part and how to use it.
 - **Not in the specification**: `Table` (`render --table` gives the values instead), a band (`Panel::band`) outside
   `with_reference`, and the words of a key by value (a specification gives them by position). A request for them is
   a C++ composition.
-- **What the inputs' configurations differ on is not said.** A plot compares the binning stamps and the axes of its
-  series, not the `config_block` of their provenance, which is only copied into the plot's file. So two productions
-  that differ in a setting that changes the numbers (`apply_purity`, an efficiency mode) are drawn together without a
-  word. The old `OldComparison/macro/show.C` stopped when its three files differed in `apply_purity`; its rewrite on
-  15 December has no such check. Open: whether `Describe` should list the keys on which the inputs' configurations
-  differ, or a specification name the keys its inputs must share.
+- **What was applied to the spectra is recorded for the purity only** (`{species}/Applied/purity`, 15 December;
+  `PLOTS.md` section 6), and compared by the plots, every fact by key: a difference is warned, in a plot and in a ratio
+  or a sum, never stopped, since a ratio of spectra with and without a correction is how it is measured. The window
+  efficiency, the primary fraction and the efficiency (offline or online) are applied in the same place
+  (`CorrelationTaskBase::GenerateSpectraAndTrends`) and can be recorded there, one fact each, when a comparison needs
+  them; the reader does not change. Reading the configuration in the provenance as a check was tried and taken out the
+  same day: it holds only the keys the JSON wrote, and it would make documentation a check. A specification whose
+  series must never mix says so (`same_applied`, `PlotSeries::RequireSameApplied`), and then a difference stops:
+  `OldComparison`, where a mix reads the purity's 4 % as a difference between the procedures, as `show.C` stopped it.
 - **Files written before the records of what they hold** (`particles`, `purity_keys`, `species_ratios`,
   `deltaY_limits`) are refused by `list` and `summaries`, with the task to re-run; nothing reads their names back.
 
