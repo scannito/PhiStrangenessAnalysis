@@ -72,7 +72,8 @@ inline std::vector<std::string> RatiosPath(const std::string& scheme, const std:
 // |dy| limits a section was produced with and its species ratios, next to its species. A ratio's sides are their
 // species, summed (RatioSide gives the name they make in the ratio's objects); its label is not here: it is the Y title
 // of the ratio itself. Each table declares its columns with their types (a row is the value itself for one column), and
-// the task to re-run when a file lacks it, for the message.
+// the task to re-run when a file lacks it, for the message: the writer's kName (GetName()), spelled again here because
+// IONames is below the tasks and cannot include them, so a task renamed is renamed here too.
 template <class... T>
 struct Table {
   using Row = std::conditional_t<sizeof...(T) == 1, std::tuple_element_t<0, std::tuple<T...>>, std::tuple<T...>>;
@@ -220,36 +221,32 @@ enum class CorrectionMap { Efficiency,
                            SignalLossOverEventLoss,
                            WindowEfficiency,
                            PrimaryFraction };
-// Every map, for whoever goes through them all (PlotSummaries::MCCorrections).
-inline constexpr CorrectionMap kCorrectionMaps[] = {CorrectionMap::Efficiency, CorrectionMap::SignalLoss, CorrectionMap::SignalLossOverEventLoss,
-                                                    CorrectionMap::WindowEfficiency, CorrectionMap::PrimaryFraction};
 namespace Detail
 {
 // One row per map, the only place its names are spelled: the directory of the map, the subdirectory of its objects,
-// the object's name, its summary canvas's, and what it is in words (for a legend). Each map has a directory of its own,
-// so that its summary is that directory's Summary and needs no rule of its own.
+// the object's name, its summary canvas's. Each map has a directory of its own, so that its summary is that directory's
+// Summary and needs no rule of its own. What a map is in words, for a plot, is the plots' (PlotSeries::kCorrectionMaps).
 struct CorrectionMapNames {
-  std::string_view dir, objectsDir, object, canvas, title;
+  std::string_view dir, objectsDir, object, canvas;
 };
 inline CorrectionMapNames NamesOf(CorrectionMap map)
 {
   switch (map) {
     case CorrectionMap::Efficiency:
-      return {"AccEff", "MultBin", "Efficiency", "Efficiency", "efficiency"};
+      return {"AccEff", "MultBin", "Efficiency", "Efficiency"};
     case CorrectionMap::SignalLoss:
-      return {"SigLoss", "MultBin", "SigLoss", "SignalLoss", "signal loss"};
+      return {"SigLoss", "MultBin", "SigLoss", "SignalLoss"};
     case CorrectionMap::SignalLossOverEventLoss:
-      return {"SigLossOverEvLoss", "MultBin", "SigLossOverEvLoss", "SignalLossOverEventLoss", "signal loss over event loss"};
+      return {"SigLossOverEvLoss", "MultBin", "SigLossOverEvLoss", "SignalLossOverEventLoss"};
     case CorrectionMap::WindowEfficiency:
-      return {"WinEff", "MultBin", "WindowEfficiency", "WindowEfficiency", "window efficiency"};
+      return {"WinEff", "MultBin", "WindowEfficiency", "WindowEfficiency"};
     case CorrectionMap::PrimaryFraction:
-      return {"PrimFrac", "MultBin", "PrimaryFraction", "PrimaryFraction", "primary fraction"};
+      return {"PrimFrac", "MultBin", "PrimaryFraction", "PrimaryFraction"};
   }
   throw std::runtime_error(std::format("[FATAL] IONames: CorrectionMap {} has no names.", static_cast<int>(map)));
 }
 } // namespace Detail
 
-inline std::string_view CorrectionMapTitle(CorrectionMap map) { return Detail::NamesOf(map).title; }
 inline std::string CorrectionMapName(std::string_view particle, CorrectionMap map, std::string_view multTag,
                                      SpectrumBinning binning = SpectrumBinning::Analysis)
 {
@@ -342,13 +339,12 @@ inline std::string RatioSide(std::span<const std::string> species)
     name += s;
   return name;
 }
-inline std::string ParticleRatioMeasured(std::string_view num, std::string_view den, double dy)
+// The ratio of two species' yields, measured or extrapolated: the ratio of the two is not a species ratio.
+inline std::string ParticleRatio(std::string_view num, std::string_view den, double dy, TrendKind kind)
 {
-  return std::format("Ratio_{}_{}_Meas_dy{}", num, den, DyTag(dy));
-}
-inline std::string ParticleRatioExtrapolated(std::string_view num, std::string_view den, double dy)
-{
-  return std::format("Ratio_{}_{}_Extrap_dy{}", num, den, DyTag(dy));
+  if (kind == TrendKind::ExtrapOverMeas)
+    throw std::logic_error("[FATAL] IONames::ParticleRatio: a species ratio is measured or extrapolated.");
+  return std::format("Ratio_{}_{}_{}_dy{}", num, den, kind == TrendKind::Measured ? "Meas" : "Extrap", DyTag(dy));
 }
 
 // ---------------------------------------------------------------------------

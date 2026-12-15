@@ -441,17 +441,12 @@ template <class Table>
 std::optional<std::vector<typename Table::Row>> ReadTable(TDirectory* dir, const Table& table)
 {
   using Row = typename Table::Row;
-  if (!dir)
-    throw std::runtime_error(std::format("[FATAL] RootIO::ReadTable: no directory to read '{}' from.", table.name));
-  std::unique_ptr<TObject> object(dir->Get(table.name.c_str()));
-  if (!object)
+  const std::unique_ptr<TTree> tree = TryGetUnique<TTree>(dir, table.name, std::format("RootIO::ReadTable (re-run the {})", table.writer));
+  if (!tree)
     return std::nullopt;
   auto refuse = [&](const std::string& why) {
     return std::runtime_error(std::format("[FATAL] RootIO::ReadTable: '{}' in '{}' {}; re-run the {}.", table.name, FileNameOf(dir), why, table.writer));
   };
-  auto* tree = dynamic_cast<TTree*>(object.get());
-  if (!tree)
-    throw refuse(std::format("is a {}, not the table it should be", object->ClassName()));
   if (tree->GetListOfBranches()->GetEntries() != static_cast<int>(table.columns.size()))
     throw refuse(std::format("has {} columns, {} expected ({})", tree->GetListOfBranches()->GetEntries(), table.columns.size(),
                              Logger::Join(table.columns, ", ")));

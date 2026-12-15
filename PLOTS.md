@@ -68,13 +68,15 @@ struct Series {
   std::shared_ptr<TH1> hist;      // detached, as read: a non-finite bin stays non-finite
   std::vector<Origin> origins;    // one when read, both operands' after Ratio or Sum
   std::string label;              // the legend's text when given; made from the facts otherwise
-  int nonFiniteBins;              // counted when read, warned about
   std::vector<std::string> notes; // the operations done to it
   Facts facts;                    // kind, species, dy, mult, binning, in words
   Look look;                      // colour, marker, marker size, when chosen
   std::optional<OnX> x;           // pT or multiplicity: what its X axis is; none for a foreign object
 };
 ```
+
+`NonFiniteBins(s)` counts the bins whose content or error is not finite, from the histogram, whatever was done to it
+(a count kept beside it would go stale with the next operation that forgot to recount); `Read` warns about them once.
 
 An `Origin` keeps the file open (the stamps and the provenance are read from it), the file name, the object's path,
 and the directories whose stamps describe it **by name** (the scheme, the species directories), found again in the
@@ -91,22 +93,32 @@ empty one meaning "the only one in the file"), checks what can be checked, and r
 | `Trend(file, species, dy, kind, where)` | the yield against multiplicity: `TrendKind::Measured`, `Extrapolated`, `ExtrapOverMeas` |
 | `SpeciesRatio(file, num, den, dy, kind, where)` | the ratio of two species' yields as the task wrote it; each side a list of species, summed (`{"Lambda", "AntiLambda"}`) |
 | `Purity(file, key, mult, binning, scheme)` | the purity of a purity key in one class, or in the union of the classes (asked for by its interval) |
-| `CorrectionMap(file, particle, map, mult, binning, scheme)` | a correction map (`IONames::kCorrectionMaps`: efficiency, signal loss, signal loss over event loss, window efficiency, primary fraction) in one class or in the union; the pion's window efficiency from data is in the purity file, the same call on that file |
+| `CorrectionMap(file, particle, map, mult, binning, scheme)` | a correction map (`PlotSeries::kCorrectionMaps`: efficiency, signal loss, signal loss over event loss, window efficiency, primary fraction) in one class or in the union; the pion's window efficiency from data is in the purity file, the same call on that file |
 | `PhiFit(file, mult, pt, scheme)` | a mass-fit canvas of `PhiFitTask`, its cell checked against the stamps; not a series: a `FitCanvas{canvas, origin, tag}` |
 | `PurityFit(file, key, mult, pt, binning, scheme)` | the same for a purity key of `DataCorrectionTask`, its pT checked against the axis of the key's purity spectrum |
 | `Object(file, path)` | anything in a file the framework did not write (a preliminary); no stamp, no facts |
 
-What they refuse: an object that is not there (`NotInFiles`, exit code 3), an object of another class, a multiplicity
-interval that is not one of the file's (by the stamp's edges), a |dy| the section does not record, a |dy| with more
-than two decimals (the names hold two), and an ambiguous scheme, section or species (more than one and none named:
-exit code 1, listing them, because naming one fixes it).
+What they refuse: an object that is not there (`ObjectNotInFile`, a `NotInFiles`: exit code 3), an object of another
+class, a multiplicity interval that is not one of the file's (by the stamp's edges), a missing stamp or record, a |dy|
+the section does not record, a |dy| with more than two decimals (the names hold two) (all `NotInFiles`, exit code 3),
+and an ambiguous scheme or section (more than one and none named: exit code 1, listing them, because naming one fixes
+it). `ObjectNotInFile` is the narrowest: the file was found at its scheme, section and class and the object is not in
+it, which for a family a task writes only when asked means "not produced" (section 5).
 
 ### What a file holds
 
-`Resolve(file, where)` (the empty names made explicit), `Sections`, `SpeciesIn`, `DeltaYLimits`, `SpeciesRatios`,
-`SpeciesRatioLabel` (the label of a ratio is the Y title the task gave it), `CorrectionParticles`, `PurityKeys`,
+`Resolve(file, where)` (the empty names made explicit), `Sections`, `SpeciesIn`, `DeltaYLimits`, `SpeciesRatios` (the
+label of a ratio is the Y title the task gave it, not recorded twice), `CorrectionParticles`, `PurityKeys`,
 `MultEdges` and `Intervals(edges)` (the classes), `KindOf(file, scheme)` (corrections, purity, spectra or phi fits, by
-what the scheme holds), and `ReadCatalog(file)`, all of these together.
+what the scheme records: the particles, the purity keys, the sections, the phi pT stamp; not by the directories of
+fits, which a purity file has too), and `ReadCatalog(file)`, all of these together.
+
+`kCorrectionMaps` is the correction maps in words, one row per map (`IONames` spells their names): the map's name in a
+specification, its fact in a legend, the titles of its summary canvases, and what `MCCorrectionTask` writes of it (at
+the analysis binning, at the source binning, of the union alone), which its summary requires (`Presence`: always,
+every one or none by the first, each where it could be computed). Those last three restate the writer: a change to what
+the task writes is a change there. The name in a specification is its own, not derived from the legend's words, so
+that rewording a legend does not rename a key of the saved specifications.
 
 ### Comparing and combining
 
@@ -125,7 +137,9 @@ what the scheme holds), and `ReadCatalog(file)`, all of these together.
 
 - `Draw(series, option)`: each series as a styled copy, the first without SAME; what they disagree on warned once;
   a non-finite bin left empty in the copy (the series keeps it), and refused with an option that would draw it at 0
-  (allowed: `E`, `E1`, `P`); no statistics box; a curve attached to a series drawn in the series' colour.
+  (allowed: `E`, `E1`, `P`, and no option on a histogram with errors, which ROOT draws as `E`); no statistics box; a
+  curve attached to a series drawn in the series' colour (the task writes the curve with its line style only, which
+  says which fit it is).
 - `Describe(series, inputs)`: each input that is not a series (a fit canvas), each series, where it comes from, what
   was done to it, what the series disagree on.
 - `AutoLabels(series)`: the legend from the facts: what the series share as a header, what tells each apart as its
@@ -133,7 +147,9 @@ what the scheme holds), and `ReadCatalog(file)`, all of these together.
 - `Save(canvas, outBase, series, inputs, recipe, facts)`: `outBase.pdf`, `.png` and `.root` with the canvas, a copy of
   each series as computed (`Objects/series<i>`) and the provenance: the recipe, when, the commit and the header
   fingerprint of the code that drew it, the input files' provenance per origin, and any facts given (a note).
-  `OpenPlotFile` refuses to replace a file the plots did not write, or one open as an input.
+  `RequireReplaceablePlot` refuses to replace a file the plots did not write, or one open as an input, and returns the
+  previous plot open (the summaries read what they wrote last from it); `CreatePlotFile` writes the new one, and
+  `OpenPlotFile` is the two together.
 
 ## 4. PlotDesigns: the layouts and the look
 
@@ -141,8 +157,11 @@ what the scheme holds), and `ReadCatalog(file)`, all of these together.
 
 - `Frame`: width, height, font (pixel fonts, 43), text size in pixels, draw option, the legend's corners
   (`Corners{x1, y1, x2, y2, columns}`), and the ALICE label (status and collision system together, or none: the
-  system is not in the files).
-- `Panel`: the series; title, X and Y titles; Y range or the rule for the automatic one (`zeroBaseline`, `headroom`);
+  system is not in the files). The title, the notes and the ALICE label are written from the pad's top left corner, as
+  long as they are; a legend (the automatic one or a key) whose box a line of them reaches into is moved down below that
+  line, its size kept, and again below the next if it then covers it (`Detail::BelowText`), since only when both are
+  drawn can the two be known to meet; a legend pushed under the frame is drawn there and warned about.
+- `Panel`: the series; title, X and Y titles; Y range (`AnalysisStructures::Range`) or the rule for the automatic one (`zeroBaseline`, `headroom`);
   log Y; the automatic legend on or off, and its header (`legendHeader`, in place of what the series share);
   `keys` (legends of the look); `notes` (lines under the title); a `band` (a systematic uncertainty drawn behind the
   series).
@@ -172,7 +191,9 @@ mode, and exit code 0 done, 1 refused or failed, 3 not in the files.
 ### Looks from facts
 
 `ColourBy`, `ShapeBy` and `FillBy` give the series that share the value of a fact the same colour, shape or filling.
-Given the panels of a design, they number the values over all of them, so one value has one look in every pad and a
+Each takes any range of series that can be gone through twice and changed in place (the concept `SeriesRange`: a vector,
+or the series of several panels joined) or the panels of a design. Given the
+panels, they number the values over all of them, so one value has one look in every pad and a
 key drawn in one pad holds for the others. They do not depend on the order they are called in, refuse a look given by
 hand (a colour; a marker outside the shapes, `PlotSeries::kShapes`), refuse more values than they can say (a palette
 with fewer colours than values, more than seven shapes, more than two fillings), and draw diamonds larger.
@@ -185,7 +206,7 @@ The canvases each task writes into its own file, drawn by library functions from
 
 | Function | Task | Canvases |
 |---|---|---|
-| `MCCorrections(canvases, file, scheme)` | `MCCorrectionTask` | per particle and map (`IONames::kCorrectionMaps`), at the analysis and, with `rebinning_pt`, the source binning: the classes, then their union in black; the primary fraction has its union only |
+| `MCCorrections(canvases, file, scheme)` | `MCCorrectionTask` | per particle and map (`PlotSeries::kCorrectionMaps`), at the analysis and, with `rebinning_pt`, the source binning: the classes, then their union in black; the primary fraction has its union only |
 | `DataCorrections(canvases, file, scheme)` | `DataCorrectionTask` | per purity key and binning, and the pion's window efficiency from data: the classes, then their union in black |
 | `Correlations(canvases, file, scheme, section)` | the correlation tasks | per species: spectra per \|dy\| (log scale), extended spectra with their curves, measured and extrapolated trends and their ratio; the species ratios |
 
@@ -215,7 +236,7 @@ small tables (`RootIO::WriteTable`: a detached `TTree`, one row per entry and on
 
 Each table is one value in `IONames` (`Table<...>`), its descriptor carrying the types of its columns with its name,
 its columns and the task to re-run when it is missing; `RootIO::WriteTable` and `ReadTable` take the descriptor. The
-phi fit file has no table: it is told by its fits, and its binnings are stamped (`binning_mult`, `binning_ptPhi`),
+phi fit file has no table: it is told by its phi pT stamp, and its binnings are stamped (`binning_mult`, `binning_ptPhi`),
 which gives `list` the cells of its fits. A file produced before these records is refused by `list` and `summaries`
 with the task to re-run; nothing falls back to parsing names.
 
@@ -352,7 +373,8 @@ for the schema, the reader and the catalog alike.
   reader resolves through (`Resolve`, by `JsonConfig::ResolveEnum`, whose "Available: ..." message is built from the
   same table): a value the schema allows is one the reader knows.
 - **The tables**: `kTrendKinds`, `kBinnings`, `kDrawOptions`, `kDivideOptions`, `kShowsNames`; `Maps()` (the
-  correction maps named from `IONames::CorrectionMapTitle`, spaces as `_`, so a new map needs no line here);
+  correction maps by their keys in `PlotSeries::kCorrectionMaps`, a view of name and map, so a new map needs no line
+  here);
   `FactNames()` (`PlotSeries::kFacts` copied, then four aliases: `trend`, `map` for the kind, `purity_key`, `particle`
   for the species). The last two are built by a lambda called at once into a local static: a `const` table built once,
   at the first call.
@@ -578,8 +600,8 @@ Every refusal starts with `[FATAL]` and names what it refused; the exit code say
 | `... is not a multiplicity interval of '...'. Available: ...` (exit 3) | `mult` must be one of the file's classes, as `list` shows them. |
 | `\|dy\| < ... is not a limit of section '...' of '...'. Available: ...` (exit 3) | the same for `dy`. |
 | `... holds 2 binning schemes (...); name the one to read.` (exit 1) | give `scheme` (or `section`). |
-| `... does not record 'particles' / 'purity_keys' / 'species_ratios' ...` (exit 3) | the file was written before the records of section 6: re-run the task the message names. |
-| `... carries no 'binning_ptPhi' stamp ...` on a purity file | a purity file without its records is taken for a phi fit file: re-run `DataCorrectionTask` (the message should say so; noted for a fix). |
+| `... has no 'species_ratios' in '...': written before ... recorded it, or by another task.` (exit 3) | the file was written before the records of section 6: re-run the task the message names. |
+| `... records none of what tells the task that wrote it: 'particles' (mc_correction_task), ...` (exit 3) | a corrections, purity or phi fit file written before its records (or a file of no task): re-run the task the message names for it. |
 | `... is against multiplicity and '...' against pT` | a spectrum and a trend on one plot, or in one ratio: two plots. |
 | `... cannot be combined, their binnings differ:` | a ratio or a sum of series whose stamps or X axes differ; the lines after it say which. |
 | `... has N non-finite bin(s), which option '...' would draw at 0` | draw with `E`, `E1` or `P` (`draw_option`). |

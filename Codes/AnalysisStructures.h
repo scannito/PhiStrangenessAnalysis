@@ -664,9 +664,8 @@ struct YieldRatioConfig {
   bool extrapolated{false};
 
   // The name of a side in the output (IONames::RatioSide).
-  static std::string SideName(const std::vector<std::string>& side) { return IONames::RatioSide(side); }
-  std::string NumName() const { return SideName(num); }
-  std::string DenName() const { return SideName(den); }
+  std::string NumName() const { return IONames::RatioSide(num); }
+  std::string DenName() const { return IONames::RatioSide(den); }
 };
 
 } // namespace AnalysisStructures

@@ -49,6 +49,12 @@ namespace PlotSeries
 struct NotInFiles : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
+// The narrowest of them: the file is the right one, found at its scheme, section and class, and the object asked for is
+// not in it. For a family a task writes only when asked this means "not produced" (PlotSummaries), where a missing
+// stamp, table or interval means a file of another kind or of another time.
+struct ObjectNotInFile : NotInFiles {
+  using NotInFiles::NotInFiles;
+};
 
 // An interval of a binning (multiplicity, pT), by its edges as the stamps have them.
 using AnalysisStructures::Range;
@@ -99,10 +105,9 @@ inline constexpr std::size_t kDiamondShape = 2; // kShapes[kDiamondShape]
 // the owner's ratio plots (26 October 2026).
 inline constexpr double kDiamondScale = 2.0 / 1.4;
 struct Series {
-  std::shared_ptr<TH1> hist;   // detached, as read: a non-finite bin stays non-finite
-  std::vector<Origin> origins; // one when read, both operands' after Ratio or Sum
-  std::string label;           // the legend's text when the composition gives one; made from the facts otherwise
-  int nonFiniteBins{0};
+  std::shared_ptr<TH1> hist;      // detached, as read: a non-finite bin stays non-finite
+  std::vector<Origin> origins;    // one when read, both operands' after Ratio or Sum
+  std::string label;              // the legend's text when the composition gives one; made from the facts otherwise
   std::vector<std::string> notes; // what was done to it besides reading it: the operations
   Facts facts;
   Look look;
@@ -119,14 +124,6 @@ struct Where {
   std::string section{};
 };
 
-namespace Detail
-{
-inline std::map<std::string, std::weak_ptr<TFile>>& OpenFiles()
-{
-  static std::map<std::string, std::weak_ptr<TFile>> open;
-  return open;
-}
-
 // A file by what it is, not by how its path is spelled (Plots/a.root and ./Plots/a.root are one file).
 inline std::string Canonical(const std::string& fileName)
 {
@@ -135,6 +132,14 @@ inline std::string Canonical(const std::string& fileName)
   if (ec)
     throw std::runtime_error(std::format("[FATAL] PlotSeries: '{}' cannot be resolved to a path: {}.", fileName, ec.message()));
   return path.string();
+}
+
+namespace Detail
+{
+inline std::map<std::string, std::weak_ptr<TFile>>& OpenFiles()
+{
+  static std::map<std::string, std::weak_ptr<TFile>> open;
+  return open;
 }
 
 // One open file per file, shared by every series read from it.
@@ -298,14 +303,14 @@ inline std::string SpeciesPath(const Located& at, const std::string& species, co
                             Species(at.sectionDir, species, fileName)->GetName());
 }
 
-// The object under 'path', of class T (RootIO::TryGetUnique, which stops on another class). Absent is NotInFiles: the
-// request names what the file does not have.
+// The object under 'path', of class T (RootIO::TryGetUnique, which stops on another class). Absent is ObjectNotInFile:
+// the request names what the file does not have.
 template <class T>
 inline std::unique_ptr<T> Get(TFile* file, const std::string& fileName, const std::string& path)
 {
   if (auto obj = RootIO::TryGetUnique<T>(file, path, "PlotSeries"))
     return obj;
-  throw NotInFiles(std::format("[FATAL] PlotSeries: no object '{}' in '{}'.", path, fileName));
+  throw ObjectNotInFile(std::format("[FATAL] PlotSeries: no object '{}' in '{}'.", path, fileName));
 }
 
 // The histogram at 'path', detached and as it is; its non-finite visible bins counted and warned about.
@@ -319,8 +324,7 @@ inline Series Read(const std::shared_ptr<TFile>& file, const std::string& fileNa
     Logger::Warn("PlotSeries: '{}' in '{}' has {} non-finite bin(s): left empty where drawn, carried through any sum or ratio.",
                  path, fileName, nonFinite);
   return Series{.hist = std::move(hist),
-                .origins = {Origin{.file = file, .fileName = fileName, .path = path, .scheme = scheme, .speciesPaths = std::move(speciesPaths)}},
-                .nonFiniteBins = nonFinite};
+                .origins = {Origin{.file = file, .fileName = fileName, .path = path, .scheme = scheme, .speciesPaths = std::move(speciesPaths)}}};
 }
 
 inline std::string DyFact(double dy) { return std::format("|#Delta y| < {}", BinningUtils::FormatDeltaY(dy)); }
@@ -352,6 +356,9 @@ inline std::string PurityPath(const LocatedClass& where, const std::string& puri
 }
 
 } // namespace Detail
+
+// The bins of a series that cannot be drawn or combined as numbers: counted from its histogram, whatever was done to it.
+inline int NonFiniteBins(const Series& s) { return Detail::CountNonFinite(s.hist.get()); }
 
 // -----------------------------------------------------------------------------
 // The series of a PhiAssocSpectra file
@@ -397,13 +404,9 @@ inline Series Trend(const std::string& fileName, const std::string& species, dou
 inline Series SpeciesRatio(const std::string& fileName, const std::vector<std::string>& num, const std::vector<std::string>& den,
                            double dy, TrendKind kind = TrendKind::Measured, const Where& where = {})
 {
-  if (kind == TrendKind::ExtrapOverMeas)
-    throw std::runtime_error("[FATAL] PlotSeries::SpeciesRatio: a species ratio is measured or extrapolated.");
   if (num.empty() || den.empty())
     throw std::runtime_error("[FATAL] PlotSeries::SpeciesRatio: a side of the ratio names no species.");
   const Detail::Located at = Detail::Locate(fileName, where, dy);
-  const bool extrapolated = kind == TrendKind::Extrapolated;
-  const std::string numName = IONames::RatioSide(num), denName = IONames::RatioSide(den);
   // Every species of both sides: their ptAssoc stamps are what the ratio was integrated over.
   std::vector<std::string> speciesPaths;
   for (const auto* side : {&num, &den})
@@ -411,11 +414,10 @@ inline Series SpeciesRatio(const std::string& fileName, const std::vector<std::s
       speciesPaths.push_back(Detail::SpeciesPath(at, species, fileName));
   Series s = Detail::Read(at.file, fileName,
                           RootIO::ObjectPath(IONames::RatiosPath(at.schemeDir->GetName(), at.sectionDir->GetName()),
-                                             extrapolated ? IONames::ParticleRatioExtrapolated(numName, denName, dy)
-                                                          : IONames::ParticleRatioMeasured(numName, denName, dy)),
+                                             IONames::ParticleRatio(IONames::RatioSide(num), IONames::RatioSide(den), dy, kind)),
                           at.schemeDir->GetName(), std::move(speciesPaths));
   s.x = OnX::Multiplicity;
-  s.facts = {.kind = extrapolated ? "species ratio, extrapolated" : "species ratio, measured",
+  s.facts = {.kind = kind == TrendKind::Extrapolated ? "species ratio, extrapolated" : "species ratio, measured",
              .species = std::format("{}/{}", Logger::Join(num, "+"), Logger::Join(den, "+")),
              .dy = Detail::DyFact(dy)};
   return s;
@@ -435,6 +437,59 @@ inline Series Purity(const std::string& fileName, const std::string& purityKey, 
   return s;
 }
 
+// How present a family of series is in a file, as its task writes it: always (Required); every one or none, by the
+// first, for what it writes only when asked (IfProduced); each one only where it could be computed (EachOptional).
+enum class Presence { Required,
+                      IfProduced,
+                      EachOptional };
+
+// A correction map in words, one row per map (IONames spells its names): its name in a specification, its series' fact
+// in a legend, the titles of its summary canvases (the source binning's with " (Source Binning)" after it), and what
+// MCCorrectionTask writes of it, which its summary requires: at the analysis binning, at the source binning (none: the
+// map has none), and whether it is of the union of the classes alone. These last three restate the writer, so a change
+// to what MCCorrectionTask writes is a change here:
+// - efficiency and signal loss: always at the analysis binning, at the source one with 'rebinning_pt';
+// - signal loss over event loss: not where the event loss is zero, in a class or in the union;
+// - window efficiency and primary fraction: the pion's, when asked ('nsigma_window', 'primary_fraction'), at the
+//   analysis binning alone; the primary fraction multiplicity-integrated, written once under the union's name.
+// The name in a specification is its own, not derived from the words of the legend: rewording a legend must not rename
+// a key that saved specifications use.
+struct CorrectionMapRow {
+  IONames::CorrectionMap map;
+  std::string_view key, fact, title, sourceTitle;
+  Presence analysis;
+  std::optional<Presence> source;
+  bool unionOnly{false};
+};
+inline constexpr CorrectionMapRow kCorrectionMaps[] = {
+  {IONames::CorrectionMap::Efficiency, "efficiency", "efficiency", "Acceptance x Efficiency", "Efficiency", Presence::Required, Presence::IfProduced},
+  {IONames::CorrectionMap::SignalLoss, "signal_loss", "signal loss", "Signal Loss", "Signal Loss", Presence::Required, Presence::IfProduced},
+  {IONames::CorrectionMap::SignalLossOverEventLoss, "signal_loss_over_event_loss", "signal loss over event loss", "Signal Loss / Event Loss",
+   "Signal Loss / Event Loss", Presence::EachOptional, Presence::EachOptional},
+  {IONames::CorrectionMap::WindowEfficiency, "window_efficiency", "window efficiency", "n#sigma Window Efficiency (MC)", "", Presence::IfProduced, std::nullopt},
+  {IONames::CorrectionMap::PrimaryFraction, "primary_fraction", "primary fraction", "Primary Fraction (MC)", "", Presence::IfProduced, std::nullopt, true}};
+// The rows are in the order of the enum, so that RowOf can index them; RowOf is a switch, so that a map added to the enum
+// without a row here is a -Wswitch warning when the code is compiled, not a map the summaries skip in silence.
+static_assert([] {
+  for (std::size_t i = 0; i < std::size(kCorrectionMaps); ++i)
+    if (kCorrectionMaps[i].map != static_cast<IONames::CorrectionMap>(i))
+      return false;
+  return true;
+}());
+inline const CorrectionMapRow& RowOf(IONames::CorrectionMap map)
+{
+  using IONames::CorrectionMap;
+  switch (map) {
+    case CorrectionMap::Efficiency:
+    case CorrectionMap::SignalLoss:
+    case CorrectionMap::SignalLossOverEventLoss:
+    case CorrectionMap::WindowEfficiency:
+    case CorrectionMap::PrimaryFraction:
+      return kCorrectionMaps[static_cast<std::size_t>(map)];
+  }
+  throw std::logic_error(std::format("[FATAL] PlotSeries: CorrectionMap {} has no row in kCorrectionMaps.", static_cast<int>(map)));
+}
+
 // A correction map of one multiplicity class, or of the union of the classes (its interval, Detail::MultClassOrUnion).
 inline Series CorrectionMap(const std::string& fileName, const std::string& particle, IONames::CorrectionMap map, Range mult,
                             IONames::SpectrumBinning binning = IONames::SpectrumBinning::Analysis, const std::string& scheme = "")
@@ -445,7 +500,7 @@ inline Series CorrectionMap(const std::string& fileName, const std::string& part
                                              IONames::CorrectionMapName(particle, map, IONames::MultTag(where.multEdges, where.multBin), binning)),
                           where.at.schemeDir->GetName(), {});
   s.x = OnX::PT;
-  s.facts = {.kind = std::string(IONames::CorrectionMapTitle(map)), .species = particle, .mult = Detail::MultFact(where.multEdges, where.multBin), .binning = Detail::BinningFact(binning)};
+  s.facts = {.kind = std::string(RowOf(map).fact), .species = particle, .mult = Detail::MultFact(where.multEdges, where.multBin), .binning = Detail::BinningFact(binning)};
   return s;
 }
 
@@ -558,13 +613,6 @@ inline std::vector<SpeciesRatioRow> SpeciesRatios(const std::string& fileName, c
 {
   return Detail::Records(Detail::LocateSection(fileName, where).sectionDir, IONames::kSpeciesRatios, fileName);
 }
-// The label of a species ratio (yield_ratios' "label"): the Y title of the ratio as the task wrote it, not recorded
-// twice.
-inline std::string SpeciesRatioLabel(const std::string& fileName, const std::vector<std::string>& num, const std::vector<std::string>& den,
-                                     const Where& where = {})
-{
-  return SpeciesRatio(fileName, num, den, DeltaYLimits(fileName, where).front(), TrendKind::Measured, where).hist->GetYaxis()->GetTitle();
-}
 
 // The particles a corrections file holds maps of, as MCCorrectionTask recorded them.
 inline std::vector<std::string> CorrectionParticles(const std::string& fileName, const std::string& scheme = "")
@@ -590,8 +638,10 @@ inline std::vector<Range> Intervals(std::span<const double> edges)
     intervals.push_back({edges[bin], edges[bin + 1]});
   return intervals;
 }
-// Which task wrote a file, told by what its scheme holds: the particles of a corrections file, the purity keys of a
-// purity file, the sections of a spectra file, the fits of the phi fit file.
+// Which task wrote a file, told by what its scheme records: the particles of a corrections file, the purity keys of a
+// purity file, the sections of a spectra file, the phi pT stamp of the phi fit file (the one file without sections that
+// stamps it in its scheme). Not by the directories of fits: a purity file has them too, and one without its records
+// would be taken for the phi fit file.
 enum class FileKind { Corrections,
                       Purity,
                       Spectra,
@@ -613,18 +663,21 @@ inline std::string_view Name(FileKind kind)
 inline FileKind KindOf(const std::string& fileName, const std::string& scheme = "")
 {
   const Detail::Located at = Detail::LocateScheme(fileName, scheme);
-  if (at.schemeDir->GetListOfKeys()->FindObject(IONames::kCorrectionParticles.name.c_str()))
+  if (RootIO::ReadTable(at.schemeDir, IONames::kCorrectionParticles))
     return FileKind::Corrections;
-  if (at.schemeDir->GetListOfKeys()->FindObject(IONames::kPurityKeys.name.c_str()))
+  if (RootIO::ReadTable(at.schemeDir, IONames::kPurityKeys))
     return FileKind::Purity;
   if (!Detail::Dirs(at.schemeDir, IONames::IsSectionDir).empty())
     return FileKind::Spectra;
-  if (RootIO::FindPath(at.file.get(), IONames::PhiFitsPath(at.schemeDir->GetName())))
+  if (!RootIO::ReadBinningStamp(at.schemeDir, RootIO::kStampPtPhi, fileName).empty())
     return FileKind::PhiFits;
+  // phi_fit_task: PhiFitTask's kName, which this header cannot include (the same as IONames::Table::writer).
   throw NotInFiles(std::format(
-    "[FATAL] PlotSeries: scheme '{}' of '{}' holds neither '{}', '{}', a section nor phi fits: it is not a "
-    "file of the MC, purity, correlation or phi fit task, or it was written before they recorded what they hold.",
-    at.schemeDir->GetName(), fileName, IONames::kCorrectionParticles.name, IONames::kPurityKeys.name));
+    "[FATAL] PlotSeries: scheme '{}' of '{}' records none of what tells the task that wrote it: '{}' ({}), '{}' ({}), "
+    "a section (the correlation tasks), '{}' (phi_fit_task). Not a file of these tasks, or one written before they "
+    "recorded what it holds: re-run the task that wrote it.",
+    at.schemeDir->GetName(), fileName, IONames::kCorrectionParticles.name, IONames::kCorrectionParticles.writer, IONames::kPurityKeys.name,
+    IONames::kPurityKeys.writer, RootIO::kStampPtPhi));
 }
 
 // An object of a file the framework did not write (a preliminary, a reference): by its path, and with no stamp, so that
@@ -796,10 +849,10 @@ inline Series Combined(const Series& a, const Series& b, std::shared_ptr<TH1> hi
   s.origins.insert(s.origins.end(), b.origins.begin(), b.origins.end());
   s.notes.insert(s.notes.end(), b.notes.begin(), b.notes.end());
   s.notes.push_back(note);
-  auto common = [](const std::optional<std::string>& x, const std::optional<std::string>& y) { return x == y ? x : std::nullopt; };
-  s.facts = {.kind = kind, .species = common(a.facts.species, b.facts.species), .dy = common(a.facts.dy, b.facts.dy), .mult = common(a.facts.mult, b.facts.mult), .binning = common(a.facts.binning, b.facts.binning)};
+  for (const auto& [name, fact] : kFacts)
+    s.facts.*fact = a.facts.*fact == b.facts.*fact ? a.facts.*fact : std::nullopt;
+  s.facts.kind = kind;
   s.x = a.x ? a.x : b.x; // RequireCombinable has refused two different ones; a foreign operand has none
-  s.nonFiniteBins = CountNonFinite(s.hist.get());
   return s;
 }
 
@@ -854,7 +907,6 @@ inline Series Relative(const Series& a)
     s.hist->SetBinContent(bin, 1.0);
     s.hist->SetBinError(bin, content != 0.0 ? a.hist->GetBinError(bin) / std::abs(content) : std::numeric_limits<double>::quiet_NaN());
   }
-  s.nonFiniteBins = Detail::CountNonFinite(s.hist.get());
   s.notes.push_back("relative uncertainty, around 1");
   if (!a.label.empty())
     s.label = a.label + ", relative";
@@ -898,11 +950,11 @@ inline std::vector<TH1*> Draw(const std::vector<Series>& series, const std::stri
   std::ranges::transform(bare, bare.begin(), [](unsigned char ch) { return std::toupper(ch); });
   for (const Series& s : series) {
     const bool skipsEmpty = (bare.empty() && s.hist->GetSumw2N() > 0) || bare == "E" || bare == "E1" || bare == "P";
-    if (s.nonFiniteBins && !skipsEmpty)
+    if (const int nonFinite = NonFiniteBins(s); nonFinite && !skipsEmpty)
       throw std::runtime_error(std::format(
         "[FATAL] PlotSeries::Draw: '{}' has {} non-finite bin(s), which option '{}' would draw at 0; "
         "draw it with E, E1 or P.",
-        s.origins.front().path, s.nonFiniteBins, option));
+        s.origins.front().path, nonFinite, option));
   }
   std::vector<TH1*> drawn;
   for (std::size_t i = 0; i < series.size(); ++i) {
@@ -946,8 +998,8 @@ inline std::string Describe(const std::vector<Series>& series, const std::vector
       out += std::format("  {} in {}\n", o.path, o.fileName);
     for (const std::string& note : s.notes)
       out += std::format("  {}\n", note);
-    if (s.nonFiniteBins)
-      out += std::format("  {} non-finite bin(s), left empty where drawn\n", s.nonFiniteBins);
+    if (const int nonFinite = NonFiniteBins(s))
+      out += std::format("  {} non-finite bin(s), left empty where drawn\n", nonFinite);
   }
   for (const auto& [i, c] : Detail::ComparedToFirst(series)) {
     for (const std::string& d : c.differs)
@@ -1038,27 +1090,43 @@ inline const std::string kPlotOwner{"Plot"};
 // The formats a plot is exported to, next to its .root.
 inline const std::vector<std::string> kPlotFormats{"pdf", "png"};
 
-// A plot's .root, opened new with the plot's provenance (the recipe: the composition, the specification or the
-// command, as the config_block; when; the code's commit and fingerprint; and the caller's own facts, one each). It
-// replaces only a plot's .root: never an input of the plot, never a file the plots did not write.
-inline std::unique_ptr<TFile> OpenPlotFile(const std::string& rootName, const std::string& recipe, const std::string& ctx,
-                                           const std::map<std::string, std::string>& facts = {})
+// The .root of a plot about to be replaced, open for reading; null when there is none yet. Refused: an input of this
+// plot (a series still read from it would see it change), and a file that exists and is not a plot written here (no
+// plot provenance), which is not overwritten.
+inline std::unique_ptr<TFile> RequireReplaceablePlot(const std::string& rootName, const std::string& ctx)
 {
-  if (const auto open = Detail::OpenFiles().find(Detail::Canonical(rootName)); open != Detail::OpenFiles().end() && !open->second.expired())
+  if (const auto open = Detail::OpenFiles().find(Canonical(rootName)); open != Detail::OpenFiles().end() && !open->second.expired())
     throw std::runtime_error(std::format("[FATAL] {}: '{}' is open as an input of this plot.", ctx, rootName));
-  if (std::filesystem::exists(rootName)) {
-    std::unique_ptr<TFile> existing(TFile::Open(rootName.c_str(), "READ"));
-    if (!existing || RootIO::ReadProvenance(existing.get(), kPlotOwner).empty())
-      throw std::runtime_error(std::format(
-        "[FATAL] {}: '{}' exists and is not a plot written here; it is not overwritten. Choose another "
-        "output.",
-        ctx, rootName));
-  }
+  if (!std::filesystem::exists(rootName))
+    return nullptr;
+  std::unique_ptr<TFile> existing(TFile::Open(rootName.c_str(), "READ"));
+  if (!existing || RootIO::ReadProvenance(existing.get(), kPlotOwner).empty())
+    throw std::runtime_error(std::format(
+      "[FATAL] {}: '{}' exists and is not a plot written here; it is not overwritten. Choose another "
+      "output.",
+      ctx, rootName));
+  return existing;
+}
+
+// A plot's .root, created with the plot's provenance (the recipe: the composition, the specification or the command, as
+// the config_block; when; the code's commit and fingerprint; and the caller's own facts, one each), with no check: for
+// a caller that has made it (RequireReplaceablePlot) and read what it needed from the previous file.
+inline std::unique_ptr<TFile> CreatePlotFile(const std::string& rootName, const std::string& recipe, const std::string& ctx,
+                                             const std::map<std::string, std::string>& facts = {})
+{
   std::unique_ptr<TFile> out = RootIO::OpenOrThrow(rootName, "RECREATE", ctx);
   std::map<std::string, std::string> provenance = RootIO::StartProvenance(recipe);
   provenance.insert(facts.begin(), facts.end());
   RootIO::WriteProvenance(out.get(), kPlotOwner, provenance);
   return out;
+}
+
+// A plot's .root, checked (RequireReplaceablePlot) and created (CreatePlotFile).
+inline std::unique_ptr<TFile> OpenPlotFile(const std::string& rootName, const std::string& recipe, const std::string& ctx,
+                                           const std::map<std::string, std::string>& facts = {})
+{
+  RequireReplaceablePlot(rootName, ctx);
+  return CreatePlotFile(rootName, recipe, ctx, facts);
 }
 
 // The provenance of an input file of a plot (its scheme's), copied into the plot's .root as 'record'.
@@ -1067,18 +1135,17 @@ inline void CopyInputProvenance(TFile* plotFile, const std::string& fileName, co
   RootIO::CopyProvenance(Detail::Open(fileName).get(), scheme, plotFile, kPlotOwner, record, fileName);
 }
 
-// The plot kept: 'outBase' with each extension of 'formats', and always 'outBase'.root (OpenPlotFile) with the canvas,
+// The plot kept: 'outBase' with each extension of kPlotFormats, and 'outBase'.root (OpenPlotFile) with the canvas,
 // a copy of each series as it was computed (Objects/series<i>, a non-finite bin as it is), and per origin of each series
 // its file, its path and its own provenance (RootIO::CopyProvenance); the same for each input that is not a series (a
 // fit canvas).
 inline void Save(TCanvas* canvas, const std::string& outBase, const std::vector<Series>& series, const std::vector<Origin>& inputs,
-                 const std::string& recipe, const std::map<std::string, std::string>& facts = {},
-                 const std::vector<std::string>& formats = kPlotFormats)
+                 const std::string& recipe, const std::map<std::string, std::string>& facts = {})
 {
   if (const std::filesystem::path dir = std::filesystem::path(outBase).parent_path(); !dir.empty())
     RootIO::CreateDirectoriesOrThrow(dir, "PlotSeries::Save");
   std::unique_ptr<TFile> out = OpenPlotFile(outBase + ".root", recipe, "PlotSeries::Save", facts);
-  for (const std::string& format : formats)
+  for (const std::string& format : kPlotFormats)
     canvas->SaveAs(std::format("{}.{}", outBase, format).c_str());
   out->WriteTObject(canvas, canvas->GetName(), "Overwrite");
   auto record = [&](const Origin& o, const std::string& name) {

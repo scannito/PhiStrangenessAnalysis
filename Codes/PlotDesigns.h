@@ -75,9 +75,9 @@ struct Panel {
   std::string title; // written in the pad's top left corner
   std::string xTitle;
   std::string yTitle;
-  std::optional<std::pair<double, double>> yRange; // otherwise the series' own, by the two below
-  bool zeroBaseline{true};                         // the automatic range starts at 0 (linear scale, positive data)
-  double headroom{0.35};                           // room above the data, as a fraction of their span, for the text
+  std::optional<PlotSeries::Range> yRange; // otherwise the series' own, by the two below
+  bool zeroBaseline{true};                 // the automatic range starts at 0 (linear scale, positive data)
+  double headroom{0.35};                   // room above the data, as a fraction of their span, for the text
   bool logY{false};
   bool legend{true};              // the legend AutoLabels writes, one entry per series (and the band, when labelled)
   std::string legendHeader;       // the legend's header, in place of what AutoLabels finds the series share
@@ -92,7 +92,7 @@ struct Panel {
 // own when absent), its title, and its horizontal grid, a dotted line at each labelled value.
 struct RatioPad {
   std::string divideOption;
-  std::optional<std::pair<double, double>> range;
+  std::optional<PlotSeries::Range> range;
   std::string title{"ratio"};
   bool grid{false};
 };
@@ -160,14 +160,10 @@ inline std::vector<std::size_t> ValueIndices(const std::ranges::forward_range au
   return indices;
 }
 
-using PlotSeries::kDiamondScale;
-using PlotSeries::kDiamondShape;
-using PlotSeries::kShapes;
-
 // The shape of kShapes a marker is one of (filled or open); none for a marker outside them.
 inline std::optional<PlotSeries::Shape> ShapeOf(int marker)
 {
-  for (const PlotSeries::Shape& shape : kShapes)
+  for (const PlotSeries::Shape& shape : PlotSeries::kShapes)
     if (shape.filled == marker || shape.open == marker)
       return shape;
   return std::nullopt;
@@ -183,10 +179,25 @@ inline bool IsOpenMarker(int style)
   return style == shape->open;
 }
 
-inline void ColourBy(std::ranges::forward_range auto&& series, PlotSeries::Fact fact, const std::vector<int>& palette)
+} // namespace Detail
+
+// A range of series that a look can be given to, in place: a vector of them, or the series of several panels joined
+// (SeriesOf, a view and not a vector). A concept: a condition on the type, checked when the code is compiled, which
+// decides what ColourBy, ShapeBy and FillBy accept.
+// - forward_range: it can be gone through more than once; a look reads the series twice, the values of the fact first
+//   (ValueIndices), then to set the look.
+// - range_reference_t<R> is Series&: what an element of it gives (what 'for (auto&& s : series)' sees) is a series
+//   that can be changed, since the look is set on it in place. A const vector, which gives const Series&, is refused at
+//   the call ("constraints not satisfied"), not deep in the body where the look is assigned.
+template <class R>
+concept SeriesRange = std::ranges::forward_range<R> && std::same_as<std::ranges::range_reference_t<R>, PlotSeries::Series&>;
+
+// Each value of 'fact' in a colour: 'palette' in order (as many as there are values), the variants' colours
+// (CanvasManager::VariantColor) without one.
+inline void ColourBy(SeriesRange auto&& series, PlotSeries::Fact fact, const std::vector<int>& palette = {})
 {
   const std::vector<std::size_t> indices =
-    ValueIndices(series, fact, "ColourBy", palette.empty() ? std::numeric_limits<std::size_t>::max() : palette.size());
+    Detail::ValueIndices(series, fact, "ColourBy", palette.empty() ? std::numeric_limits<std::size_t>::max() : palette.size());
   std::size_t i = 0;
   for (PlotSeries::Series& s : series) {
     const std::size_t index = indices[i++];
@@ -199,64 +210,48 @@ inline void ColourBy(std::ranges::forward_range auto&& series, PlotSeries::Fact 
   }
 }
 
-inline void ShapeBy(std::ranges::forward_range auto&& series, PlotSeries::Fact fact)
+// Each value of 'fact' in a shape of its own (PlotSeries::kShapes), a diamond drawn larger.
+inline void ShapeBy(SeriesRange auto&& series, PlotSeries::Fact fact)
 {
-  const std::vector<std::size_t> indices = ValueIndices(series, fact, "ShapeBy", std::size(kShapes));
+  const std::vector<std::size_t> indices = Detail::ValueIndices(series, fact, "ShapeBy", std::size(PlotSeries::kShapes));
   std::size_t i = 0;
   for (PlotSeries::Series& s : series) {
     const std::size_t index = indices[i++];
     PlotSeries::Look& look = s.look;
-    const auto shape = look.marker ? ShapeOf(*look.marker) : std::nullopt;
+    const auto shape = look.marker ? Detail::ShapeOf(*look.marker) : std::nullopt;
     if (look.marker && !shape)
       throw std::runtime_error(std::format(
         "[FATAL] PlotDesigns::ShapeBy: the series '{}' already has a marker, given by hand, that is not one of the "
         "shapes (filled or open) ShapeBy gives: leave one of the two out.",
         s.origins.front().path));
-    const bool open = shape && IsOpenMarker(*look.marker); // the marker given was the open one: kept open
-    look.marker = open ? kShapes[index].open : kShapes[index].filled;
-    if (index == kDiamondShape)
-      look.markerSize = look.markerSize.value_or(CanvasManager::kMarkerSize) * kDiamondScale;
+    const bool open = shape && Detail::IsOpenMarker(*look.marker); // the marker given was the open one: kept open
+    look.marker = open ? PlotSeries::kShapes[index].open : PlotSeries::kShapes[index].filled;
+    if (index == PlotSeries::kDiamondShape)
+      look.markerSize = look.markerSize.value_or(CanvasManager::kMarkerSize) * PlotSeries::kDiamondScale;
   }
 }
 
-inline void FillBy(std::ranges::forward_range auto&& series, PlotSeries::Fact fact)
+// Two values of 'fact', the first filled and the second open (a circle where no shape was given).
+inline void FillBy(SeriesRange auto&& series, PlotSeries::Fact fact)
 {
-  const std::vector<std::size_t> indices = ValueIndices(series, fact, "FillBy", 2);
+  const std::vector<std::size_t> indices = Detail::ValueIndices(series, fact, "FillBy", 2);
   std::size_t i = 0;
   for (PlotSeries::Series& s : series) {
     const std::size_t index = indices[i++];
     PlotSeries::Look& look = s.look;
-    const auto shape = ShapeOf(look.marker.value_or(kShapes[0].filled));
+    const auto shape = Detail::ShapeOf(look.marker.value_or(PlotSeries::kShapes[0].filled));
     if (!shape)
       throw std::runtime_error(std::format("[FATAL] PlotDesigns::FillBy: the series '{}' already has a marker, given by hand, with no filled and open pair.",
                                            s.origins.front().path));
     look.marker = index == 0 ? shape->filled : shape->open;
   }
 }
-} // namespace Detail
 
-// Each value of 'fact' in a colour: 'palette' in order (as many as there are values), the variants' colours
-// (CanvasManager::VariantColor) without one.
-inline void ColourBy(std::vector<PlotSeries::Series>& series, PlotSeries::Fact fact, const std::vector<int>& palette = {})
-{
-  Detail::ColourBy(series, fact, palette);
-}
-// Each value of 'fact' in a shape of its own (PlotSeries::kShapes), a diamond drawn larger.
-inline void ShapeBy(std::vector<PlotSeries::Series>& series, PlotSeries::Fact fact) { Detail::ShapeBy(series, fact); }
-// Two values of 'fact', the first filled and the second open (a circle where no shape was given).
-inline void FillBy(std::vector<PlotSeries::Series>& series, PlotSeries::Fact fact) { Detail::FillBy(series, fact); }
-
-namespace Detail
-{
-// The series of the panels, one after the other, in place.
+// The same over the panels of a design: their series, one after the other, in place.
 inline auto SeriesOf(std::vector<Panel>& panels) { return panels | std::views::transform(&Panel::series) | std::views::join; }
-} // namespace Detail
-inline void ColourBy(std::vector<Panel>& panels, PlotSeries::Fact fact, const std::vector<int>& palette = {})
-{
-  Detail::ColourBy(Detail::SeriesOf(panels), fact, palette);
-}
-inline void ShapeBy(std::vector<Panel>& panels, PlotSeries::Fact fact) { Detail::ShapeBy(Detail::SeriesOf(panels), fact); }
-inline void FillBy(std::vector<Panel>& panels, PlotSeries::Fact fact) { Detail::FillBy(Detail::SeriesOf(panels), fact); }
+inline void ColourBy(std::vector<Panel>& panels, PlotSeries::Fact fact, const std::vector<int>& palette = {}) { ColourBy(SeriesOf(panels), fact, palette); }
+inline void ShapeBy(std::vector<Panel>& panels, PlotSeries::Fact fact) { ShapeBy(SeriesOf(panels), fact); }
+inline void FillBy(std::vector<Panel>& panels, PlotSeries::Fact fact) { FillBy(SeriesOf(panels), fact); }
 
 // What a design drew: the canvas and every series on it, those it computed included, and where what it drew that is not
 // a series was read.
@@ -280,14 +275,14 @@ inline void FormatAxes(TH1* h, const Frame& frame, double yTitleOffset)
   h->GetYaxis()->SetTitleOffset(yTitleOffset);
 }
 
-inline void WriteText(double x, double y, const std::string& text, const Frame& frame, int align = 13, int extraPx = 0)
+inline TLatex* WriteText(double x, double y, const std::string& text, const Frame& frame, int align = 13, int extraPx = 0)
 {
   TLatex latex;
   latex.SetNDC();
   latex.SetTextFont(frame.font);
   latex.SetTextSize(frame.textPx + extraPx);
   latex.SetTextAlign(align);
-  latex.DrawLatex(x, y, text.c_str());
+  return latex.DrawLatex(x, y, text.c_str());
 }
 
 inline TLegend* NewLegend(const Corners& where, const Frame& frame)
@@ -306,13 +301,40 @@ inline int Rows(std::size_t nPads, int nCols)
   return (static_cast<int>(nPads) + nCols - 1) / nCols;
 }
 
+// A line of text written from the pad's top left corner (the title, the notes, the ALICE label): how far right it
+// reaches, and where it starts above and ends below, in the pad's NDC.
+struct TextLine {
+  double right, top, bottom;
+};
+
+// A legend's corners moved down, its size kept, below every line of text it would cover (a line that reaches into its
+// box, across and down): the text is written where the panel says, from the top left corner and as long as it is, and
+// the legend's corners are fixed in Frame or in a Key, so that only drawn together can the two be known to meet. Moved
+// below one line, the box may cover the next: it is moved again until it covers none. Pushed below the pad's frame
+// ('bottom'), it is drawn there all the same, and said.
+inline Corners BelowText(Corners where, const std::vector<TextLine>& lines, double bottom)
+{
+  auto covers = [&](const TextLine& line) { return line.right > where.x1 && line.top > where.y1 && line.bottom < where.y2; };
+  for (auto line = std::ranges::find_if(lines, covers); line != lines.end(); line = std::ranges::find_if(lines, covers)) {
+    const double shift = where.y2 - line->bottom;
+    where.y1 -= shift;
+    where.y2 -= shift;
+  }
+  if (where.y1 < bottom)
+    Logger::Warn(
+      "PlotDesigns: a legend moved below the text of its panel reaches under the frame (y {:.2f}, frame from {:.2f}): "
+      "give it other corners, or the panel less text.",
+      where.y1, bottom);
+  return where;
+}
+
 // The panel's header, when it gives one, replaces the one AutoLabels finds; its band, drawn as 'band', gets an entry
 // of its own, a filled box, when it has a label.
-inline void DrawLegend(TPad* pad, const Panel& panel, const std::vector<TH1*>& drawn, TH1* band, const Frame& frame)
+inline void DrawLegend(TPad* pad, const Panel& panel, const std::vector<TH1*>& drawn, TH1* band, const Frame& frame, const std::vector<TextLine>& lines)
 {
   const PlotSeries::LegendText text = PlotSeries::AutoLabels(panel.series);
   pad->cd();
-  TLegend* legend = NewLegend(frame.legend, frame);
+  TLegend* legend = NewLegend(BelowText(frame.legend, lines, pad->GetBottomMargin()), frame);
   if (const std::string& header = panel.legendHeader.empty() ? text.header : panel.legendHeader; !header.empty())
     legend->SetHeader(header.c_str());
   for (std::size_t i = 0; i < drawn.size(); ++i)
@@ -326,7 +348,8 @@ inline void DrawLegend(TPad* pad, const Panel& panel, const std::vector<TH1*>& d
 // colour entry is drawn as the first series of its value is, its shape included (the shape may say the same value
 // again, as in the owner's ratio plots); a filling entry as a circle, open or filled, in black, so that it is not read
 // as one more colour or shape.
-inline void DrawKey(TPad* pad, const std::vector<PlotSeries::Series>& series, const std::vector<TH1*>& drawn, const Key& key, const Frame& frame)
+inline void DrawKey(TPad* pad, const std::vector<PlotSeries::Series>& series, const std::vector<TH1*>& drawn, const Key& key, const Frame& frame,
+                    const std::vector<TextLine>& lines)
 {
   std::vector<std::pair<std::string, std::size_t>> entries; // value, its first series
   for (const std::string& value : FactValues(series, key.fact, "DrawKey")) {
@@ -371,14 +394,14 @@ inline void DrawKey(TPad* pad, const std::vector<PlotSeries::Series>& series, co
   }
 
   pad->cd();
-  TLegend* legend = NewLegend(key.where, frame);
+  TLegend* legend = NewLegend(BelowText(key.where, lines, pad->GetBottomMargin()), frame);
   for (const auto& [words, firstSeries] : ordered) {
     if (key.shows == Key::Shows::Color) {
       legend->AddEntry(drawn[firstSeries], words.c_str(), "lp");
       continue;
     }
     TLegendEntry* entry = legend->AddEntry(static_cast<TObject*>(nullptr), words.c_str(), "p");
-    const auto [filled, open] = kShapes[0];
+    const auto [filled, open] = PlotSeries::kShapes[0];
     entry->SetMarkerStyle(IsOpenMarker(drawn[firstSeries]->GetMarkerStyle()) ? open : filled);
     entry->SetMarkerSize(drawn[firstSeries]->GetMarkerSize());
     entry->SetMarkerColor(kBlack);
@@ -388,8 +411,8 @@ inline void DrawKey(TPad* pad, const std::vector<PlotSeries::Series>& series, co
 
 // A panel on 'pad': the series (PlotSeries::Draw: one warning for what they disagree on, non-finite bins left empty),
 // the band behind them (the series drawn again over it; a band has no point to leave out, so a non-finite bin in it is
-// refused), the range, the titles, the legends, then the panel's title, its notes and the ALICE label one line below
-// the other from the top left corner.
+// refused), the range, the titles, then the panel's title, its notes and the ALICE label one line below the other from
+// the top left corner, and the legends, moved below any of those lines they would cover (BelowText).
 inline std::vector<TH1*> DrawPanel(TPad* pad, const Panel& panel, const Frame& frame, double yTitleOffset, bool alice)
 {
   pad->cd();
@@ -402,9 +425,9 @@ inline std::vector<TH1*> DrawPanel(TPad* pad, const Panel& panel, const Frame& f
   TH1* band = nullptr;
   if (panel.band) {
     PlotSeries::RequireCombinable(*panel.band, panel.series.front());
-    if (panel.band->nonFiniteBins)
+    if (const int nonFinite = PlotSeries::NonFiniteBins(*panel.band))
       throw std::runtime_error(std::format("[FATAL] PlotDesigns: the band '{}' has {} non-finite bin(s); a band cannot leave a bin out.",
-                                           panel.band->origins.front().path, panel.band->nonFiniteBins));
+                                           panel.band->origins.front().path, nonFinite));
     band = panel.band->hist->DrawCopy("E2 SAME");
     band->SetFillColorAlpha(kGray + 1, 0.4);
     band->SetLineWidth(0);
@@ -413,7 +436,7 @@ inline std::vector<TH1*> DrawPanel(TPad* pad, const Panel& panel, const Frame& f
       d->Draw(std::format("{} SAME", frame.drawOption).c_str());
     ranged.push_back(band);
   }
-  const auto [low, high] = panel.yRange ? *panel.yRange
+  const auto [low, high] = panel.yRange ? std::pair{panel.yRange->min, panel.yRange->max}
                                         : CanvasManager::ComputeGlobalYRange(ranged, {.isLogY = panel.logY, .zeroBaseline = panel.zeroBaseline && !panel.logY, .topMargin = panel.headroom});
   drawn.front()->SetMinimum(low);
   drawn.front()->SetMaximum(high);
@@ -423,25 +446,30 @@ inline std::vector<TH1*> DrawPanel(TPad* pad, const Panel& panel, const Frame& f
     drawn.front()->GetXaxis()->SetTitle(panel.xTitle.c_str());
   if (!panel.yTitle.empty())
     drawn.front()->GetYaxis()->SetTitle(panel.yTitle.c_str());
-  if (panel.legend)
-    DrawLegend(pad, panel, drawn, band, frame);
-  for (const Key& key : panel.keys)
-    DrawKey(pad, panel.series, drawn, key, frame);
-  // In pixels, so that pads of different heights space the lines alike; the title a little larger than the text.
+  // In pixels, so that pads of different heights space the lines alike; the title a little larger than the text. The
+  // width of a line is the pad's share of it: TLatex::GetXsize is in the pad's user coordinates, whatever they are when
+  // it is asked (0-1 before the frame is painted, the axis' after), and so is the pad's X range (measured 15 December
+  // 2026: 0.524 of an 800 px canvas either way, for a title of 24 px).
   const double x = pad->GetLeftMargin() + 0.04, line = 1.6 * frame.textPx / (pad->GetAbsHNDC() * pad->GetCanvas()->GetWh());
   double y = 1.0 - pad->GetTopMargin() - 0.03;
-  if (!panel.title.empty()) {
-    WriteText(x, y, panel.title, frame, 13, 2);
+  std::vector<TextLine> lines;
+  auto write = [&](const std::string& text, int extraPx) {
+    TLatex* latex = WriteText(x, y, text, frame, 13, extraPx);
+    lines.push_back({x + latex->GetXsize() / (pad->GetX2() - pad->GetX1()), y, y - line});
     y -= line;
-  }
-  for (const std::string& note : panel.notes) {
-    WriteText(x, y, note, frame);
-    y -= line;
-  }
+  };
+  if (!panel.title.empty())
+    write(panel.title, 2);
+  for (const std::string& note : panel.notes)
+    write(note, 0);
   if (alice && frame.alice) {
-    WriteText(x, y, CanvasManager::AliceLabelText(frame.alice->first), frame);
-    WriteText(x, y - line, frame.alice->second, frame);
+    write(CanvasManager::AliceLabelText(frame.alice->first), 0);
+    write(frame.alice->second, 0);
   }
+  if (panel.legend)
+    DrawLegend(pad, panel, drawn, band, frame, lines);
+  for (const Key& key : panel.keys)
+    DrawKey(pad, panel.series, drawn, key, frame, lines);
   pad->RedrawAxis();
   return drawn;
 }
@@ -541,7 +569,7 @@ inline Drawn WithReference(CanvasManager& canvases, const std::string& name, Pan
 // 5. One panel per pad, the pads joined with one Y axis and one range for all (the procedures side by side): the given
 // one, or the union of the ranges each pad takes for itself. The panels' own yRange is not read here.
 inline Drawn JoinedPads(CanvasManager& canvases, const std::string& name, const std::vector<Panel>& panels,
-                        std::optional<std::pair<double, double>> yRange = std::nullopt, const Frame& frame = {})
+                        std::optional<PlotSeries::Range> yRange = std::nullopt, const Frame& frame = {})
 {
   for (const Panel& panel : panels) {
     if (panel.yRange)
@@ -567,13 +595,13 @@ inline Drawn JoinedPads(CanvasManager& canvases, const std::string& name, const 
     }
   }
   if (!yRange && !frames.empty()) {
-    yRange = std::pair{frames.front()->GetMinimum(), frames.front()->GetMaximum()};
+    yRange = {frames.front()->GetMinimum(), frames.front()->GetMaximum()};
     for (TH1* f : frames)
-      yRange = std::pair{std::min(yRange->first, f->GetMinimum()), std::max(yRange->second, f->GetMaximum())};
+      yRange = {std::min(yRange->min, f->GetMinimum()), std::max(yRange->max, f->GetMaximum())};
   }
   for (TH1* f : frames) {
-    f->SetMinimum(yRange->first);
-    f->SetMaximum(yRange->second);
+    f->SetMinimum(yRange->min);
+    f->SetMaximum(yRange->max);
   }
   return {joined.canvas, Detail::AllSeries(panels)};
 }

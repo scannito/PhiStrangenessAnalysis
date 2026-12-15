@@ -178,7 +178,7 @@ class CorrelationTaskBase : public IAnalysisTask
         for (size_t yIdx = 0; yIdx < deltaYLimits.size(); ++yIdx) {
           double dyLimit = deltaYLimits[yIdx];
 
-          std::string ratioMeasName = IONames::ParticleRatioMeasured(numName, denName, dyLimit);
+          std::string ratioMeasName = IONames::ParticleRatio(numName, denName, dyLimit, IONames::TrendKind::Measured);
           std::string ratioMeasTitle = std::format("Measured Ratio; Multiplicity percentile (%);{}", ratioCfg.label);
           const auto numMeas = SumOfTrends(h1MultTrends, ratioCfg.numIdx, yIdx);
           const auto denMeas = SumOfTrends(h1MultTrends, ratioCfg.denIdx, yIdx);
@@ -192,7 +192,7 @@ class CorrelationTaskBase : public IAnalysisTask
             const auto hNumTrend = SumOfTrends(h1MultTrendsExtrap, ratioCfg.numIdx, yIdx);
             const auto hDenTrend = SumOfTrends(h1MultTrendsExtrap, ratioCfg.denIdx, yIdx);
 
-            std::string ratioExtrapName = IONames::ParticleRatioExtrapolated(numName, denName, dyLimit);
+            std::string ratioExtrapName = IONames::ParticleRatio(numName, denName, dyLimit, IONames::TrendKind::Extrapolated);
             std::string ratioExtrapTitle = std::format("Extrapolated Ratio; Multiplicity percentile (%);{}", ratioCfg.label);
             hRatioExtrap = HistogramUtils::MakeRatioHist(hNumTrend.get(), hDenTrend.get(), ratioExtrapName, ratioExtrapTitle, ratioCfg.factor);
 
@@ -790,7 +790,7 @@ class CorrelationTaskBase : public IAnalysisTask
       r.extrapolated = notExtrapolated.empty();
       if (applyExtrapolation && !r.extrapolated && std::ssize(notExtrapolated) < std::ssize(r.num) + std::ssize(r.den))
         Logger::Warn("{}: the ratio {}/{} is made measured only: {} not extrapolated.", GetName(), r.NumName(), r.DenName(),
-                     AnalysisStructures::YieldRatioConfig::SideName(notExtrapolated));
+                     IONames::RatioSide(notExtrapolated));
       resolved.push_back(std::move(r));
     }
     requestedRatios = std::move(resolved);
@@ -1681,9 +1681,9 @@ class CorrelationTaskBase : public IAnalysisTask
     hSpecExt->SetBinContent(1, 0.0);
     hSpecExt->SetBinError(1, 0.0);
 
-    // The fitted curve, travelling with the spectrum it describes. Same colour as the
-    // points, so that on the summary canvas (PlotSummaries) each curve is readable against
-    // its own spectrum rather than against the one next to it.
+    // The fitted curve, travelling with the spectrum it describes. Its line style says which fit it
+    // is; its colour and width are the plot's (PlotSeries::Draw draws it in its spectrum's colour),
+    // not written into the file.
     //
     // A copy, not Clone(). The models are TF1s built from C++ functions, and ROOT streams such
     // a TF1 as its values on GetNpx() points; Clone() goes through the streamer, so a clone is
@@ -1698,8 +1698,6 @@ class CorrelationTaskBase : public IAnalysisTask
     auto attachCurve = [&](const TF1* model, Style_t style, double from, double to) {
       auto curve = std::make_unique<TF1>(*model);
       curve->SetNpx(1000);
-      curve->SetLineColor(CanvasManager::ClassColor(multBin));
-      curve->SetLineWidth(2);
       curve->SetLineStyle(style);
       curve->SetRange(from, to);
       hSpecExt->GetListOfFunctions()->Add(curve.release());

@@ -124,6 +124,9 @@ inline constexpr std::pair<std::string_view, PlotSeries::TrendKind> kTrendKinds[
   {"measured", PlotSeries::TrendKind::Measured},
   {"extrapolated", PlotSeries::TrendKind::Extrapolated},
   {"extrap_over_meas", PlotSeries::TrendKind::ExtrapOverMeas}};
+// A species ratio is measured or extrapolated: its schema takes the first two kinds (std::span(kTrendKinds).first(2)),
+// which these must stay.
+static_assert(kTrendKinds[0].second == PlotSeries::TrendKind::Measured && kTrendKinds[1].second == PlotSeries::TrendKind::Extrapolated);
 inline constexpr std::pair<std::string_view, IONames::SpectrumBinning> kBinnings[] = {
   {"analysis", IONames::SpectrumBinning::Analysis},
   {"source", IONames::SpectrumBinning::Source}};
@@ -134,27 +137,12 @@ inline constexpr std::pair<std::string_view, PlotDesigns::Key::Shows> kShowsName
   {"color", PlotDesigns::Key::Shows::Color},
   {"fill", PlotDesigns::Key::Shows::Fill}};
 
-// A correction map is named by its title in words (IONames::CorrectionMapTitle) with '_' for the spaces: "efficiency",
-// "signal_loss", "window_efficiency", ... Derived from IONames, so that a new map is nameable without a line here.
-//
-// The table is a static const built by a lambda called at once ([] { ... }()), here and in FactNames: a const must be
-// complete when it is initialised, and an initialiser is one expression, while building the table takes several
-// statements; the lambda holds them and its result is the one expression. Being a local static, it is built once, at
-// the first call (thread-safe since C++11), and every later call returns the same table. A named builder function
-// would add a name used in one place; a non-const static filled on first use would stay modifiable and test for it at
-// every call.
-inline const std::vector<std::pair<std::string, IONames::CorrectionMap>>& Maps()
+// A correction map is named by its key in PlotSeries::kCorrectionMaps ("efficiency", "signal_loss", ...), the table
+// of the maps in words: a new map is nameable without a line here. A view of name and map, the pairs ResolveEnum and
+// EnumList take.
+inline auto Maps()
 {
-  static const std::vector<std::pair<std::string, IONames::CorrectionMap>> table = [] {
-    std::vector<std::pair<std::string, IONames::CorrectionMap>> entries;
-    for (IONames::CorrectionMap map : IONames::kCorrectionMaps) {
-      std::string name(IONames::CorrectionMapTitle(map));
-      std::ranges::replace(name, ' ', '_');
-      entries.emplace_back(std::move(name), map);
-    }
-    return entries;
-  }();
-  return table;
+  return PlotSeries::kCorrectionMaps | std::views::transform([](const PlotSeries::CorrectionMapRow& row) { return std::pair{row.key, row.map}; });
 }
 
 // A fact is named as PlotSeries names it (kFacts), or by the key of a series that gives it alone (the trend or the map
@@ -166,6 +154,12 @@ inline const std::vector<std::pair<std::string, IONames::CorrectionMap>>& Maps()
 // what ResolveEnum allows (it returns the value of the first name that matches). Built and not written out, because
 // kFacts is where the five names live: written again here they would be a second copy, and C++20 has no simple way
 // to join two arrays at compile time (std::views::concat is C++26).
+//
+// The table is a static const built by a lambda called at once ([] { ... }()): a const must be complete when it is
+// initialised, and an initialiser is one expression, while building the table takes several statements; the lambda
+// holds them and its result is the one expression. Being a local static, it is built once, at the first call
+// (thread-safe since C++11), and every later call returns the same table. A named builder function would add a name
+// used in one place; a non-const static filled on first use would stay modifiable and test for it at every call.
 inline const std::vector<std::pair<std::string_view, PlotSeries::Fact>>& FactNames()
 {
   static const std::vector<std::pair<std::string_view, PlotSeries::Fact>> names = [] {
@@ -240,9 +234,10 @@ inline std::vector<KeySchema> Refs(const std::vector<KeySchema>& keys)
     refs.push_back(Ref(k.name));
   return refs;
 }
-inline std::vector<KeySchema> Joined(std::vector<KeySchema> a, const std::vector<KeySchema>& b)
+template <class... More>
+std::vector<KeySchema> Joined(std::vector<KeySchema> a, const More&... more)
 {
-  a.insert(a.end(), b.begin(), b.end());
+  (a.insert(a.end(), more.begin(), more.end()), ...);
   return a;
 }
 inline const std::string kRangeSchema = R"({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2})";
@@ -597,7 +592,7 @@ inline PlotDesigns::Panel ReadPanel(const rapidjson::Value& p)
   panel.title = JsonConfig::OptionalString(p, kTitle, "", kCtx);
   panel.xTitle = JsonConfig::OptionalString(p, kXTitle, "", kCtx);
   panel.yTitle = JsonConfig::OptionalString(p, kYTitle, "", kCtx);
-  panel.yRange = JsonConfig::TryRange<std::pair<double, double>>(p, kYRange, kCtx);
+  panel.yRange = JsonConfig::TryRange<PlotSeries::Range>(p, kYRange, kCtx);
   panel.logY = JsonConfig::OptionalBool(p, kLogY, panel.logY, kCtx);
   panel.zeroBaseline = JsonConfig::OptionalBool(p, kZeroBaseline, panel.zeroBaseline, kCtx);
   panel.headroom = JsonConfig::OptionalDouble(p, kHeadroom, panel.headroom, kCtx);
@@ -671,7 +666,7 @@ inline PlotDesigns::RatioPad ReadRatioPad(const rapidjson::Value& spec)
 {
   const PlotDesigns::RatioPad defaults;
   return {.divideOption = JsonConfig::RequireString(spec, kDivideOption, kCtx),
-          .range = JsonConfig::TryRange<std::pair<double, double>>(spec, kRatioRange, kCtx),
+          .range = JsonConfig::TryRange<PlotSeries::Range>(spec, kRatioRange, kCtx),
           .title = JsonConfig::OptionalString(spec, kRatioTitle, defaults.title, kCtx),
           .grid = JsonConfig::OptionalBool(spec, kRatioGrid, defaults.grid, kCtx)};
 }
@@ -686,8 +681,8 @@ inline std::vector<PlotDesigns::FitPad> ReadFitPads(const rapidjson::Value& spec
   const IONames::SpectrumBinning binning = ReadBinning(spec);
   std::vector<PlotDesigns::FitPad> pads;
   for (const auto& c : JsonConfig::RequireArray(spec, kCells, kCtx)) {
-    const auto mult = JsonConfig::ToRange<PlotSeries::Range>(JsonConfig::RequireMember(c, kMult, kCtx), kMult, kCtx);
-    const auto pt = JsonConfig::ToRange<PlotSeries::Range>(JsonConfig::RequireMember(c, kPt, kCtx), kPt, kCtx);
+    const auto mult = JsonConfig::RequireRange<PlotSeries::Range>(c, kMult, kCtx);
+    const auto pt = JsonConfig::RequireRange<PlotSeries::Range>(c, kPt, kCtx);
     pads.push_back({.fit = purityKey ? PlotSeries::PurityFit(file, *purityKey, mult, pt, binning, scheme) : PlotSeries::PhiFit(file, mult, pt, scheme),
                     .label = JsonConfig::OptionalString(c, kLabel, "", kCtx)});
   }
@@ -715,7 +710,6 @@ struct DesignForm {
 inline const std::vector<DesignForm>& DesignForms()
 {
   using PlotDesigns::Frame;
-  using Range = std::pair<double, double>;
   static const std::vector<DesignForm> forms = [] {
     const std::vector<KeySchema> look = Refs(LookValueKeys()), frame = Refs(FrameValueKeys());
     const std::vector<std::pair<const char*, const char*>> colorsNeedBy = {{kColors, kColorBy}};
@@ -742,23 +736,23 @@ inline const std::vector<DesignForm>& DesignForms()
       Ref(kHeight),
       Ref(kTextPx)};
     return std::vector<DesignForm>{
-      {"overlay", "Every series on one pad.", Joined(Joined(PanelKeys(1, true), look), frame), {kSeries}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+      {"overlay", "Every series on one pad.", Joined(PanelKeys(1, true), look, frame), {kSeries}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
          return PlotDesigns::Overlay(canvases, name, ReadPanels(spec, false).front(), f);
        }},
-      {"compare_with_ratio", "The series on top, and below the ratio of each to the reference series.", Joined(Joined(Joined(PanelKeys(2, true), look), frame), ratio), {kSeries, kDivideOption}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+      {"compare_with_ratio", "The series on top, and below the ratio of each to the reference series.", Joined(PanelKeys(2, true), look, frame, ratio), {kSeries, kDivideOption}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
          return PlotDesigns::CompareWithRatio(canvases, name, ReadPanels(spec, false).front(),
                                               static_cast<std::size_t>(JsonConfig::OptionalInt(spec, kReference, 0, kCtx)), ReadRatioPad(spec), f);
        }},
-      {"with_reference", "The series against an object of a file the framework did not write (a preliminary), with its systematic uncertainty as a band, and the ratio of each to it below.", Joined(Joined(Joined(PanelKeys(1, true), look), frame), reference), {kSeries, kReferenceObject, kDivideOption}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+      {"with_reference", "The series against an object of a file the framework did not write (a preliminary), with its systematic uncertainty as a band, and the ratio of each to it below.", Joined(PanelKeys(1, true), look, frame, reference), {kSeries, kReferenceObject, kDivideOption}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
          const rapidjson::Value* systematic = JsonConfig::OptionalMember(spec, kSystematic);
          return PlotDesigns::WithReference(canvases, name, ReadPanels(spec, false).front(), ReadObject(JsonConfig::RequireMember(spec, kReferenceObject, kCtx)),
                                            systematic ? std::optional(ReadObject(*systematic)) : std::nullopt, ReadRatioPad(spec), f);
        }},
-      {"grid", "Panels in a grid, row by row, n_cols per row.", Joined(Joined(grid, look), frame), {kPanels, kNCols}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+      {"grid", "Panels in a grid, row by row, n_cols per row.", Joined(grid, look, frame), {kPanels, kNCols}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
          return PlotDesigns::Grid(canvases, name, ReadPanels(spec, true), JsonConfig::RequireInt(spec, kNCols, kCtx), f);
        }},
-      {"joined_pads", "Panels side by side, joined, with one Y axis and one range for all.", Joined(Joined(joined, look), frame), {kPanels}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
-         return PlotDesigns::JoinedPads(canvases, name, ReadPanels(spec, true), JsonConfig::TryRange<Range>(spec, kYRange, kCtx), f);
+      {"joined_pads", "Panels side by side, joined, with one Y axis and one range for all.", Joined(joined, look, frame), {kPanels}, colorsNeedBy, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {
+         return PlotDesigns::JoinedPads(canvases, name, ReadPanels(spec, true), JsonConfig::TryRange<PlotSeries::Range>(spec, kYRange, kCtx), f);
        }},
       // The phi's fits have one binning: a binning is the purity key's.
       {"fit_grid", "The mass-fit canvases of some cells, already in the file, laid out in a grid.", fits, {kFile, kCells, kNCols}, {{kBinning, kPurityKey}}, [](const rapidjson::Value& spec, CanvasManager& canvases, const std::string& name, const Frame& f) {

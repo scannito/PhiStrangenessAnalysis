@@ -2488,10 +2488,6 @@ part and how to use it.
   a C++ composition.
 - **Files written before the records of what they hold** (`particles`, `purity_keys`, `species_ratios`,
   `deltaY_limits`) are refused by `list` and `summaries`, with the task to re-run; nothing reads their names back.
-  A purity file without its records is taken for a phi fit file by `KindOf`, and stops as missing the phi fits'
-  `binning_ptPhi` stamp: the message should name `DataCorrectionTask` (seen on the 12 December HighIR file).
-- **A legend header and a title can overlap** with the default corners when the title is long (the signal loss over
-  event loss recipe had to shorten its title and move its range): the defaults of `Frame` may want another look.
 
 ---
 

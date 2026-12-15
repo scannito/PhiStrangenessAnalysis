@@ -399,7 +399,7 @@ inline const rapidjson::Value* TryObject(const rapidjson::Value& node, const cha
 // old "HasMember && IsArray && Size()==2" idiom would have ignored it in silence.
 // The caller names the type it fills ({low, high}, AnalysisStructures::Range), so that this header, which reads
 // configurations, does not depend on the analysis types and on ROOT through them.
-// ToRange is the value in hand (an entry of an array of ranges), TryRange the key.
+// ToRange is the value in hand (an entry of an array of ranges), TryRange and RequireRange the key.
 template <typename RangeType>
 RangeType ToRange(const rapidjson::Value& value, std::string_view what, std::string_view errCtx)
 {
@@ -422,6 +422,12 @@ std::optional<RangeType> TryRange(const rapidjson::Value& node, const char* key,
   if (!value)
     return std::nullopt;
   return ToRange<RangeType>(*value, key, errCtx);
+}
+
+template <typename RangeType>
+RangeType RequireRange(const rapidjson::Value& node, const char* key, std::string_view errCtx)
+{
+  return ToRange<RangeType>(RequireMember(node, key, errCtx), key, errCtx);
 }
 
 inline std::optional<double> TryDouble(const rapidjson::Value& node, const char* key, std::string_view errCtx)

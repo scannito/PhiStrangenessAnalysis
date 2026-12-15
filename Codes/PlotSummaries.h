@@ -12,7 +12,6 @@
 #include "TLegend.h"
 
 #include <algorithm>
-#include <concepts>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -22,7 +21,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 // The summary canvases of the tasks, drawn from a file already written (DESIGN_HISTORY, "Plots: deterministic
@@ -41,74 +39,29 @@
 namespace PlotSummaries
 {
 
+// How present a family of series is in a file (PlotSeries::Presence), which every summary says per family.
+using PlotSeries::Presence;
+
 namespace Detail
 {
-// A function that finds the series of a value: called with 'Args' (a multiplicity class, a |dy| limit), it returns a
-// PlotSeries::Series. std::invoke_result_t is the type the call returns, std::same_as asks it to be exactly a Series.
-// Written as a constraint, a wrong function (one returning a TH1*, one taking another value) stops the build at the
-// call, with "FindsSeries<...> evaluated to false" and the type it returns, instead of inside the body of the template.
-// Used in place of 'class', the concept takes the type as its first argument and what is written after it as the rest:
-// FindsSeries<Value> Find means FindsSeries<Find, Value>, a function called with a Value. A plain FindsSeries Find
-// would mean a function called with no argument, which the finders of this file are not.
-template <class F, class... Args>
-concept FindsSeries = std::same_as<std::invoke_result_t<F, const Args&...>, PlotSeries::Series>;
-
-// The series 'find' gives for 'args', or none when the file does not have it: for what a task writes only when asked.
-// - Why the function and its arguments, and not the series already read, TryRead(find(value)): the arguments of a call
-//   are computed before the call, so find(value) would run before TryRead, outside its try, and a NotInFiles would go
+// The series 'find' gives for 'value', or none when the file does not have the object: for what a task writes only
+// when asked.
+// - Why the function and its value, and not the series already read, TryRead(find(value)): the arguments of a call
+//   are computed before the call, so find(value) would run before TryRead, outside its try, and the error would go
 //   past it and stop the summary. Given the function, TryRead makes the call itself, inside the try.
-// - Why NotInFiles alone: it is what PlotSeries throws when a request names what the file does not have (an object, a
-//   class, a table, a stamp), which for a family written on request means "not produced". Every other error (another
-//   class under the name, binnings that disagree, an ambiguous request) is a broken file, and goes through: caught, it
-//   would look like a family that was simply not asked for.
-// - Why the constraint is a 'requires' clause and not FindsSeries<Args...> Find, as in Each: in the short form the
-//   constraint sits on Find, before Args is declared, and Args cannot move before Find, since a pack is the last
-//   parameter. Both are declared first, and the constraint written after them: the same check, in its long form.
-template <class Find, class... Args>
-  requires FindsSeries<Find, Args...>
-std::optional<PlotSeries::Series> TryRead(Find find, const Args&... args)
+// - Why ObjectNotInFile alone: the file was found at its scheme, section and class and the object is not there, which
+//   for a family written on request means "not produced". A missing stamp or table, an interval the binning does not
+//   have, another class under the name, binnings that disagree are a file of another kind or a broken one, and go
+//   through: caught, they would look like a family that was simply not asked for, whatever order the families are
+//   read in.
+template <class Find, class Value>
+std::optional<PlotSeries::Series> TryRead(const Find& find, const Value& value)
 {
   try {
-    return find(args...);
-  } catch (const PlotSeries::NotInFiles&) {
+    return find(value);
+  } catch (const PlotSeries::ObjectNotInFile&) {
     return std::nullopt;
   }
-}
-
-// Which series of a family must be in the file: every one (what the task always writes), every one or none, by the
-// first (what it writes only when asked), or each one only if it is there (the signal loss over event loss, by class).
-enum class Presence { Required,
-                      IfProduced,
-                      EachOptional };
-
-// The summary of a correction map, one row per map: its title, as the canvases have always been titled (the source
-// binning's with " (Source Binning)"), what the file must have at each binning, and whether the map is of the union of
-// the classes alone. Efficiency and signal loss at the analysis binning are required, at the source one there only with
-// 'rebinning_pt'; the signal loss over event loss may lack a class, or the union; the window efficiency and the primary
-// fraction are the pion's, there only when asked ('nsigma_window', 'primary_fraction'), at the analysis binning alone,
-// and the primary fraction is multiplicity-integrated, written once under the union's name.
-struct CorrectionSummary {
-  std::string_view title, sourceTitle;
-  Presence analysis;
-  std::optional<Presence> source; // none: the map has no source binning
-  bool unionOnly{false};
-};
-inline CorrectionSummary SummaryOf(IONames::CorrectionMap map)
-{
-  using IONames::CorrectionMap;
-  switch (map) {
-    case CorrectionMap::Efficiency:
-      return {"Acceptance x Efficiency", "Efficiency", Presence::Required, Presence::IfProduced};
-    case CorrectionMap::SignalLoss:
-      return {"Signal Loss", "Signal Loss", Presence::Required, Presence::IfProduced};
-    case CorrectionMap::SignalLossOverEventLoss:
-      return {"Signal Loss / Event Loss", "Signal Loss / Event Loss", Presence::EachOptional, Presence::EachOptional};
-    case CorrectionMap::WindowEfficiency:
-      return {"n#sigma Window Efficiency (MC)", "", Presence::IfProduced, std::nullopt};
-    case CorrectionMap::PrimaryFraction:
-      return {"Primary Fraction (MC)", "", Presence::IfProduced, std::nullopt, true};
-  }
-  throw std::runtime_error("[FATAL] PlotSummaries: unknown correction map.");
 }
 
 // One series per value (a multiplicity class, a |dy| limit) by 'find', in the colour 'colorOf' gives its index, as
@@ -121,16 +74,18 @@ inline CorrectionSummary SummaryOf(IONames::CorrectionMap map)
 //   the message of PlotSeries saying what is missing.
 // The colour follows the index of the value, not the place of the series in the list, so that a class keeps its colour
 // when the one before it is skipped.
-template <class Value, FindsSeries<Value> Find, class ColorOf>
+template <class Value, class Find, class ColorOf>
 std::vector<PlotSeries::Series> Each(const std::vector<Value>& values, Find find, ColorOf colorOf, Presence presence)
 {
   std::vector<PlotSeries::Series> series;
-  if (presence == Presence::IfProduced && !values.empty() && !TryRead(find, values.front()))
-    return series;
   for (std::size_t i = 0; i < values.size(); ++i) {
-    std::optional<PlotSeries::Series> s = presence == Presence::EachOptional ? TryRead(find, values[i]) : find(values[i]);
-    if (!s)
+    const bool mayLack = presence == Presence::EachOptional || (presence == Presence::IfProduced && i == 0);
+    std::optional<PlotSeries::Series> s = mayLack ? TryRead(find, values[i]) : find(values[i]);
+    if (!s) {
+      if (presence == Presence::IfProduced)
+        return {}; // the first is not there: the family was not produced
       continue;
+    }
     s->look.color = colorOf(static_cast<int>(i));
     series.push_back(std::move(*s));
   }
@@ -139,7 +94,7 @@ std::vector<PlotSeries::Series> Each(const std::vector<Value>& values, Find find
 
 // One series per multiplicity class, in the colour of the class: for what the task writes per class only (the spectra,
 // whose union nobody computes).
-template <FindsSeries<AnalysisStructures::Range> Find>
+template <class Find>
 std::vector<PlotSeries::Series> ByClass(const std::string& fileName, const std::string& scheme, Find find, Presence presence)
 {
   return Each(PlotSeries::Intervals(PlotSeries::MultEdges(fileName, scheme)), find, [](int i) { return CanvasManager::ClassColor(i); }, presence);
@@ -148,7 +103,7 @@ std::vector<PlotSeries::Series> ByClass(const std::string& fileName, const std::
 // One series per multiplicity class, in the colour of the class, then the union of the classes in black, as present as
 // the classes are ('presence'): the binnings the task wrote (BinningUtils::ClassesAndUnion), so with a single class the
 // class alone, which is the union under the same name.
-template <FindsSeries<AnalysisStructures::Range> Find>
+template <class Find>
 std::vector<PlotSeries::Series> ByClassAndUnion(const std::string& fileName, const std::string& scheme, Find find, Presence presence)
 {
   const std::vector<double> edges = PlotSeries::MultEdges(fileName, scheme);
@@ -172,14 +127,14 @@ inline std::vector<TH1*> DrawSummary(CanvasManager& canvases, const std::string&
 }
 } // namespace Detail
 
-// The map of one particle at one binning, as present as 'presence' asks (Detail::SummaryOf): one series per
+// The map of one particle at one binning, as present as 'presence' asks (PlotSeries::kCorrectionMaps): one series per
 // multiplicity class, then the union of the classes in black; the union alone for a map of the union alone.
 inline std::vector<PlotSeries::Series> CorrectionSeries(const std::string& fileName, const std::string& scheme, const std::string& particle,
                                                         IONames::CorrectionMap map, IONames::SpectrumBinning binning,
-                                                        Detail::Presence presence)
+                                                        Presence presence)
 {
   auto find = [&](const AnalysisStructures::Range& mult) { return PlotSeries::CorrectionMap(fileName, particle, map, mult, binning, scheme); };
-  if (Detail::SummaryOf(map).unionOnly)
+  if (PlotSeries::RowOf(map).unionOnly)
     return Detail::Each(PlotSeries::Intervals(BinningUtils::Whole(PlotSeries::MultEdges(fileName, scheme))), find, [](int) { return CanvasManager::UnionColor(); }, presence);
   return Detail::ByClassAndUnion(fileName, scheme, find, presence);
 }
@@ -190,24 +145,23 @@ inline void MCCorrections(CanvasManager& canvases, const std::string& fileName, 
 {
   using IONames::SpectrumBinning;
   for (const std::string& particle : PlotSeries::CorrectionParticles(fileName, scheme))
-    for (IONames::CorrectionMap map : IONames::kCorrectionMaps) {
-      const Detail::CorrectionSummary summary = Detail::SummaryOf(map);
-      auto draw = [&](SpectrumBinning binning, Detail::Presence presence, const std::string& title) {
-        const std::vector<PlotSeries::Series> series = CorrectionSeries(fileName, scheme, particle, map, binning, presence);
+    for (const PlotSeries::CorrectionMapRow& row : PlotSeries::kCorrectionMaps) {
+      auto draw = [&](SpectrumBinning binning, Presence presence, const std::string& title) {
+        const std::vector<PlotSeries::Series> series = CorrectionSeries(fileName, scheme, particle, row.map, binning, presence);
         if (!series.empty())
-          Detail::DrawSummary(canvases, IONames::CorrectionSummaryCanvas(particle, map, binning), title,
-                              IONames::CorrectionSummaryPath(scheme, map, binning), series);
+          Detail::DrawSummary(canvases, IONames::CorrectionSummaryCanvas(particle, row.map, binning), title,
+                              IONames::CorrectionSummaryPath(scheme, row.map, binning), series);
       };
-      draw(SpectrumBinning::Analysis, summary.analysis, std::format("{} {}", particle, summary.title));
-      if (summary.source)
-        draw(SpectrumBinning::Source, *summary.source, std::format("{} {} (Source Binning)", particle, summary.sourceTitle));
+      draw(SpectrumBinning::Analysis, row.analysis, std::format("{} {}", particle, row.title));
+      if (row.source)
+        draw(SpectrumBinning::Source, *row.source, std::format("{} {} (Source Binning)", particle, row.sourceTitle));
     }
 }
 
 // The purity of one key at one binning, as present as 'presence' asks: one series per multiplicity class, then the
 // union of the classes in black.
 inline std::vector<PlotSeries::Series> PuritySeries(const std::string& fileName, const std::string& scheme, const std::string& purityKey,
-                                                    IONames::SpectrumBinning binning, Detail::Presence presence)
+                                                    IONames::SpectrumBinning binning, Presence presence)
 {
   auto find = [&](const AnalysisStructures::Range& mult) { return PlotSeries::Purity(fileName, purityKey, mult, binning, scheme); };
   return Detail::ByClassAndUnion(fileName, scheme, find, presence);
@@ -221,20 +175,20 @@ inline void DataCorrections(CanvasManager& canvases, const std::string& fileName
   using IONames::SpectrumBinning;
   for (const std::string& key : PlotSeries::PurityKeys(fileName, scheme)) {
     const bool counted = key == IONames::kCountedPionPurityKey;
-    auto draw = [&](SpectrumBinning binning, Detail::Presence presence, const std::string& title) {
+    auto draw = [&](SpectrumBinning binning, Presence presence, const std::string& title) {
       const std::vector<PlotSeries::Series> series = PuritySeries(fileName, scheme, key, binning, presence);
       if (!series.empty())
         Detail::DrawSummary(canvases, IONames::PuritySummaryCanvas(key, binning), title, IONames::SummaryPath(scheme, binning), series);
     };
-    draw(SpectrumBinning::Analysis, Detail::Presence::Required, std::format("{} Purity{}", key, counted ? " (as counted)" : ""));
-    draw(SpectrumBinning::Source, Detail::Presence::IfProduced, std::format("{} Purity (source binning)", key));
+    draw(SpectrumBinning::Analysis, Presence::Required, std::format("{} Purity{}", key, counted ? " (as counted)" : ""));
+    draw(SpectrumBinning::Source, Presence::IfProduced, std::format("{} Purity (source binning)", key));
     if (counted) {
       using IONames::CorrectionMap;
       Detail::DrawSummary(canvases, IONames::CorrectionSummaryCanvas(IONames::kPionParticle, CorrectionMap::WindowEfficiency),
                           std::format("{} n#sigma Window Efficiency (data)", IONames::kPionParticle),
                           IONames::CorrectionSummaryPath(scheme, CorrectionMap::WindowEfficiency),
                           CorrectionSeries(fileName, scheme, IONames::kPionParticle, CorrectionMap::WindowEfficiency, SpectrumBinning::Analysis,
-                                           Detail::Presence::Required));
+                                           Presence::Required));
     }
   }
 }
@@ -246,10 +200,10 @@ inline void DataCorrections(CanvasManager& canvases, const std::string& fileName
 // - its yield trends against multiplicity, the |dy| limits in the colours of the variants: measured, and where it was
 //   extrapolated the extrapolated ones and the one over the other.
 // Then the species ratios the section records, per |dy| the measured one open and the extrapolated one filled, with
-// their legend, titled by their label (the Y title of the ratio).
+// their legend, titled by their label (yield_ratios' "label"), which is the Y title the task gave the ratio, not
+// recorded twice.
 inline void Correlations(CanvasManager& canvases, const std::string& fileName, const std::string& scheme, const std::string& section)
 {
-  using Detail::Presence;
   using IONames::SpectrumKind;
   using IONames::TrendKind;
   const PlotSeries::Where where{scheme, section};
@@ -309,7 +263,7 @@ inline void Correlations(CanvasManager& canvases, const std::string& fileName, c
       }
     }
     const std::vector<TH1*> drawn = Detail::DrawSummary(canvases, IONames::ParticleRatioCanvas(IONames::RatioSide(num), IONames::RatioSide(den)),
-                                                        std::format("Ratio Mult Trend {}", PlotSeries::SpeciesRatioLabel(fileName, num, den, where)),
+                                                        std::format("Ratio Mult Trend {}", measured.front().hist->GetYaxis()->GetTitle()),
                                                         IONames::RatiosPath(scheme, section), series);
     TLegend* legend = CanvasManager::CreateLegend(0.7, 0.7, 0.9, 0.9, 2);
     for (std::size_t i = 0; i < drawn.size(); ++i)
@@ -373,11 +327,12 @@ inline void CanvasNames(TDirectory* dir, std::vector<std::string>& names)
 // The summaries drawn on 'canvases' from 'fileName' (at 'where', resolved), kept with no task, in '<outDir>/<name>/',
 // where <name> is the file's stem with the scheme and the section: each canvas as '<canvas name>.pdf' and '.png', and
 // all of them in '<name>.root' at the paths the task gives them, with the command, the input file (its canonical path)
-// and its provenance (PlotSeries::OpenPlotFile).
+// and its provenance (PlotSeries::CreatePlotFile).
 // The directory is that of one input, which its .root records: saved again from the same file, the images the previous
 // save wrote (its canvases) are removed first, so that the directory holds the current summaries and only them, a
 // canvas the file no longer has included; asked of another file with the same stem, it stops, rather than mix the two.
-// A file there that is not a plot written here is refused by OpenPlotFile. Nothing else in the directory is touched.
+// A file there that is not a plot written here is refused (PlotSeries::RequireReplaceablePlot). Nothing else in the
+// directory is touched.
 inline void Save(const CanvasManager& canvases, const std::string& fileName, const PlotSeries::Where& where, const std::string& outDir,
                  const std::string& recipe)
 {
@@ -386,22 +341,19 @@ inline void Save(const CanvasManager& canvases, const std::string& fileName, con
     name += "_" + where.section;
   const std::string dir = std::format("{}/{}", outDir, name);
   const std::string rootName = std::format("{}/{}.root", dir, name);
-  const std::string input = PlotSeries::Detail::Canonical(fileName);
+  const std::string input = PlotSeries::Canonical(fileName);
 
   std::vector<std::string> previous;
-  if (std::filesystem::exists(rootName)) {
-    std::unique_ptr<TFile> existing(TFile::Open(rootName.c_str(), "READ"));
-    const std::map<std::string, std::string> facts = existing ? RootIO::ReadProvenance(existing.get(), PlotSeries::kPlotOwner) : std::map<std::string, std::string>{};
-    if (!facts.empty()) {
-      if (const auto from = facts.find("input"); from == facts.end() || from->second != input)
-        throw std::runtime_error(std::format("[FATAL] PlotSummaries::Save: '{}' holds the summaries of '{}', not of '{}'; choose another --out.", dir,
-                                             from == facts.end() ? "a file it does not record" : from->second, input));
-      Detail::CanvasNames(existing.get(), previous);
-    }
+  if (const std::unique_ptr<TFile> existing = PlotSeries::RequireReplaceablePlot(rootName, "PlotSummaries::Save")) {
+    const std::map<std::string, std::string> facts = RootIO::ReadProvenance(existing.get(), PlotSeries::kPlotOwner);
+    if (const auto from = facts.find("input"); from == facts.end() || from->second != input)
+      throw std::runtime_error(std::format("[FATAL] PlotSummaries::Save: '{}' holds the summaries of '{}', not of '{}'; choose another --out.", dir,
+                                           from == facts.end() ? "a file it does not record" : from->second, input));
+    Detail::CanvasNames(existing.get(), previous);
   }
 
   RootIO::CreateDirectoriesOrThrow(dir, "PlotSummaries::Save");
-  std::unique_ptr<TFile> out = PlotSeries::OpenPlotFile(rootName, recipe, "PlotSummaries::Save", {{"input", input}});
+  std::unique_ptr<TFile> out = PlotSeries::CreatePlotFile(rootName, recipe, "PlotSummaries::Save", {{"input", input}});
   for (const std::string& canvas : previous)
     for (const std::string& format : PlotSeries::kPlotFormats)
       std::filesystem::remove(std::format("{}/{}.{}", dir, canvas, format));
