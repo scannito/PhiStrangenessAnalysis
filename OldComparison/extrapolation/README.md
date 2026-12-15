@@ -10,15 +10,15 @@ the data*) and `DESIGN_HISTORY.md` (*A second fit for the high side*, *The toy f
 is how to see it again.
 
 ```bash
-enterO2P                                          # ROOT in the environment
+# ROOT in the environment (the main CLAUDE.md, How to run it)
 cd Codes && ./runAnalysis.sh data pp --compile && cd ..
 OldComparison/extrapolation/run.sh                # or run.sh <PhiAssocSpectra.root>
 ```
 
-About forty seconds. The input is the 2024 file the comparison divides, under the comparison's binning, both read
-from `../globalConfigComparisonOld.json` as `../run.sh` reads them. Everything goes to `output/` (not in git): the
-tables, the figures, the logs, the ROOT files the figures are drawn from. `reference/` (in git) is what that gave
-on 21 October 2026, on the output of commit `25fe5fb`, with the date in each name as in `../reference/`.
+About forty seconds. The input is the 2024 file the comparison draws first (offline efficiency), under the binning it
+is read with, both read from `../preliminary.json`, the plot's specification. Everything goes to `output/` (not in
+git): the tables, the figures, the logs, the ROOT files the figures are drawn from. `reference/` (in git) is what that
+gave on 21 October 2026, on the output of commit `25fe5fb`, with the date in each name as in `../reference/`.
 
 **What the study takes from the chain** is in `Chain.h`. Most of it is read from the input file itself: its spectra
 by the names of `IONames`, its multiplicity classes from its binning stamp, and the extrapolation configuration

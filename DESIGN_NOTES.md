@@ -1055,8 +1055,9 @@ the ratio into one.
 
 Until 2 December 2026 this was `ComparisonTask` in its declared mode (`objects`): a denominator the framework did
 not write, nothing to discover, nothing to verify beyond the axes of the objects themselves. The task is retired
-(`OldCodes/ComparisonTask.h`), and the comparison with the preliminary (`OldComparison/`) waits for the plots, where
-the foreign object is read by its path, carries no stamps, and only the axis check is left. **Naming it asserts that
+(`OldCodes/ComparisonTask.h`), and the comparison with the preliminary (`OldComparison/`) is a plot since 15 December
+(`OldComparison/preliminary.json`, design `with_reference`), where the foreign object is read by its path, carries no
+stamps, and only the axis check is left. **Naming it asserts that
 the two are comparable**, which is the same assertion the `objects` entry made.
 
 What stays true from the task's notes: when these comparisons stop being occasional, the better route is to
@@ -2486,6 +2487,12 @@ part and how to use it.
 - **Not in the specification**: `Table` (`render --table` gives the values instead), a band (`Panel::band`) outside
   `with_reference`, and the words of a key by value (a specification gives them by position). A request for them is
   a C++ composition.
+- **What the inputs' configurations differ on is not said.** A plot compares the binning stamps and the axes of its
+  series, not the `config_block` of their provenance, which is only copied into the plot's file. So two productions
+  that differ in a setting that changes the numbers (`apply_purity`, an efficiency mode) are drawn together without a
+  word. The old `OldComparison/macro/show.C` stopped when its three files differed in `apply_purity`; its rewrite on
+  15 December has no such check. Open: whether `Describe` should list the keys on which the inputs' configurations
+  differ, or a specification name the keys its inputs must share.
 - **Files written before the records of what they hold** (`particles`, `purity_keys`, `species_ratios`,
   `deltaY_limits`) are refused by `list` and `summaries`, with the task to re-run; nothing reads their names back.
 

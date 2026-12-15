@@ -476,6 +476,10 @@ Two directories of specifications, with different readers:
 Both name the 2026 _epswin productions by paths relative to the repository root, and were checked by rendering every
 one of them from the sandbox `sb-puritykey`, whose `DataFile/` has the same layout.
 
+One more specification lives outside `PlotSpecs/`, with what draws it: `OldComparison/preliminary.json`, the 2024 K0S/π
+ratio of the three efficiency procedures against the 2024 preliminary (`with_reference`), drawn by
+`OldComparison/run.sh` (its README).
+
 ## 11. C++ compositions and `runplot.sh`
 
 What a specification cannot say (a table, a band outside `with_reference`, a key's words by value, a layout of its own)

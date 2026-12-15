@@ -387,7 +387,8 @@ it is added to them first, with its check, review and verification, and only the
 out of the repository; a plot shown again and again becomes a recipe (`PlotSpecs/recipes/`), a design asked for again
 and again a function of `PlotDesigns`.
 
-`PLOTS.md` describes every component, the specification and the command `phistrangeplot`.
+`PLOTS.md` describes every component, the specification and the command `phistrangeplot`. The skill `plots`
+(`.claude/skills/plots/SKILL.md`) is the procedure for a plot asked in a session.
 
 ## Do not touch without asking
 

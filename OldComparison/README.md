@@ -5,32 +5,30 @@ A self-contained corner of the repository, kept apart so that it can be removed 
 depends on it.
 
 **What it does.** It remakes the K0S/π ratio of the analysis done before this framework existed,
-with the macro of the time (`OldCodes/ratioK0SPiCorrectedUpdated.C`) on its own inputs, and divides
-the framework's 2024 ratio by it with `comparison_task`.
-
-**`comparison_task` was retired on 2 December 2026** (main `DESIGN_HISTORY.md`, *comparison_task retired*): `run.sh`
-stops at it until the plots come, which redo this comparison as a plot. Its results below stand; `extrapolation/`,
-which reads only `globalConfigComparisonOld.json`, is unaffected.
+with the macro of the time (`OldCodes/ratioK0SPiCorrectedUpdated.C`) on its own inputs, and draws the framework's
+2024 ratios against it, with the ratio of each to it below, with the plot command of the framework (`phistrangeplot`,
+main `PLOTS.md`). Until 2 December 2026 the division was `comparison_task`'s and the plot `macro/show.C`'s; the task
+was retired that day (main `DESIGN_HISTORY.md`, *comparison_task retired*), and on 15 December both became the plot
+components', drawing `preliminary.json`. The results below were obtained the old way and stand.
 
 ```bash
-enterO2P                                      # ROOT in the environment
+# ROOT in the environment (main CLAUDE.md, How to run it)
 cd Codes && ./runAnalysis.sh data pp --compile && cd ..   # a current 2024 result (see below)
 OldComparison/run.sh
 ```
 
-It writes `OldComparison/output/`: `oldK0SPiRatio.root` (the old ratio), `Old_Comparisons.root` (the
-division), `overlay.png`, and the logs (the chain also leaves its own in
-`Logs/log_output_globalConfigComparisonOld.log`). The table goes to the screen, headed by when and from which
-commit the 2024 file was produced: the comparison is only as current as that file. The `DataFile/`
-outputs of an older run (before the current layout of 19 October 2026) give a wrong or missing
-numerator, so run the chain first.
+It writes `OldComparison/output/`: `oldK0SPiRatio.root` (the old ratio), `overlay.pdf`, `.png` and `.root` (the plot;
+the `.root` keeps the specification and the provenance of every input), `overlay.txt` (the values drawn, bin by bin,
+the ratios included), and the logs. On the screen: when and from which commit each 2024 file was produced (the
+comparison is only as current as they are), what each series of the plot is and where it comes from, and the values.
+A 2024 file written before the records of what a file holds (any of the chain's outputs before December 2026; those in
+`DataFile/` are of August) is refused by `phistrangeplot list`, so run the chain first.
 
 | | |
 |---|---|
 | `macro/ratioK0SPiCorrectedUpdated_export.C` | The old macro, made to export its result (its header says exactly what changed). |
 | `macro/YieldMean.C` | The extrapolation code the old macro includes, as it was then (not `OldCodes/YieldMean.h`, which has another signature and four fixed defects). |
-| `macro/show.C` | The table (checked bin by bin against the divisions) and the overlay of the three 2024 results, with the old systematic band and a ratio pad. |
-| `globalConfigComparisonOld.json` | The `comparison_task` block: three declared pairs, the 2024 ratio of each efficiency mode (offline, online, online without φ) over the old one, with their statistical errors. The only place the numerators' files and objects are written: `run.sh` reads them from here. |
+| `preliminary.json` | The plot, as a specification (`with_reference`, main `PLOTS.md` section 7): the 2024 ratio of each efficiency mode (offline, online, online without φ), with its statistical error, against the old one, its systematic uncertainty as a band. The only place the 2024 files are named: `run.sh` and `extrapolation/run.sh` read them from here. To compare another production, change the three paths. |
 | `run.sh` | All of it, in order. Needs the three 2024 results of the chain. |
 | `data/` | The old inputs (not in git): copied from `~/Downloads/OldAnalysis` on 20 October 2026. |
 | `output/` | What `run.sh` makes (not in git). |
@@ -72,10 +70,12 @@ are otherwise the same. Not checkable: whether `macro/YieldMean.C` is exactly th
 
 ## The comparison
 
-`comparison_task` in its declared mode (`objects`): the denominator is not a product of the framework, so
-only the axes are checked (`RequireSameAxis`; the classes coincide), with `divide_option: ""` (independent
-samples). The old systematic uncertainty is shown as a band in the overlay and as a column in the table, not
-divided: a ratio carrying 2024's statistical and the old systematic error would be neither. Numerators: `Ratio_K0S_Pi_Extrap_dy1_00` of `Data_OfflineEff_2024_`, `Data_OnlineEff_2024_` and
+The design `with_reference` of the plots (until 2 December, `comparison_task` in its declared mode, `objects`): the
+denominator is not a product of the framework and has no binning stamp, so only the axes are checked (the classes
+coincide; `NOT checked` in the description says so), with `divide_option: ""` (independent samples). The old
+systematic uncertainty is shown as a band, around the old values in the overlay and relative, around 1, in the ratio
+pad, and as a column of the values; it is not divided: a ratio carrying 2024's statistical and the old systematic error
+would be neither. Numerators: `Ratio_K0S_Pi_Extrap_dy1_00` of `Data_OfflineEff_2024_`, `Data_OnlineEff_2024_` and
 `Data_OnlineEff_NoPhi_2024_PhiAssocSpectra.root`, the 2024 result of each efficiency mode, |Δy| < 1.0, the extrapolated
 yields (main README, *The extrapolated yield*). Until 26 October there was one pair, the offline one; the 20 and 21
 October snapshots are of that.
@@ -221,8 +221,11 @@ account for is about 7.5 %, not 3 %.
 To remake the two snapshots, in order: the 2024 MC corrections (`mc_correction_task_2024` and
 `mc_correction_task_2024_wtrigger` in `globalConfigMCpp.json`); the 2024 purities (`data_correction_task_2024`, needed
 for the second); the three 2024 correlation tasks with that `Pi` block, once with `apply_purity: false` and once with
-`true`; `OldComparison/run.sh` after each. The plot is `output/overlay.png`, the table what `run.sh` prints under "the
-table"; `show.C` stops if the three files differ in `apply_purity`, and writes the setting on the plot.
+`true`; `OldComparison/run.sh` after each. The plot was `output/overlay.png` and the table what `run.sh` printed;
+`show.C` stopped if the three files differed in `apply_purity`, and wrote the setting on the plot. Since 15 December
+`run.sh` draws with the plot components, which do not read the inputs' configurations: neither is done any more, and
+the setting is only in the provenance of the three files kept in `output/overlay.root` (main `DESIGN_NOTES.md` section
+15).
 
 ## Removing it
 
