@@ -7,6 +7,7 @@
 #include "PlotSeries.h"
 
 #include "rapidjson/pointer.h"
+#include "rapidjson/prettywriter.h"
 #include "rapidjson/schema.h"
 #include "rapidjson/stringbuffer.h"
 
@@ -928,6 +929,149 @@ inline PlotDesigns::Drawn Draw(const rapidjson::Value& spec, CanvasManager& canv
   if (form == DesignForms().end())
     throw std::logic_error(std::format("[FATAL] PlotSpec: the schema let through a design '{}' with nothing to draw it.", design));
   return form->draw(spec, canvases, name, frame);
+}
+
+namespace Detail
+{
+// JSON as the command prints it and a plot keeps it: indented by two.
+inline std::string Pretty(const rapidjson::Value& value)
+{
+  rapidjson::StringBuffer buffer;
+  rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
+  writer.SetIndent(' ', 2);
+  value.Accept(writer);
+  return buffer.GetString();
+}
+} // namespace Detail
+
+// A specification with its files replaced, so that a checked example draws the same plot from other productions
+// (`phistrangeplot describe/render --file`). The files it names (every "file" key, at any depth), in the order they
+// first appear, become 'files', one for one; two keys naming one file take the same replacement. The rest is kept,
+// except the words written for the files it named (the series' labels, the titles, the notes, the legend header), which
+// would describe the new ones wrongly ("offline" on a file that is not): the legend then comes from AutoLabels, which
+// reads it from the series.
+inline std::string WithFiles(const std::string& text, const std::string& origin, const std::vector<std::string>& files)
+{
+  using namespace Detail;
+  rapidjson::Document spec = Parse(text, origin);
+  std::vector<std::string> named;
+  std::vector<rapidjson::Value*> slots;
+  std::set<std::string> dropped;
+  auto walk = [&](auto&& self, rapidjson::Value& v) -> void {
+    if (v.IsArray())
+      for (auto& e : v.GetArray())
+        self(self, e);
+    if (!v.IsObject())
+      return;
+    // Erased in order (EraseMember; RemoveMember would move the last member into the hole and change which file comes
+    // first), and before the file is found, since erasing moves the members after it.
+    for (const char* key : {kTitle, kRatioTitle, kNotes, kLegendHeader, v.HasMember(kFile) ? kLabel : nullptr})
+      if (key && v.EraseMember(key))
+        dropped.emplace(key);
+    if (auto file = v.FindMember(kFile); file != v.MemberEnd()) {
+      slots.push_back(&file->value);
+      if (std::ranges::find(named, file->value.GetString()) == named.end())
+        named.emplace_back(file->value.GetString());
+    }
+    for (auto& m : v.GetObject())
+      self(self, m.value);
+  };
+  walk(walk, spec);
+  if (named.size() != files.size())
+    throw std::runtime_error(std::format("[FATAL] PlotSpec: '{}' names {} file(s) ({}); {} given.", origin, named.size(), Logger::Join(named, ", "),
+                                         files.size()));
+  for (rapidjson::Value* slot : slots) {
+    const auto i = static_cast<std::size_t>(std::ranges::find(named, slot->GetString()) - named.begin());
+    slot->SetString(files[i].c_str(), spec.GetAllocator());
+  }
+  if (!dropped.empty())
+    Logger::Info("PlotSpec: the words '{}' wrote for its own files are left out ({}).", origin, Logger::Join(dropped));
+  return Pretty(spec);
+}
+
+// What the files hold (PlotSeries::ReadCatalog), as JSON in the specification's own keys, with the forms of series each
+// scheme can be asked for: what a person reads to write a specification by hand (`phistrangeplot list`), and what a
+// front end gives a model with the schema, so that it names only what is there. Per scheme: its kind, the forms, the
+// classes and their union, then what the kind holds (particles, purity keys, the fits' pT bins, or the sections with
+// their species, |dy| limits and species ratios), and the provenance's date and commit.
+inline std::string CatalogJson(const std::vector<PlotSeries::Catalog>& catalogs)
+{
+  using namespace Detail;
+  rapidjson::Document doc(rapidjson::kArrayType);
+  auto& a = doc.GetAllocator();
+  auto str = [&](std::string_view text) { return rapidjson::Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), a); };
+  auto strings = [&](const auto& texts) {
+    rapidjson::Value v(rapidjson::kArrayType);
+    for (const auto& t : texts)
+      v.PushBack(str(t), a);
+    return v;
+  };
+  auto interval = [&](const PlotSeries::Range& r) {
+    rapidjson::Value v(rapidjson::kArrayType);
+    v.PushBack(r.min, a).PushBack(r.max, a);
+    return v;
+  };
+  auto intervals = [&](const std::vector<PlotSeries::Range>& list) {
+    rapidjson::Value v(rapidjson::kArrayType);
+    for (const PlotSeries::Range& r : list)
+      v.PushBack(interval(r), a);
+    return v;
+  };
+  for (const PlotSeries::Catalog& catalog : catalogs) {
+    rapidjson::Value file(rapidjson::kObjectType), schemes(rapidjson::kArrayType);
+    file.AddMember(rapidjson::StringRef(kFile), str(catalog.fileName), a);
+    for (const PlotSeries::Catalog::Scheme& scheme : catalog.schemes) {
+      rapidjson::Value sc(rapidjson::kObjectType), forms(rapidjson::kArrayType);
+      sc.AddMember(rapidjson::StringRef(kScheme), str(scheme.name), a);
+      sc.AddMember(rapidjson::StringRef(kKind), str(PlotSeries::Name(scheme.kind)), a);
+      for (const SeriesForm& f : SeriesForms())
+        if (f.reads == scheme.kind)
+          forms.PushBack(str(f.of), a);
+      sc.AddMember(rapidjson::StringRef(kSeriesForms), forms, a);
+      sc.AddMember(rapidjson::StringRef(kMult), intervals(scheme.classes), a);
+      if (scheme.classesUnion)
+        sc.AddMember(rapidjson::StringRef(kMultUnion), interval(*scheme.classesUnion), a);
+      switch (scheme.kind) {
+        case PlotSeries::FileKind::Corrections:
+          sc.AddMember(rapidjson::StringRef(kParticle), strings(scheme.particles), a);
+          break;
+        case PlotSeries::FileKind::Purity:
+          sc.AddMember(rapidjson::StringRef(kPurityKey), strings(scheme.purityKeys), a);
+          break;
+        // The fits' cells, for a fit_grid: the classes above and these pT bins.
+        case PlotSeries::FileKind::PhiFits:
+          sc.AddMember(rapidjson::StringRef(kPt), intervals(scheme.ptIntervals), a);
+          break;
+        case PlotSeries::FileKind::Spectra: {
+          rapidjson::Value sections(rapidjson::kArrayType);
+          for (const PlotSeries::Catalog::Section& section : scheme.sections) {
+            rapidjson::Value sec(rapidjson::kObjectType), dys(rapidjson::kArrayType), ratios(rapidjson::kArrayType);
+            sec.AddMember(rapidjson::StringRef(kSection), str(section.name), a);
+            sec.AddMember(rapidjson::StringRef(kSpecies), strings(section.species), a);
+            for (double dy : section.deltaYLimits)
+              dys.PushBack(dy, a);
+            sec.AddMember(rapidjson::StringRef(kDy), dys, a);
+            // Each side as its list of species, the spelling ReadSide takes as it is.
+            for (const auto& [numerator, denominator] : section.speciesRatios) {
+              rapidjson::Value r(rapidjson::kObjectType);
+              r.AddMember(rapidjson::StringRef(kNumerator), strings(numerator), a).AddMember(rapidjson::StringRef(kDenominator), strings(denominator), a);
+              ratios.PushBack(r, a);
+            }
+            sec.AddMember(rapidjson::StringRef(kSpeciesRatios), ratios, a);
+            sections.PushBack(sec, a);
+          }
+          sc.AddMember(rapidjson::StringRef(kSections), sections, a);
+          break;
+        }
+      }
+      sc.AddMember(rapidjson::StringRef(kProducedAt), str(scheme.producedAt), a);
+      sc.AddMember(rapidjson::StringRef(kGitCommit), str(scheme.gitCommit), a);
+      schemes.PushBack(sc, a);
+    }
+    file.AddMember(rapidjson::StringRef(kSchemes), schemes, a);
+    doc.PushBack(file, a);
+  }
+  return Pretty(doc);
 }
 
 } // namespace PlotSpec
