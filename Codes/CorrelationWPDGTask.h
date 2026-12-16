@@ -25,14 +25,14 @@ class CorrelationWPDGTask : public CorrelationTaskBase
   {
     Logger::Info("{}: INITIALIZING...", GetName());
 
+    // 1. Settings
     InitCommonFlags(taskConfig, globalSettings);
     // This task always runs RunLegacy (1D engine): RunsOptimized keeps the base's false.
     RequireEngineSettingsSupported();
 
     isPureGen = JsonConfig::RequireBool(taskConfig, "is_pure_gen", GetName());
 
-    // 2. Load Data
-
+    // 2. Trigger
     std::string inputPath = JsonConfig::RequireString(taskConfig, "input_data_file", GetName());
     std::unique_ptr<TFile> inputFile = RootIO::OpenOrThrow(inputPath, "READ", GetName());
 
@@ -56,6 +56,7 @@ class CorrelationWPDGTask : public CorrelationTaskBase
           "container, filled by 'processParticleEfficiency', and is empty in a closure production."
         : "Check that the production this file comes from actually reconstructed phi candidates.");
 
+    // 3. Associated particles, the corrections checked against how the train ran, data loading
     InitAssocParticles(taskConfig);
     InitCorrectionsAndCheckOnline(taskConfig);
 

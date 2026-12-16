@@ -1033,7 +1033,7 @@ class CorrelationTaskBase : public IAnalysisTask
           "(corrections.particles.{}.acceptance_efficiency): keep one of the two (DESIGN_NOTES.md section 13).",
           GetName(), name, source, name));
       }
-      if (online && name == "Pi") {
+      if (online && name == IONames::kPionParticle) {
         CheckOnlinePionWindow(devices);
       }
       if (offline) {
@@ -1098,7 +1098,7 @@ class CorrelationTaskBase : public IAnalysisTask
         (*onlineMassWindows)[p.name] = *window;
       }
     }
-    if (std::ranges::any_of(assocParticles, [](const AnalysisStructures::AssocParticleConfig& p) { return p.name == "Pi"; })) {
+    if (AssocIndex(IONames::kPionParticle)) {
       onlinePionSelection = TrainConfig::OnlinePionSelection(devices, GetName());
       if (onlinePionSelection) {
         Logger::Info("{}: Online selection of the pion: {} ({}).", GetName(),
@@ -1598,14 +1598,21 @@ class CorrelationTaskBase : public IAnalysisTask
     eCfg.mass = config.mass; // Inject physical mass
 
     // 2. Generate configured TF1 model
+    // The "norm" starts at the spectrum's maximum and is bounded by multiples of it (ExtrapolationModelFactory): with
+    // nothing positive in the spectrum it is left unbounded, and the fit converges, if at all, to a meaningless norm.
+    // Said once per spectrum, here; not for an empty one, a class without pairs and triggers, where nothing happened
+    // (GenerateSpectraAndTrends), and whose fit failing is said by SpectrumExtrapolator.
+    const double histMax = hSpec->GetMaximum();
+    if (histMax <= 0 && hSpec->GetMinimum() < 0)
+      Logger::Warn("{}: '{}' has nothing positive (maximum {:g}): its extrapolation fit starts with the norm unbounded.",
+                   GetName(), hSpec->GetName(), histMax);
     // Named after the spectrum by the factory (unique per particle, delta-y and class: see CreateModel).
-    std::unique_ptr<TF1> extrapModel = ExtrapolationModelFactory::CreateModel(eCfg, hSpec->GetMaximum(), hSpec->GetName());
+    std::unique_ptr<TF1> extrapModel = ExtrapolationModelFactory::CreateModel(eCfg, histMax, hSpec->GetName());
 
     // The separate fit of the high side, when the configuration asks for one.
     std::unique_ptr<TF1> highModel;
     if (eCfg.high)
-      highModel = ExtrapolationModelFactory::CreateModel(eCfg.HighConfig(), hSpec->GetMaximum(),
-                                                         std::format("high_{}", hSpec->GetName()));
+      highModel = ExtrapolationModelFactory::CreateModel(eCfg.HighConfig(), histMax, std::format("high_{}", hSpec->GetName()));
 
     /*{
       // std::string debugCanvasName = std::format("cDebug_InitialGuess_{}_{}", hSpec->GetName(), extrapFunction);
@@ -1641,8 +1648,8 @@ class CorrelationTaskBase : public IAnalysisTask
     // centre: on a steeply falling spectrum with wide bins the two differ, and the
     // extrapolated yield is an integral of this fit below the first measured point.
     constexpr const char* kFitOption = "0QI";
-    constexpr double kLoPrecision = 0.01;
-    constexpr double kHiPrecision = 0.1;
+    constexpr double kLowPrecision = 0.01;
+    constexpr double kHighPrecision = 0.1;
 
     const double firstMeasuredPt = config.binning[0];
 
@@ -1653,7 +1660,7 @@ class CorrelationTaskBase : public IAnalysisTask
     // only the range of the TF1.
     extrapolator.SetExtrapolationLimits(eCfg.domainRange.min, eCfg.domainRange.max);
     extrapolator.SetFitOption(kFitOption);
-    extrapolator.SetIntegrationPrecisions(kLoPrecision, kHiPrecision);
+    extrapolator.SetIntegrationPrecisions(kLowPrecision, kHighPrecision);
     if (highModel)
       extrapolator.SetHighModel(highModel.get(), eCfg.high->fitRange.min, eCfg.high->fitRange.max);
 
@@ -1780,7 +1787,7 @@ class CorrelationTaskBase : public IAnalysisTask
 
     if (res.hasSystematics)
       Logger::Debug("  -> Systematics: yield +{:g} -{:g}   <pT> +{:g} -{:g}",
-                    res.yieldSysHi, res.yieldSysLo, res.meanPtSysHi, res.meanPtSysLo);
+                    res.yieldSysHigh, res.yieldSysLow, res.meanPtSysHigh, res.meanPtSysLow);
 
     // The two being equal is not a coincidence worth leaving to the eye: it means
     // nothing was added, i.e. the extrapolation silently dropped out.
@@ -2303,17 +2310,17 @@ class CorrelationTaskBase : public IAnalysisTask
   // subtracted from it bin by bin; the binnings are resolved from the signal alone (ResolveBinningAndCache). A
   // container with other axes would be read from the wrong cells, and TH1::Divide does not stop on different edges.
   // The most likely cause is a mixed event of another production, which comes from its own file.
-  static void RequireSameAxesAsSignal(const THnSparse* signal, std::string_view signalFile, const THnSparse* other, std::string_view otherFile)
+  void RequireSameAxesAsSignal(const THnSparse* signal, std::string_view signalFile, const THnSparse* other, std::string_view otherFile) const
   {
     if (other->GetNdimensions() != signal->GetNdimensions())
-      throw std::runtime_error(std::format("[FATAL] '{}' in '{}' has {} axes and '{}' in '{}' {}: they are cut and combined bin by bin.",
-                                           signal->GetName(), signalFile, signal->GetNdimensions(), other->GetName(), otherFile,
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' in '{}' has {} axes and '{}' in '{}' {}: they are cut and combined bin by bin.",
+                                           GetName(), signal->GetName(), signalFile, signal->GetNdimensions(), other->GetName(), otherFile,
                                            other->GetNdimensions()));
     for (int axis = 0; axis < signal->GetNdimensions(); ++axis) {
       const std::string_view title = signal->GetAxis(axis)->GetTitle();
       const std::string what = title.empty() ? std::format("axis {}", axis) : std::format("axis {} ({})", axis, title);
       BinningUtils::RequireSameAxis(signal->GetAxis(axis), other->GetAxis(axis), std::format("{} {} in '{}'", signal->GetName(), what, signalFile),
-                                    std::format("{} {} in '{}'", other->GetName(), what, otherFile));
+                                    std::format("{} {} in '{}'", other->GetName(), what, otherFile), GetName());
     }
   }
 };

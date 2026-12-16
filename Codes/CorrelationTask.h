@@ -33,6 +33,7 @@ class CorrelationTask : public CorrelationTaskBase
   {
     Logger::Info("{}: INITIALIZING...", GetName());
 
+    // 1. Settings
     InitCommonFlags(taskConfig, globalSettings);
 
     applyPurity = JsonConfig::RequireBool(taskConfig, "apply_purity", GetName());
@@ -407,6 +408,12 @@ class CorrelationTask : public CorrelationTaskBase
     }
   }
 
+  // The final signal of one cell in the 'signals' projection cache, which this task writes and a later run reads back.
+  std::string FinalSignalName(const AnalysisStructures::AssocParticleConfig& config, int multBin, int ptAssocBin) const
+  {
+    return std::format("h1Phi{}Final{}", config.name, CellSuffix(config, multBin, ptAssocBin));
+  }
+
   void RunOptimized()
   {
     Logger::Info("{}: RUNNING OPTIMIZED CORRELATIONS AND QA...", GetName());
@@ -440,7 +447,7 @@ class CorrelationTask : public CorrelationTaskBase
           const auto& config = assocParticles[pIdx];
           for (int ptAssocBin : BinningUtils::BinIndices(config.binning))
             h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin] = RootIO::GetUniqueOrThrow<TH1>(
-              sourceDirs[pIdx], std::format("h1Phi{}Final{}", config.name, CellSuffix(config, multBin, ptAssocBin)), ctx);
+              sourceDirs[pIdx], FinalSignalName(config, multBin, ptAssocBin), ctx);
         }
         GenerateSpectraAndTrends(multBin);
       }
@@ -462,13 +469,13 @@ class CorrelationTask : public CorrelationTaskBase
       // read-only, and the cache then keeps what the run that last wrote it put there.
       // =======================================================================
       if (RebuildsProjections()) {
-        Logger::Info("Multiplicity bin {} completed. Committing results to Level 2 Cache...", multBin);
+        Logger::Info("{}: multiplicity class {} done, its signals written to the projection cache.", GetName(),
+                     IONames::MultTag(multBinning, multBin));
         for (size_t pIdx = 0; pIdx < assocParticles.size(); ++pIdx) {
           RootIO::MakePath(projectionFiles[pIdx].get(), logicalPath)->cd();
           for (int ptAssocBin : BinningUtils::BinIndices(assocParticles[pIdx].binning)) {
             if (h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin]) {
-              std::string saveName = std::format("h1Phi{}Final{}", assocParticles[pIdx].name, CellSuffix(assocParticles[pIdx], multBin, ptAssocBin));
-              h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin]->SetName(saveName.c_str());
+              h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin]->SetName(FinalSignalName(assocParticles[pIdx], multBin, ptAssocBin).c_str());
               h1PhiAssocNoPtPhi[pIdx][multBin][ptAssocBin]->Write(nullptr, TObject::kOverwrite);
             }
           }

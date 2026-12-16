@@ -57,75 +57,13 @@ class ExtrapolationModelFactory
     return f1;
   }
 
-  // --- Levy-Tsallis ---
-  static std::unique_ptr<TF1> CreateLevyTsallis(double mass, double n, double T, double norm, const std::string& name = "fLevyTsallis")
-  {
-    auto f = std::make_unique<TF1>(name.c_str(), LevyTsallisFunc, 0.0, 10.0, 4);
-    f->SetParNames("mass", "n", "T", "norm");
-    f->SetParameters(mass, n, T, norm);
-    f->FixParameter(0, mass);
-    f->SetParLimits(1, 2.1, 30.0);
-    f->SetParLimits(2, 0.01, 10.0);
-    // f->SetParLimits(3, norm * 0.01, norm * 10.0);
-    f->SetParLimits(3, 1e-6, norm * 1000.0);
-
-    f->SetParError(1, 0.5);
-    f->SetParError(2, 0.05);
-    f->SetParError(3, norm * 0.1);
-    return f;
-  }
-
-  // --- Bose-Einstein ---
-  static std::unique_ptr<TF1> CreateBoseEinstein(double mass, double T, double norm, const std::string& name = "fBoseEinstein")
-  {
-    auto f = std::make_unique<TF1>(name.c_str(), BoseEinsteinFunc, 0.0, 10.0, 3);
-    f->SetParNames("mass", "T", "norm");
-    f->SetParameters(mass, T, norm);
-    f->FixParameter(0, mass);
-    f->SetParLimits(1, 0.01, 10.0);
-    f->SetParLimits(2, norm * 0.01, norm * 10.0);
-    return f;
-  }
-
-  // --- Blast-Wave ---
-  static std::unique_ptr<TF1> CreateBlastWave(double mass, double beta, double temp, double n, double norm, const std::string& name = "fBlastWave")
-  {
-    auto f = std::make_unique<TF1>(name.c_str(), BlastWaveFunc, 0.0, 10.0, 5);
-    f->SetParNames("mass", "#beta", "temp", "n", "norm");
-    f->SetParameters(mass, beta, temp, n, norm);
-    f->FixParameter(0, mass);
-    f->SetParLimits(1, 0.01, 0.99);
-    f->SetParLimits(2, 0.01, 1.0);
-    f->SetParLimits(3, 0.01, 50.0);
-    f->SetParLimits(4, norm * 0.01, norm * 10.0);
-    return f;
-  }
-
-  // --- mT Exponential ---
-  static std::unique_ptr<TF1> CreateMtExponential(double mass, double temp, double norm, const std::string& name = "fMtExp")
-  {
-    auto f = std::make_unique<TF1>(name.c_str(), MtExponentialFunc, 0.0, 10.0, 3);
-    f->SetParNames("mass", "T", "norm");
-    f->SetParameters(mass, temp, norm);
-    f->FixParameter(0, mass);
-    f->SetParLimits(1, 0.01, 10.0);
-    f->SetParLimits(2, norm * 0.01, norm * 10.0);
-    return f;
-  }
-
-  // --- pT Exponential ---
-  static std::unique_ptr<TF1> CreatePtExponential(double temp, double norm, const std::string& name = "fPtExp")
-  {
-    auto f = std::make_unique<TF1>(name.c_str(), PtExponentialFunc, 0.0, 10.0, 2);
-    f->SetParNames("T", "norm");
-    f->SetParameters(temp, norm);
-    f->SetParLimits(0, 0.01, 10.0);
-    f->SetParLimits(1, norm * 0.01, norm * 10.0);
-    return f;
-  }
-
  private:
   // AUTOMATED PARAMETER INJECTION HELPER
+  // The limits the factory had written in, one function per model, before extrapConfig.json gave them (the functions,
+  // without callers, removed on 16 December 2026), kept as a reference for the configuration; "norm" in multiples of
+  // the value it starts from. Levy-Tsallis: n [2.1, 30], T [0.01, 10], norm from 1e-6 (absolute) to 1000 (before that,
+  // [0.01, 10]). Bose-Einstein, mT and pT exponentials: T [0.01, 10], norm [0.01, 10]. Blast-wave: beta [0.01, 0.99],
+  // temp [0.01, 1], n [0.01, 50], norm [0.01, 10].
   static void ConfigureTF1(TF1* f1, const AnalysisStructures::ExtrapConfig& config, double histMaxVal, const std::vector<std::string>& paramNames)
   {
     for (size_t i = 0; i < paramNames.size(); ++i) {
@@ -165,7 +103,8 @@ class ExtrapolationModelFactory
         f1->SetParError(i, std::abs(scaledVal) * 0.05 + 0.001);
 
         // The configuration has min < max (BaseConfigManager::ReadParam stops the run otherwise); the scaled range is
-        // unordered only for a "norm" scaled by a spectrum maximum <= 0, which leaves that parameter unbounded.
+        // unordered only for a "norm" scaled by a spectrum maximum <= 0, which leaves that parameter unbounded. Said by
+        // the caller, once per spectrum (CorrelationTaskBase::ExtrapolateSpectrum), not here once per model.
         if (scaledMin < scaledMax) {
           f1->SetParLimits(i, scaledMin, scaledMax);
         }
@@ -176,13 +115,13 @@ class ExtrapolationModelFactory
   // INNER MATHEMATICAL IMPLEMENTATIONS
   static double LevyTsallisFunc(double* x, double* p)
   {
-    double pt = x[0], mass = p[0], n = p[1], C = p[2], norm = p[3];
+    double pt = x[0], mass = p[0], n = p[1], T = p[2], norm = p[3];
     double mt = std::sqrt(pt * pt + mass * mass);
 
     double part1 = (n - 1.) * (n - 2.);
-    double part2 = n * C * (n * C + mass * (n - 2.));
+    double part2 = n * T * (n * T + mass * (n - 2.));
     double part3 = part1 / part2;
-    double part4 = 1. + (mt - mass) / (n * C);
+    double part4 = 1. + (mt - mass) / (n * T);
     double part5 = std::pow(part4, -n);
 
     return pt * norm * part3 * part5;
@@ -197,10 +136,10 @@ class ExtrapolationModelFactory
 
   static double BlastWaveFunc(double* x, double* p)
   {
-    double pt = x[0], mass = p[0], beta_max = p[1], temp = p[2], n = p[3], norm = p[4];
+    double pt = x[0], mass = p[0], betaMax = p[1], temp = p[2], n = p[3], norm = p[4];
 
     auto integrand = [&](double r) {
-      double beta = beta_max * std::pow(r, n);
+      double beta = betaMax * std::pow(r, n);
       if (beta > 0.999999)
         beta = 0.999999;
 
@@ -209,10 +148,10 @@ class ExtrapolationModelFactory
       if (arg00 > 700.)
         arg00 = 700.;
 
-      double mT = std::sqrt(mass * mass + pt * pt);
-      double arg01 = mT * std::cosh(rho0) / temp;
+      double mt = std::sqrt(mass * mass + pt * pt);
+      double arg01 = mt * std::cosh(rho0) / temp;
 
-      return r * mT * TMath::BesselI0(arg00) * TMath::BesselK1(arg01);
+      return r * mt * TMath::BesselI0(arg00) * TMath::BesselK1(arg01);
     };
 
     ROOT::Math::Functor1D func(integrand);
@@ -223,14 +162,14 @@ class ExtrapolationModelFactory
 
   static double MtExponentialFunc(double* x, double* p)
   {
-    double pt = x[0], mass = p[0], temp = p[1], norm = p[2];
+    double pt = x[0], mass = p[0], T = p[1], norm = p[2];
     double mt = std::sqrt(pt * pt + mass * mass);
-    return norm * pt * std::exp(-mt / temp);
+    return norm * pt * std::exp(-mt / T);
   }
 
   static double PtExponentialFunc(double* x, double* p)
   {
-    double pt = x[0], temp = p[0], norm = p[1];
-    return norm * pt * std::exp(-pt / temp);
+    double pt = x[0], T = p[0], norm = p[1];
+    return norm * pt * std::exp(-pt / T);
   }
 };

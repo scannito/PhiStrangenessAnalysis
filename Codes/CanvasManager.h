@@ -81,6 +81,10 @@ class CanvasManager
   using PadMargins = CanvasInfo::PadMargins;
   using YRangeOptions = CanvasInfo::YRangeOptions;
 
+  // The size of a single-pad canvas when none is given (CreateCanvas)
+  static constexpr int kDefaultWidth = 800;
+  static constexpr int kDefaultHeight = 600;
+
   // Holds the components of a dual-pad canvas (e.g. distribution on top, ratio on bottom)
   struct RatioCanvas {
     TCanvas* canvas{nullptr};
@@ -111,7 +115,7 @@ class CanvasManager
   // Creates a standard single-pad canvas, unregistering any existing colliding object
   // from ROOT's global canvas list.
   TCanvas* CreateCanvas(const std::string& name, const std::string& title = "",
-                        int width = 800, int height = 600,
+                        int width = kDefaultWidth, int height = kDefaultHeight,
                         const PadMargins& margins = PadMargins{})
   {
     return CreateCanvas(name, title, std::vector<std::string>{}, width, height, margins);
@@ -120,7 +124,7 @@ class CanvasManager
   // Creates a standard single-pad canvas with an associated target directory path in ROOT files.
   TCanvas* CreateCanvas(const std::string& name, const std::string& title,
                         const std::vector<std::string>& targetPath,
-                        int width = 800, int height = 600,
+                        int width = kDefaultWidth, int height = kDefaultHeight,
                         const PadMargins& margins = PadMargins{})
   {
     CleanGlobalCollision(name);

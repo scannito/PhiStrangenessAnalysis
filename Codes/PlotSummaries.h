@@ -115,15 +115,21 @@ std::vector<PlotSeries::Series> ByClassAndUnion(const std::string& fileName, con
 }
 
 // The series overlaid on a new summary canvas, at its name and path, in the look the summaries have always had: the
-// first one sets the frame, ROOT's default option, the Y range adjusted when the manager writes the canvas.
+// first one sets the frame, ROOT's default option, the Y range adjusted when the manager writes the canvas. The left
+// margin and the Y title offset leave room for labels of five characters: at the defaults (0.14, 1.0) the title ran
+// over them on the maps close to 1, the primary fraction and the window efficiency (0.995).
 inline std::vector<TH1*> DrawSummary(CanvasManager& canvases, const std::string& name, const std::string& title,
                                      const std::vector<std::string>& path, const std::vector<PlotSeries::Series>& series, bool logY = false)
 {
-  TCanvas* canvas = canvases.CreateCanvas(name, title, path);
+  TCanvas* canvas = canvases.CreateCanvas(name, title, path, CanvasManager::kDefaultWidth, CanvasManager::kDefaultHeight,
+                                          CanvasManager::PadMargins{.left = 0.16});
   canvas->SetLogy(logY);
   canvases.SetAutoYRange(canvas);
   canvas->cd();
-  return PlotSeries::Draw(series, "");
+  const std::vector<TH1*> drawn = PlotSeries::Draw(series, "");
+  if (!drawn.empty())
+    drawn.front()->GetYaxis()->SetTitleOffset(1.55);
+  return drawn;
 }
 } // namespace Detail
 

@@ -185,10 +185,11 @@ inline std::unique_ptr<TH1> ConstructSpectrum(std::span<const TH1* const> hConta
                                               double absLimToIntegrate)
 {
   if (binning.size() < 2) {
-    throw std::runtime_error("[FATAL] ConstructSpectrum: the binning needs at least two edges");
+    throw std::runtime_error(std::format("[FATAL] ConstructSpectrum of '{}': the binning needs at least two edges.", histName));
   }
   if (static_cast<size_t>(BinningUtils::NBins(binning)) != hContainer.size()) {
-    throw std::runtime_error("[FATAL] ConstructSpectrum: the number of histograms must be the number of bins, edges - 1");
+    throw std::runtime_error(std::format("[FATAL] ConstructSpectrum of '{}': {} histograms for {} bins; there must be one per bin.",
+                                         histName, hContainer.size(), BinningUtils::NBins(binning)));
   }
 
   std::unique_ptr<TH1> hSpectrum = std::make_unique<TH1D>(histName.c_str(), "; p_{T} (GeV/#it{c}); 1/N_{trig} d^{2}N/dp_{T}d#Deltay", BinningUtils::NBins(binning), binning.data());

@@ -405,7 +405,8 @@ and again a function of `PlotDesigns`.
   current `fitConfig.json` does not select, not dead code.
 - The commented-out lines that survived the cleanup are parked switches, not
   leftovers: the CCDB object naming in `MCCorrectionTask`, the debug canvas in
-  `CorrelationTaskBase`, the old parameter limits in `ExtrapolationModelFactory`.
+  `CorrelationTaskBase`. The old parameter limits of `ExtrapolationModelFactory` are a
+  note above `ConfigureTF1` since their functions, without callers, were removed.
 
 ## Verify, do not assume
 

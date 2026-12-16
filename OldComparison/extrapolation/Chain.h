@@ -35,8 +35,8 @@ namespace Chain
 // The options of CorrelationTaskBase::ExtrapolateSpectrum, local constants there: copied, and checked by
 // checks/asTheChain.cpp, which fails if extrapolating with them does not give the file's yields.
 inline const std::string kFitOption{"0QI"};
-constexpr double kLoPrecision = 0.01;
-constexpr double kHiPrecision = 0.1;
+constexpr double kLowPrecision = 0.01;
+constexpr double kHighPrecision = 0.1;
 
 // The pi blocks of extrapConfig.json until and since 20 October 2026, as starting points for the study's cases.
 // History, not the configuration: what the file was made with comes from Source::Configured.
@@ -162,7 +162,7 @@ inline Extrapolation Extrapolate(TH1* h, const AnalysisStructures::ExtrapConfig&
   extrapolator.SetFitRange(cfg.fitRange.min, cfg.fitRange.max);
   extrapolator.SetExtrapolationLimits(cfg.domainRange.min, cfg.domainRange.max);
   extrapolator.SetFitOption(kFitOption);
-  extrapolator.SetIntegrationPrecisions(kLoPrecision, kHiPrecision);
+  extrapolator.SetIntegrationPrecisions(kLowPrecision, kHighPrecision);
   if (cfg.high) {
     out.high = ExtrapolationModelFactory::CreateModel(cfg.HighConfig(), h->GetMaximum(), "high_" + name);
     out.high->SetName(std::format("f_{}_high", name).c_str());

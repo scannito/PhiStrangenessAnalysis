@@ -897,7 +897,7 @@ wiring it back by hand.
 **Systematics.** Results carry statistical uncertainties only, with one exception:
 `SpectrumExtrapolator` propagates the four upstream variations (extreme high, hard,
 extreme low, soft) when a systematic spectrum is supplied, and fills
-`yieldSysHi/Lo` and `meanPtSysHi/Lo` in `ExtrapolationResult`. Nothing supplies one
+`yieldSysHigh/Low` and `meanPtSysHigh/Low` in `ExtrapolationResult`. Nothing supplies one
 yet: `SetSystematicSpectrum` is never called, and the place where it *would* be
 called says so — see the comment in `CorrelationTaskBase::ExtrapolateSpectrum`, just
 before `Extrapolate()`, which is the one line to change once a driver exists.
@@ -1033,7 +1033,7 @@ tasks use, and treat an unmatched block name as fatal.
 
 ### Two things to check when wiring it up
 
-- `yieldSysHi` and `yieldSysLo` are `TMath::Abs` of a shift, so they are
+- `yieldSysHigh` and `yieldSysLow` are `TMath::Abs` of a shift, so they are
   **magnitudes and not directions**. Drawing them as a +Hi/−Lo band assumes the
   +1sigma variation moves the yield upwards. Usually true, not guaranteed if the
   fit responds non-monotonically, and nothing verifies it.
@@ -1119,8 +1119,8 @@ The chain ends at "corrected trends, as TH1". A published result is not that, an
 the gap is not cosmetic — it is three things a TH1 structurally cannot carry:
 
 - **two errors per point.** Statistical and systematic need two objects.
-- **asymmetric errors.** `ExtrapolationResult` already produces `yieldSysHi` and
-  `yieldSysLo` separately.
+- **asymmetric errors.** `ExtrapolationResult` already produces `yieldSysHigh` and
+  `yieldSysLow` separately.
 - **an error on x.** In `OldCodes/ratioK0SPiCorrectedUpdated.C` the abscissa is
   `mult[] = {28.51, 24.54, ...}` with `errstatmult` and `errsystmult`: it is
   <dN/deta>, a *measured quantity with its own statistical and systematic
@@ -1311,7 +1311,7 @@ particles") is gone with the `corrections` block, where nothing is defaulted.
 **How a spectrum is extrapolated is written twice: in the chain and in the study.** The sequence of
 `CorrelationTaskBase::ExtrapolateSpectrum` that builds the models from the configuration (the high one through
 `HighConfig`), configures `SpectrumExtrapolator` (fit and domain ranges, `SetHighModel`, and the three options
-`kFitOption`, `kLoPrecision`, `kHiPrecision`, local constants there) and runs `Extrapolate` is private to the task,
+`kFitOption`, `kLowPrecision`, `kHighPrecision`, local constants there) and runs `Extrapolate` is private to the task,
 so `OldComparison/extrapolation/Chain.h` repeats it (`Chain::Extrapolate`). Today the two agree:
 `checks/asTheChain` there remakes a file's yields and fails if they differ (21 October 2026: within 4e-8). But it
 finds a drift after the fact, and only when someone runs it. The way out: that sequence as one public function of

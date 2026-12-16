@@ -49,6 +49,6 @@ OldComparison/investigation/
 Figures/
 
 # What runAnalysis.sh leaves in Logs/ besides the logs: the directory of every --jobs run (the copied binary, each
-# group's log, record of opened files and summary of warnings) and the lock of the checkout.
+# group's log, record of opened files and summary of warnings), and the locks of the checkout (Codes/lock.sh).
 Logs/run_*/
-Logs/.runAnalysis.lock
+Logs/.*.lock

@@ -394,7 +394,7 @@ struct PionWindowInputs {
     const std::array<const TAxis*, 3> noTOFAxes{h3NoTOF->GetXaxis(), h3NoTOF->GetYaxis(), h3NoTOF->GetZaxis()};
     for (Axis axis : {kAxisMult, kAxisPt, kAxisNSigmaTPC})
       BinningUtils::RequireSameAxis(h4WithTOF->GetAxis(axis), noTOFAxes[axis], std::format("producer pions with TOF: {}", kAxisNames[axis]),
-                                    std::format("without TOF: {}", kAxisNames[axis]));
+                                    std::format("without TOF: {}", kAxisNames[axis]), errCtx);
   }
 
   std::unique_ptr<THnSparseF> h4WithTOF;
@@ -427,12 +427,14 @@ struct PionWindowInputs {
 // The reconstructed true pions of pion-track-producer by origin, for the fraction of the primary ones (DESIGN_NOTES.md
 // section 13, "The π"): (pT, DCA_xy) after its whole selection, the n sigma window of the pairs excepted.
 struct PrimaryFractionInputs {
-  PrimaryFractionInputs(std::unique_ptr<TH2> primary_, std::unique_ptr<TH2> weakDecay_, std::unique_ptr<TH2> material_)
+  PrimaryFractionInputs(std::unique_ptr<TH2> primary_, std::unique_ptr<TH2> weakDecay_, std::unique_ptr<TH2> material_,
+                        std::string_view errCtx)
     : primary(std::move(primary_)), weakDecay(std::move(weakDecay_)), material(std::move(material_))
   {
     // Added bin by bin in pT; DCA_xy is integrated whole, so its binning does not matter
     for (const TH2* h : {weakDecay.get(), material.get()})
-      BinningUtils::RequireSameAxis(primary->GetXaxis(), h->GetXaxis(), std::format("{} pT", primary->GetName()), std::format("{} pT", h->GetName()));
+      BinningUtils::RequireSameAxis(primary->GetXaxis(), h->GetXaxis(), std::format("{} pT", primary->GetName()), std::format("{} pT", h->GetName()),
+                                    errCtx);
   }
 
   std::unique_ptr<TH2> primary, weakDecay, material;
@@ -642,10 +644,10 @@ struct ExtrapolationResult {
   // extrapolator only computes them when it is given a systematic spectrum, and a
   // systematic of exactly zero would otherwise be indistinguishable from one that
   // was never computed.
-  double yieldSysHi{0.0};
-  double yieldSysLo{0.0};
-  double meanPtSysHi{0.0};
-  double meanPtSysLo{0.0};
+  double yieldSysHigh{0.0};
+  double yieldSysLow{0.0};
+  double meanPtSysHigh{0.0};
+  double meanPtSysLow{0.0};
   bool hasSystematics{false};
 };
 

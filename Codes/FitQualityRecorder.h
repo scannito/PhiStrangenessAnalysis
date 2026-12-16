@@ -109,7 +109,8 @@ class FitQualityRecorder
 
   // Every row of the FitQuality tree in 'binningDir', {binning_name} of a task's output file, in order. A column of
   // today's that the tree lacks, or holds with another type (a file written before the column was added or changed),
-  // stops the read: as a default value it would change what Reasons says.
+  // stops the read: as a default value it would change what Reasons says. So does a column it has more (a file written
+  // by a later version), as RootIO::ReadTable does: a reader that skips it reads a table it does not know.
   static std::vector<Row> Read(TDirectory* binningDir, std::string_view who)
   {
     const auto tree = RootIO::GetUniqueOrThrow<TTree>(binningDir, kTreeName, who);
@@ -118,7 +119,9 @@ class FitQualityRecorder
     Row row;
     RootIO::ColumnBinding binding(*tree);
     // Columns calls this once per column with its name and the address of its member of 'row'.
+    int columns = 0;
     Columns(row, [&](const char* name, auto* address) {
+      ++columns;
       const int code = binding.Bind(name, *address);
       if (code == TTree::kMissingBranch)
         throw std::runtime_error(std::format("[FATAL] {}: {} has no column '{}': it was written by an older version of the "
@@ -128,6 +131,9 @@ class FitQualityRecorder
         throw std::runtime_error(std::format("[FATAL] {}: the column '{}' of {} is not of the type this version reads "
                                              "(SetBranchAddress code {}); re-run the task.", who, name, where, code));
     });
+    if (const int inTree = tree->GetListOfBranches()->GetEntries(); inTree != columns)
+      throw std::runtime_error(std::format("[FATAL] {}: {} has {} columns, {} expected: it was written by another version of "
+                                           "the task; re-run it.", who, where, inTree, columns));
     std::vector<Row> rows;
     for (Long64_t entry = 0; entry < tree->GetEntries(); ++entry) {
       if (tree->GetEntry(entry) <= 0)

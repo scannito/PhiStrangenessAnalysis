@@ -153,7 +153,7 @@ class MCCorrectionTask : public IAnalysisTask
       const InputFile& input = getOrOpenFile(particleInputFile);
       provenance[TrainConfig::ProvenanceKey(std::format("mc_{}", name))] = input.production;
       // The selection the pion map is counted with, the same in every part of a sum; not known without a record
-      if (name == "Pi") {
+      if (name == IONames::kPionParticle) {
         pionSelection = TrainConfig::OnlinePionSelection(input.devices, GetName());
         if (pionSelection) {
           Logger::Info("{}: Pion map counted with: {} ({}).", GetName(), TrainConfig::DescribePionSelection(pionSelection->value),
@@ -182,19 +182,19 @@ class MCCorrectionTask : public IAnalysisTask
       // Checked directly between them: it holds even with nothing declared.
       // h3MCGen axes: (mult, pT, y) -- h4* axes: (zvtx, mult, pT, y)
       BinningUtils::RequireSameAxis(data.h3MCGen->GetYaxis(), data.h4MCReco->GetAxis(2),
-                                    std::format("{} pT", h3MCGenName), std::format("{} pT", h4MCRecoName));
+                                    std::format("{} pT", h3MCGenName), std::format("{} pT", h4MCRecoName), GetName());
       BinningUtils::RequireSameAxis(data.h4MCGenAssocReco->GetAxis(2), data.h4MCReco->GetAxis(2),
-                                    std::format("{} pT", h4MCGenAssocRecoName), std::format("{} pT", h4MCRecoName));
+                                    std::format("{} pT", h4MCGenAssocRecoName), std::format("{} pT", h4MCRecoName), GetName());
       BinningUtils::RequireSameAxis(data.h3MCGen->GetXaxis(), data.h4MCReco->GetAxis(1),
-                                    std::format("{} multiplicity", h3MCGenName), std::format("{} multiplicity", h4MCRecoName));
+                                    std::format("{} multiplicity", h3MCGenName), std::format("{} multiplicity", h4MCRecoName), GetName());
       BinningUtils::RequireSameAxis(data.h4MCGenAssocReco->GetAxis(1), data.h4MCReco->GetAxis(1),
-                                    std::format("{} multiplicity", h4MCGenAssocRecoName), std::format("{} multiplicity", h4MCRecoName));
+                                    std::format("{} multiplicity", h4MCGenAssocRecoName), std::format("{} multiplicity", h4MCRecoName), GetName());
       BinningUtils::RequireSameAxis(data.h4MCGenAssocReco->GetAxis(0), data.h4MCReco->GetAxis(0),
-                                    std::format("{} zvtx", h4MCGenAssocRecoName), std::format("{} zvtx", h4MCRecoName));
+                                    std::format("{} zvtx", h4MCGenAssocRecoName), std::format("{} zvtx", h4MCRecoName), GetName());
       BinningUtils::RequireSameAxis(data.h4MCGenAssocReco->GetAxis(3), data.h4MCReco->GetAxis(3),
-                                    std::format("{} rapidity", h4MCGenAssocRecoName), std::format("{} rapidity", h4MCRecoName));
+                                    std::format("{} rapidity", h4MCGenAssocRecoName), std::format("{} rapidity", h4MCRecoName), GetName());
       BinningUtils::RequireSameAxis(data.h3MCGen->GetZaxis(), data.h4MCReco->GetAxis(3),
-                                    std::format("{} rapidity", h3MCGenName), std::format("{} rapidity", h4MCRecoName));
+                                    std::format("{} rapidity", h3MCGenName), std::format("{} rapidity", h4MCRecoName), GetName());
 
       // The multiplicity binning is kept because the loops below address its
       // bins. The pT binning is not: this task consumes the pT dimension by
@@ -240,7 +240,7 @@ class MCCorrectionTask : public IAnalysisTask
         auto read = [&](const char* origin) {
           return RootIO::GetUniqueOrThrow<TH2F>(input.file.get(), std::format("{}h2RecMCDCAxy{}Pi", *producerPath, origin), GetName());
         };
-        data.primaryFraction.emplace(read("Prim"), read("SecWeakDecay"), read("SecMaterial"));
+        data.primaryFraction.emplace(read("Prim"), read("SecWeakDecay"), read("SecMaterial"), GetName());
         if (!pionSelection) {
           Logger::Warn(
             "{}: the selection the primary fraction of {} is counted with is not known (no train configuration for '{}'): "
@@ -289,9 +289,9 @@ class MCCorrectionTask : public IAnalysisTask
     // particle maps, so the two must share their axis.
     if (!dataCollection.empty()) {
       BinningUtils::RequireSameAxis(hEventMultGen->GetXaxis(), dataCollection.front().h3MCGen->GetXaxis(),
-                                    std::format("{} multiplicity", genEventPath), "h3MCGen multiplicity");
+                                    std::format("{} multiplicity", genEventPath), "h3MCGen multiplicity", GetName());
       BinningUtils::RequireSameAxis(hEventMultGenAssocReco->GetXaxis(), hEventMultGen->GetXaxis(),
-                                    std::format("{} multiplicity", genAssocRecoEventPath), std::format("{} multiplicity", genEventPath));
+                                    std::format("{} multiplicity", genAssocRecoEventPath), std::format("{} multiplicity", genEventPath), GetName());
     }
 
     for (auto& [path, input] : openInputFiles) {
@@ -328,12 +328,12 @@ class MCCorrectionTask : public IAnalysisTask
     };
 
     // Both histograms are read with GetUniqueOrThrow in Init: the event loss always exists here.
-    Logger::Info(" ---> Computing Global Event Efficiency (Event Loss)...");
+    Logger::Info("{}: computing the event loss.", GetName());
     const std::unique_ptr<TH1> hEventLoss = EfficiencyCalculator::ComputeEventLoss(hEventMultGenAssocReco.get(), hEventMultGen.get());
     writeInto(IONames::EventLossPath(globalCfgs.binningName), hEventLoss.get());
 
     for (auto& data : dataCollection) {
-      Logger::Info(" ---> Processing particle: {}", data.name);
+      Logger::Info("{}: computing the maps of {}.", GetName(), data.name);
 
       // Prepare the 3D generator-level histogram
       data.h3MCGen->SetName(std::format("h3{}MCGen", data.name).c_str());
@@ -355,7 +355,7 @@ class MCCorrectionTask : public IAnalysisTask
       // The pion's map uploaded carries the selection it was counted with, which uploadToCCDB.py reads: the online pion
       // map must be without the n sigma window, and the uploader refuses one with it (DESIGN_NOTES.md section 13, "The
       // ε_win design"). Without a train record nothing is stamped, and the uploader refuses the map for that already.
-      if (data.name == "Pi" && pionSelection) {
+      if (data.name == IONames::kPionParticle && pionSelection) {
         std::unique_ptr<TFile> file = RootIO::OpenOrThrow(ccdbPath2D, "UPDATE", GetName());
         TrainConfig::WritePionSelection(file.get(), {IONames::kCcdbPionSelectionDir}, pionSelection->value);
       }
@@ -452,7 +452,7 @@ class MCCorrectionTask : public IAnalysisTask
       RootIO::WriteParameter(schemeDir, IONames::kPhiTriggeredMC, phiTriggered->value);
     }
     if (pionSelection) {
-      TrainConfig::WritePionSelection(outputFile.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, "Pi"), pionSelection->value);
+      TrainConfig::WritePionSelection(outputFile.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, IONames::kPionParticle), pionSelection->value);
     }
     for (const auto& data : dataCollection) {
       // ε_win^MC with its window and the selection of its producer, which a window efficiency always has (Init); the

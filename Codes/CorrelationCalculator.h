@@ -237,16 +237,16 @@ class CorrelationCalculator
   {
     if (!h)
       return 0.0;
-    int bx_left = h->GetXaxis()->FindBin(-1e-6);
-    int bx_right = h->GetXaxis()->FindBin(1e-6);
+    int binXLeft = h->GetXaxis()->FindBin(-1e-6);
+    int binXRight = h->GetXaxis()->FindBin(1e-6);
 
     // If zero falls exactly in the center of a single bin
-    if (bx_left == bx_right) {
-      return h->GetBinContent(bx_left);
+    if (binXLeft == binXRight) {
+      return h->GetBinContent(binXLeft);
     }
 
     // If zero falls on the intersection of 2 bins
-    return (h->GetBinContent(bx_left) + h->GetBinContent(bx_right)) / 2.0;
+    return (h->GetBinContent(binXLeft) + h->GetBinContent(binXRight)) / 2.0;
   }
 
   // The content at (0, 0): the bin around it, or the mean of the bins that meet there.
@@ -254,21 +254,21 @@ class CorrelationCalculator
   {
     if (!h)
       return 0.0;
-    int bx_left = h->GetXaxis()->FindBin(-1e-6);
-    int bx_right = h->GetXaxis()->FindBin(1e-6);
-    int by_down = h->GetYaxis()->FindBin(-1e-6);
-    int by_up = h->GetYaxis()->FindBin(1e-6);
+    int binXLeft = h->GetXaxis()->FindBin(-1e-6);
+    int binXRight = h->GetXaxis()->FindBin(1e-6);
+    int binYDown = h->GetYaxis()->FindBin(-1e-6);
+    int binYUp = h->GetYaxis()->FindBin(1e-6);
 
     // If zero falls exactly in the center of a single bin
-    if (bx_left == bx_right && by_down == by_up) {
-      return h->GetBinContent(bx_left, by_down);
+    if (binXLeft == binXRight && binYDown == binYUp) {
+      return h->GetBinContent(binXLeft, binYDown);
     }
 
     // Otherwise the mean of the bins that meet at zero: two (on an edge in one axis) or four.
     // GetBinContent of the same bin twice counts it twice, so the mean over four is right in
     // both cases.
-    return (h->GetBinContent(bx_left, by_down) + h->GetBinContent(bx_left, by_up) +
-            h->GetBinContent(bx_right, by_down) + h->GetBinContent(bx_right, by_up)) /
+    return (h->GetBinContent(binXLeft, binYDown) + h->GetBinContent(binXLeft, binYUp) +
+            h->GetBinContent(binXRight, binYDown) + h->GetBinContent(binXRight, binYUp)) /
            4.0;
   }
 
@@ -344,40 +344,40 @@ class CorrelationCalculator
         h2Sideband->Write(std::format("{}Sideband2D_MECorrected_Uncut", histNameBase).c_str(), TObject::kOverwrite);
 
       // QA: X axis (Delta Phi)
-      std::unique_ptr<TH1> h1QA_X_Sig(h2Signal->ProjectionX(std::format("{}Signal1D_dPhi_Uncut", histNameBase).c_str()));
-      h1QA_X_Sig->SetDirectory(0);
-      std::unique_ptr<TH1> h1QA_X_Sb = h2Sideband ? std::unique_ptr<TH1>(h2Sideband->ProjectionX(std::format("{}Sideband1D_dPhi_Uncut", histNameBase).c_str())) : nullptr;
-      if (h1QA_X_Sb)
-        h1QA_X_Sb->SetDirectory(0);
-      std::unique_ptr<TH1> h1QA_X_Final = HistogramUtils::CloneDetached(h1QA_X_Sig.get(), std::format("{}Final_dPhi_Uncut", histNameBase));
-      if (h1QA_X_Sb && triggerBkgRatio > 0)
-        h1QA_X_Final->Add(h1QA_X_Sb.get(), -1);
+      std::unique_ptr<TH1> h1QASignalDPhi(h2Signal->ProjectionX(std::format("{}Signal1D_dPhi_Uncut", histNameBase).c_str()));
+      h1QASignalDPhi->SetDirectory(0);
+      std::unique_ptr<TH1> h1QASidebandDPhi = h2Sideband ? std::unique_ptr<TH1>(h2Sideband->ProjectionX(std::format("{}Sideband1D_dPhi_Uncut", histNameBase).c_str())) : nullptr;
+      if (h1QASidebandDPhi)
+        h1QASidebandDPhi->SetDirectory(0);
+      std::unique_ptr<TH1> h1QAFinalDPhi = HistogramUtils::CloneDetached(h1QASignalDPhi.get(), std::format("{}Final_dPhi_Uncut", histNameBase));
+      if (h1QASidebandDPhi && triggerBkgRatio > 0)
+        h1QAFinalDPhi->Add(h1QASidebandDPhi.get(), -1);
 
       // QA: Y axis (Delta y)
-      std::unique_ptr<TH1> h1QA_Y_Sig(h2Signal->ProjectionY(std::format("{}Signal1D_dy_Uncut", histNameBase).c_str()));
-      h1QA_Y_Sig->SetDirectory(0);
-      std::unique_ptr<TH1> h1QA_Y_Sb = h2Sideband ? std::unique_ptr<TH1>(h2Sideband->ProjectionY(std::format("{}Sideband1D_dy_Uncut", histNameBase).c_str())) : nullptr;
-      if (h1QA_Y_Sb)
-        h1QA_Y_Sb->SetDirectory(0);
-      std::unique_ptr<TH1> h1QA_Y_Final = HistogramUtils::CloneDetached(h1QA_Y_Sig.get(), std::format("{}Final_dy_Uncut", histNameBase));
-      if (h1QA_Y_Sb && triggerBkgRatio > 0)
-        h1QA_Y_Final->Add(h1QA_Y_Sb.get(), -1);
+      std::unique_ptr<TH1> h1QASignalDy(h2Signal->ProjectionY(std::format("{}Signal1D_dy_Uncut", histNameBase).c_str()));
+      h1QASignalDy->SetDirectory(0);
+      std::unique_ptr<TH1> h1QASidebandDy = h2Sideband ? std::unique_ptr<TH1>(h2Sideband->ProjectionY(std::format("{}Sideband1D_dy_Uncut", histNameBase).c_str())) : nullptr;
+      if (h1QASidebandDy)
+        h1QASidebandDy->SetDirectory(0);
+      std::unique_ptr<TH1> h1QAFinalDy = HistogramUtils::CloneDetached(h1QASignalDy.get(), std::format("{}Final_dy_Uncut", histNameBase));
+      if (h1QASidebandDy && triggerBkgRatio > 0)
+        h1QAFinalDy->Add(h1QASidebandDy.get(), -1);
 
       if (!orthogonalCut) {
-        TH1* targetQA = (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? h1QA_X_Final.get() : h1QA_Y_Final.get();
+        TH1* targetQA = (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? h1QAFinalDPhi.get() : h1QAFinalDy.get();
 
         h1Final1D = HistogramUtils::CloneDetached(targetQA, std::format("{}Final{}", histNameBase, (opt.projectionAxis == AxisTarget::DeltaPhi_X) ? "_dPhi" : "_dy"));
       }
 
-      h1QA_X_Sig->Write(nullptr, TObject::kOverwrite);
-      if (h1QA_X_Sb)
-        h1QA_X_Sb->Write(nullptr, TObject::kOverwrite);
-      h1QA_X_Final->Write(nullptr, TObject::kOverwrite);
+      h1QASignalDPhi->Write(nullptr, TObject::kOverwrite);
+      if (h1QASidebandDPhi)
+        h1QASidebandDPhi->Write(nullptr, TObject::kOverwrite);
+      h1QAFinalDPhi->Write(nullptr, TObject::kOverwrite);
 
-      h1QA_Y_Sig->Write(nullptr, TObject::kOverwrite);
-      if (h1QA_Y_Sb)
-        h1QA_Y_Sb->Write(nullptr, TObject::kOverwrite);
-      h1QA_Y_Final->Write(nullptr, TObject::kOverwrite);
+      h1QASignalDy->Write(nullptr, TObject::kOverwrite);
+      if (h1QASidebandDy)
+        h1QASidebandDy->Write(nullptr, TObject::kOverwrite);
+      h1QAFinalDy->Write(nullptr, TObject::kOverwrite);
     }
 
     if (!h1Final1D) {

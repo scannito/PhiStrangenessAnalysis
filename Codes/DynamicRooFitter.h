@@ -183,12 +183,12 @@ class DynamicRooFitter
 
     // Retrieve integration limits dynamically based on the configuration logic
     results.signalWindow = CalculateIntegrationLimits();
-    const auto [minRange, maxRange] = results.signalWindow;
+    const auto [signalMin, signalMax] = results.signalWindow;
 
     std::string modeLog = std::holds_alternative<AnalysisStructures::Range>(config.integration.signalWindow) ? "FIXED" : "N-SIGMA";
-    Logger::Debug("Integrating in {} range: [{:g} , {:g}]", modeLog, minRange, maxRange);
+    Logger::Debug("Integrating in {} range: [{:g} , {:g}]", modeLog, signalMin, signalMax);
 
-    obs->setRange("signalRegion", minRange, maxRange);
+    obs->setRange("signalRegion", signalMin, signalMax);
 
     // --- 1. SIGNAL YIELD & ERROR ---
     std::unique_ptr<RooAbsReal> sigInt(sigPdf->createIntegral(*obs, RooFit::NormSet(*obs), RooFit::Range("signalRegion")));
@@ -210,8 +210,8 @@ class DynamicRooFitter
     // --- 4. OPTIONAL BACKGROUND IN SIDEBAND YIELD & ERROR ---
     if (config.integration.sideband) {
       results.sidebandWindow = config.integration.sideband->range;
-      const auto [sbMin, sbMax] = results.sidebandWindow;
-      obs->setRange("sidebandRegion", sbMin, sbMax);
+      const auto [sidebandMin, sidebandMax] = results.sidebandWindow;
+      obs->setRange("sidebandRegion", sidebandMin, sidebandMax);
 
       if (config.integration.sideband->fromFit) {
         std::unique_ptr<RooAbsReal> bkgIntSB(bkgPdf->createIntegral(*obs, RooFit::NormSet(*obs), RooFit::Range("sidebandRegion")));
@@ -228,7 +228,7 @@ class DynamicRooFitter
         // its fraction inside; the slope of the spectrum across it makes that good to 1.5e-4 of the count. Whether the
         // count, which includes the tail of the phi, is the right denominator is open: QUESTIONS_FOR_EXPERTS.md, "The
         // phi sideband: which count goes into the background ratio".
-        results.bkgInSidebandAndError = HistogramUtils::IntegralAndErrorFractional(h1Data, sbMin, sbMax);
+        results.bkgInSidebandAndError = HistogramUtils::IntegralAndErrorFractional(h1Data, sidebandMin, sidebandMax);
 
         const double num = results.bkgInSignalRegionAndError.first;
         const double den = results.bkgInSidebandAndError.first;
@@ -242,7 +242,7 @@ class DynamicRooFitter
           Logger::Warn(
             "{}: no entries in the sideband [{}, {}]: R is 0 and the sideband pairs of "
             "this cell are not subtracted.",
-            Who(), sbMin, sbMax);
+            Who(), sidebandMin, sidebandMax);
         }
       }
     }
@@ -317,10 +317,8 @@ class DynamicRooFitter
   // are in DESIGN_HISTORY.md, "The fitter is built once per configuration".
   std::unique_ptr<RooFitResult> Fit(RooDataHist& data, bool offset)
   {
-    if (!offset)
-      return std::unique_ptr<RooFitResult>(model->fitTo(data, RooFit::Optimize(1), RooFit::Extended(1), RooFit::Save(1), RooFit::PrintLevel(-1)));
-    return std::unique_ptr<RooFitResult>(model->fitTo(data, RooFit::Optimize(1), RooFit::Extended(1), RooFit::Save(1),
-                                                      RooFit::PrintLevel(-1), RooFit::Offset("bin")));
+    return std::unique_ptr<RooFitResult>(model->fitTo(data, RooFit::Optimize(1), RooFit::Extended(true), RooFit::Save(true), RooFit::PrintLevel(-1),
+                                                      offset ? RooFit::Offset("bin") : RooCmdArg::none()));
   }
 
   // An Offset("bin") fit, whose result is dropped, and the refit from its minimum, whose result is returned.
@@ -421,7 +419,7 @@ class DynamicRooFitter
       throw std::runtime_error(std::format("[FATAL] {}: DrawFit has no pad to draw on.", Who()));
     }
 
-    auto [minRange, maxRange] = CalculateIntegrationLimits();
+    auto [signalMin, signalMax] = CalculateIntegrationLimits();
 
     mainPad->cd();
     mainPad->SetLogy(logY);
@@ -471,7 +469,7 @@ class DynamicRooFitter
     frame->Draw();
 
     // Integration and Sideband boundary lines
-    CanvasManager::DrawVerticalRange(mainPad, minRange, maxRange, yMin, yMax);
+    CanvasManager::DrawVerticalRange(mainPad, signalMin, signalMax, yMin, yMax);
     if (config.integration.sideband) {
       CanvasManager::DrawVerticalRange(mainPad, config.integration.sideband->range.min,
                                        config.integration.sideband->range.max, yMin, yMax);

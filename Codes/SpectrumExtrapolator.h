@@ -122,8 +122,8 @@ class SpectrumExtrapolator
 
   void SetIntegrationPrecisions(double lowPrecision, double highPrecision)
   {
-    fLoPrecision = lowPrecision;
-    fHiPrecision = highPrecision;
+    fLowPrecision = lowPrecision;
+    fHighPrecision = highPrecision;
   }
 
   void SetToyMCTrials(int nTrialsCoarse, int nTrialsFine)
@@ -226,12 +226,12 @@ class SpectrumExtrapolator
     // wider bins and a coarser sampled distribution, which moves the uncertainty
     // read off it. A constant in the reference too, so it is matched here rather
     // than exposed.
-    std::unique_ptr<TH1F> hIntegral_tmp = std::make_unique<TH1F>("hInt_tmp", "", 1000, 0.75 * integral, 1.25 * integral);
-    std::unique_ptr<TH1F> hMean_tmp = std::make_unique<TH1F>("hMean_tmp", "", 1000, 0.75 * mean, 1.25 * mean);
-    hIntegral_tmp->SetDirectory(0);
-    hMean_tmp->SetDirectory(0);
+    std::unique_ptr<TH1F> hIntegralCoarse = std::make_unique<TH1F>("hInt_tmp", "", 1000, 0.75 * integral, 1.25 * integral);
+    std::unique_ptr<TH1F> hMeanCoarse = std::make_unique<TH1F>("hMean_tmp", "", 1000, 0.75 * mean, 1.25 * mean);
+    hIntegralCoarse->SetDirectory(0);
+    hMeanCoarse->SetDirectory(0);
 
-    for (int irnd = 0; irnd < fTrialsCoarse; irnd++) {
+    for (int irnd = 0; irnd < fTrialsCoarse; ++irnd) {
       auto hrnd = ReturnRandomHisto(fMeasuredSpectrum);
       auto hrndlo = ReturnCoherentRandomHisto(hlo.get());
       auto hrndhi = ReturnCoherentRandomHisto(hhi.get());
@@ -241,8 +241,8 @@ class SpectrumExtrapolator
       double tmpInt = 0.0, tmpMean = 0.0, tmpLow = 0.0, tmpHigh = 0.0;
       Integrate(hrnd.get(), hrndlo.get(), hrndhi.get(), tmpInt, tmpMean, tmpLow, tmpHigh);
 
-      hIntegral_tmp->Fill(tmpInt);
-      hMean_tmp->Fill(tmpMean);
+      hIntegralCoarse->Fill(tmpInt);
+      hMeanCoarse->Fill(tmpMean);
     }
 
     // 3b. Fine phase (actual evaluation)
@@ -251,16 +251,16 @@ class SpectrumExtrapolator
     // tails returns a smaller error. At 5, which is what this class used to have,
     // it was clipping them.
     std::unique_ptr<TH1F> hIntegral = std::make_unique<TH1F>("hInt", "", 100,
-                                                             hIntegral_tmp->GetMean() - 10. * hIntegral_tmp->GetRMS(),
-                                                             hIntegral_tmp->GetMean() + 10. * hIntegral_tmp->GetRMS());
+                                                             hIntegralCoarse->GetMean() - 10. * hIntegralCoarse->GetRMS(),
+                                                             hIntegralCoarse->GetMean() + 10. * hIntegralCoarse->GetRMS());
 
     std::unique_ptr<TH1F> hMean = std::make_unique<TH1F>("hMean", "", 100,
-                                                         hMean_tmp->GetMean() - 10. * hMean_tmp->GetRMS(),
-                                                         hMean_tmp->GetMean() + 10. * hMean_tmp->GetRMS());
+                                                         hMeanCoarse->GetMean() - 10. * hMeanCoarse->GetRMS(),
+                                                         hMeanCoarse->GetMean() + 10. * hMeanCoarse->GetRMS());
     hIntegral->SetDirectory(0);
     hMean->SetDirectory(0);
 
-    for (int irnd = 0; irnd < fTrialsFine; irnd++) {
+    for (int irnd = 0; irnd < fTrialsFine; ++irnd) {
       auto hrnd = ReturnRandomHisto(fMeasuredSpectrum);
       auto hrndlo = ReturnCoherentRandomHisto(hlo.get());
       auto hrndhi = ReturnCoherentRandomHisto(hhi.get());
@@ -336,8 +336,8 @@ class SpectrumExtrapolator
   // Integration parameters
   std::string fFitOption{"0QI"};
 
-  double fLoPrecision{0.01};
-  double fHiPrecision{0.1};
+  double fLowPrecision{0.01};
+  double fHighPrecision{0.1};
 
   // Toy MC parameters
   int fTrialsCoarse{100};
@@ -372,7 +372,7 @@ class SpectrumExtrapolator
 
     std::unique_ptr<TH1> hTotal = HistogramUtils::CloneDetached(fMeasuredSpectrum, std::format("{}_statplussys", fMeasuredSpectrum->GetName()));
 
-    for (int bin = 1; bin <= fMeasuredSpectrum->GetNbinsX(); bin++) {
+    for (int bin = 1; bin <= fMeasuredSpectrum->GetNbinsX(); ++bin) {
       const double stat = fMeasuredSpectrum->GetBinError(bin);
       const double sys = fSysSpectrum->GetBinError(bin);
       hTotal->SetBinError(bin, TMath::Sqrt(stat * stat + sys * sys));
@@ -434,16 +434,16 @@ class SpectrumExtrapolator
     // one's converged parameters: reordering them changes the starting points, and
     // with them the results, for no stated reason.
     integrateVariation(ShiftedHisto(fSysSpectrum, +1.0, "extremehigh"), varYield, varMean);
-    res.yieldSysHi = TMath::Abs(varYield - res.yield);
+    res.yieldSysHigh = TMath::Abs(varYield - res.yield);
 
     integrateVariation(TiltedHisto(fSysSpectrum, +1.0), varYield, varMean);
-    res.meanPtSysHi = TMath::Abs(varMean - res.meanPt);
+    res.meanPtSysHigh = TMath::Abs(varMean - res.meanPt);
 
     integrateVariation(ShiftedHisto(fSysSpectrum, -1.0, "extremelow"), varYield, varMean);
-    res.yieldSysLo = TMath::Abs(varYield - res.yield);
+    res.yieldSysLow = TMath::Abs(varYield - res.yield);
 
     integrateVariation(TiltedHisto(fSysSpectrum, -1.0), varYield, varMean);
-    res.meanPtSysLo = TMath::Abs(varMean - res.meanPt);
+    res.meanPtSysLow = TMath::Abs(varMean - res.meanPt);
 
     res.hasSystematics = true;
 
@@ -567,14 +567,14 @@ class SpectrumExtrapolator
   std::unique_ptr<TH1> CreateLowExtrapolationHisto(TH1* h, TF1* f, double minPt) const
   {
     double lo = minPt;
-    for (int bin = 1; bin <= h->GetNbinsX(); bin++) {
+    for (int bin = 1; bin <= h->GetNbinsX(); ++bin) {
       if (h->GetBinContent(bin) != 0.) {
         lo = h->GetBinLowEdge(bin);
         break;
       }
     }
 
-    int nbins = static_cast<int>((lo - minPt) / fLoPrecision);
+    int nbins = static_cast<int>((lo - minPt) / fLowPrecision);
     if (nbins < 1)
       return nullptr;
 
@@ -612,7 +612,7 @@ class SpectrumExtrapolator
       return nullptr;
     }
 
-    int nbins = static_cast<int>((maxPt - hi) / fHiPrecision);
+    int nbins = static_cast<int>((maxPt - hi) / fHighPrecision);
     if (nbins < 1)
       return nullptr;
 

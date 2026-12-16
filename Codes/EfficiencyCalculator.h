@@ -306,7 +306,7 @@ class EfficiencyCalculator
 
       std::unique_ptr<TH1> hEventLossConst = HistogramUtils::CloneDetached(signalLoss, std::format("{}_evLossConst", name));
       hEventLossConst->Reset();
-      for (int bin = 1; bin <= hEventLossConst->GetNbinsX(); bin++) {
+      for (int bin = 1; bin <= hEventLossConst->GetNbinsX(); ++bin) {
         hEventLossConst->SetBinContent(bin, eventLoss.first);
         hEventLossConst->SetBinError(bin, eventLoss.second);
       }

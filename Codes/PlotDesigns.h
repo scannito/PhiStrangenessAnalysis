@@ -654,7 +654,8 @@ inline std::string Table(const std::vector<PlotSeries::Series>& series)
     return "";
   const TAxis* axis = series.front().hist->GetXaxis();
   for (std::size_t i = 1; i < series.size(); ++i)
-    BinningUtils::RequireSameAxis(axis, series[i].hist->GetXaxis(), series.front().origins.front().path, series[i].origins.front().path);
+    BinningUtils::RequireSameAxis(axis, series[i].hist->GetXaxis(), series.front().origins.front().path, series[i].origins.front().path,
+                                  "PlotDesigns::Table");
   const PlotSeries::LegendText text = PlotSeries::AutoLabels(series);
   // Each number aligned on its own: the values to the right, then " +- ", the errors to the left.
   auto number = [](double x) { return std::format("{:g}", x); };

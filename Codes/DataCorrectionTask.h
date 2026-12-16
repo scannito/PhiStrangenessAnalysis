@@ -611,7 +611,7 @@ class DataCorrectionTask : public IAnalysisTask
   {
     BinningUtils::RequireSameAxis(h1Purity->GetXaxis(), purity.h2PurityCCDB->GetYaxis(),
                                   std::format("spectrum given to the '{}' CCDB map", purity.purityKey),
-                                  "that map's pT axis (the source binning)");
+                                  "that map's pT axis (the source binning)", kName);
 
     for (int ptBin = 0; ptBin < h1Purity->GetNbinsX(); ++ptBin)
       HistogramUtils::SetBinValueAndError(purity.h2PurityCCDB.get(), multBin, ptBin, HistogramUtils::GetBinValueAndError(h1Purity, ptBin));
