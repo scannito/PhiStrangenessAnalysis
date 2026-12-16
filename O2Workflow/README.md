@@ -68,6 +68,10 @@ How they were made (27 November 2026, O2Physics `phistrange-ccdb-ownership` at 4
     prefix the calibration is not found and the generated centrality is filled uncalibrated, with no error.
     The log of a good run says `loaded TList with this many objects` and `Fully configured for run`.
 - The previous configurations stopped reading after 100 s (`time-limit` of the AOD reader): these have no limit.
+- 16 December 2026: the Xi and Omega pT binnings (`binspTXi`, `binspTOmega` of `cascade-reduced-cand-producer` and
+  `phi-strange-correlation`, last edge 6.4), the mother Xi binning of the Lambda feed-down (`binspTXi` of
+  `v0-reduced-cand-producer`) and `binspTXiFeedDown` of `phi-strange-correlation`, the defaults of
+  `phistrange-pion-allcands-mc` at d8d70368d.
 
 When the script reports a mismatch after an O2Physics change: remove the options marked `<` from `configs/`, and
 add those marked `>` with the value in the run's `dpl-config.json` (the new default), to `base.json` unless it is a
