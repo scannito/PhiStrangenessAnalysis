@@ -78,9 +78,9 @@
         ]
     },
     "mc_base_settings": {
-        "input_mc_file": "../DataFile/pp_ref/DeltaY/MC/AnalysisResultsMC_536_Bneg_16aprile.root",
+        "input_mc_file": "../DataFile/pp_ref/MC/AnalysisResultsMC_536_Bneg_16aprile.root",
         "mc_base_path": "phi-strange-correlation/phiStrangenessCorrelation/",
-        "output_dir": "../DataFile/pp_ref/DeltaY/Corrections/",
+        "output_dir": "../DataFile/pp_ref/Corrections/",
         "output_prefix": "",
         "mc_particles": [
             {

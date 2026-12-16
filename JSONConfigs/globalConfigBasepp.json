@@ -266,9 +266,9 @@
         }
     },
     "mc_base_settings": {
-        "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_PtMod_6luglio.root",
+        "input_mc_file": "../DataFile/pp/MC/AnalysisResultsMC_136_PtMod_6luglio.root",
         "mc_base_path": "phi-strange-correlation/phiStrangenessCorrelation/",
-        "output_dir": "../DataFile/pp/DeltaY/Corrections/",
+        "output_dir": "../DataFile/pp/Corrections/",
         "output_prefix": "",
         "mc_particles": [
             {

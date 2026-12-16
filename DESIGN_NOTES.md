@@ -2136,7 +2136,7 @@ nσ and had no PID in its efficiency.
   - Above the threshold `h3PionTPCnSigmaNoTOF` is empty.
 - **The correlation task: nothing new, a switch.** `pi/h4PiMCReco` is cut in the nσ window only if
   `selectPionInSigRegion` is on, as the pairs are and as every other species is with its own `select<X>InSigRegion`.
-  The MC trains (`DataFile/pp/DeltaY/MC/*.train.json`) have it on in the default wagon `phi-strange-correlation`, while
+  The MC trains (`DataFile/pp/MC/*.train.json`) have it on in the default wagon `phi-strange-correlation`, while
   the strange species have theirs off there, and on in `_TightAssoc`. With it off in the default MC wagon,
   `h4PiMCReco / h3PiMCGen` is the efficiency of tracking, TOF matching and the producer's selection, without the
   window. A separate histogram without the window, filled whatever the switch says, was written and dropped (24

@@ -8,12 +8,12 @@
         },
         "mc_correction_task_2024_epswin": {
             "inherits": "mc_base_settings_epswin",
-            "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2024_PtMod_DATE.root",
+            "input_mc_file": "../DataFile/pp/MC/AnalysisResultsMC_136_2024_PtMod_DATE.root",
             "output_prefix": "2024_epswin_"
         },
         "mc_correction_task_2024_wtrigger_epswin": {
             "inherits": "mc_base_settings_epswin",
-            "input_mc_file": "../DataFile/pp/DeltaY/MC/AnalysisResultsMC_136_2024_PtMod_WTrigger_DATE.root",
+            "input_mc_file": "../DataFile/pp/MC/AnalysisResultsMC_136_2024_PtMod_WTrigger_DATE.root",
             "output_prefix": "2024_WTrigger_epswin_"
         }
     },
@@ -64,7 +64,7 @@
             "base_path_data": "phi-strange-correlation/phiStrangenessCorrelation/",
             "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
             "base_path_me": "phi-strange-correlation/phiStrangenessCorrelation/",
-            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_epswin_Corrections.root",
+            "corrections_file": "../DataFile/pp/Corrections/2024_epswin_Corrections.root",
             "purity_prefix": "Data_2024_epswin_",
             "trigger_prefix": "Data_OfflineEff_2024_epswin_",
             "output_prefix": "Data_OfflineEff_2024_epswin_"
@@ -75,7 +75,7 @@
             "base_path_data": "phi-strange-correlation_OnlineEfficiency/phiStrangenessCorrelation/",
             "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
             "base_path_me": "phi-strange-correlation_OnlineEfficiency/phiStrangenessCorrelation/",
-            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_epswin_Corrections.root",
+            "corrections_file": "../DataFile/pp/Corrections/2024_epswin_Corrections.root",
             "purity_prefix": "Data_2024_epswin_",
             "trigger_prefix": "Data_OnlineEff_2024_epswin_",
             "output_prefix": "Data_OnlineEff_2024_epswin_"
@@ -86,8 +86,8 @@
             "base_path_data": "phi-strange-correlation_OnlineEfficiencyNoPhi/phiStrangenessCorrelation/",
             "input_me_file": "../DataFile/pp/DeltaY/Data/AnalysisResults_136_2024_PtMod_DATE.root",
             "base_path_me": "phi-strange-correlation_OnlineEfficiencyNoPhi/phiStrangenessCorrelation/",
-            "corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_epswin_Corrections.root",
-            "wtrigger_corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_WTrigger_epswin_Corrections.root",
+            "corrections_file": "../DataFile/pp/Corrections/2024_epswin_Corrections.root",
+            "wtrigger_corrections_file": "../DataFile/pp/Corrections/2024_WTrigger_epswin_Corrections.root",
             "purity_prefix": "Data_2024_epswin_",
             "trigger_prefix": "Data_OfflineEff_2024_epswin_",
             "output_prefix": "Data_OnlineEff_NoPhi_2024_epswin_"

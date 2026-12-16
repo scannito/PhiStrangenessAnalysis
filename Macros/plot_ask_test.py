@@ -35,7 +35,7 @@ F = "DataFile/pp/DeltaY/FinalResults/"
 OFF = F + "Data_OfflineEff_2026_LowIRae_epswin_PhiAssocSpectra.root"
 ON = F + "Data_OnlineEff_2026_LowIRae_epswin_PhiAssocSpectra.root"
 PUR = "DataFile/pp/DeltaY/Purities/Data_2026_LowIRae_epswin_Purity.root"
-COR = "DataFile/pp/DeltaY/Corrections/2026_LowIRae_epswin_Corrections.root"
+COR = "DataFile/pp/Corrections/2026_LowIRae_epswin_Corrections.root"
 # A file the framework did not write, standing for a preliminary: the offline K0S trend copied under a path of its own,
 # made by the test in its output directory (make_preliminary).
 PRELIM_PATH = "Preliminary/hK0SYieldPreliminary"

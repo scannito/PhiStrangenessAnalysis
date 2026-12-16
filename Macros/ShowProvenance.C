@@ -12,8 +12,8 @@
 // A JSON written by the framework in parallel with the file would be the opposite
 // - a copy that can silently disagree.
 //
-//   root -l 'ShowProvenance.C("../DataFile/pp/DeltaY/MC")'          // table
-//   root -l 'ShowProvenance.C("../DataFile/pp/DeltaY/MC", "json")'  // machine
+//   root -l 'ShowProvenance.C("../DataFile/pp/MC")'          // table
+//   root -l 'ShowProvenance.C("../DataFile/pp/MC", "json")'  // machine
 //   root -l 'ShowProvenance.C("Corrections.root", "full")'          // one file
 //
 // Depends on nothing but ROOT, like CompareAxes.C: it must stay usable on files

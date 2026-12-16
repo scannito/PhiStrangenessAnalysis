@@ -52,7 +52,7 @@ consequences in particular:
 | `PlotSpecs/` | Plot specifications: the instructions and examples of the plots asked in words, and the recipes of the plots shown (`PLOTS.md`). |
 | `HYConfigs/` | Hyperloop: the batches of train outputs `Macros/downloadHYOutput.py` downloads (`Trains/`), and what `Macros/uploadToCCDB.py` uploads (`CCDB/`). |
 | `O2Workflow/` | How the O²Physics producer and task are run on a local AO2D: the run script and its configurations (`O2Workflow/README.md`). |
-| `DataFile/` | Input `AnalysisResults*.root` from O² and the produced outputs. |
+| `DataFile/` | Input `AnalysisResults*.root` from O² and the produced outputs, per collision system (`pp/`, `pp_ref/`). What every method shares at the top: `MC/` (the efficiency trains) and `Corrections/` (the maps made from them). What belongs to one method under its name, `DeltaY/` today: `Data/` (its trains), `MCClosure/`, `Purities/` (fitted on its `Data/`), `ProjData/`, `FinalResults/`. A second method gets its own directory next to `DeltaY/`. |
 | `Logs/` | One log per run, named after the configuration; `build.log`; one `run_<config>_<time>/` per `--jobs` run; the lock. |
 | `Figures/` | Plots and documents for the owner, one directory per date. Not tracked. |
 | `FitModelSelection/` | How each `fitConfig_<dataset>_<production>.json` was chosen (its own README). |
@@ -220,7 +220,7 @@ A block may inherit from another and override individual keys:
 ```jsonc
 "mc_base_settings": {
   "mc_base_path": "phi-strange-correlation/phiStrangenessCorrelation/",
-  "output_dir": "../DataFile/pp/DeltaY/MC/",
+  "output_dir": "../DataFile/pp/MC/",
   "mc_particles": [{"name": "Phi"}, {"name": "K0S"}]
 },
 "mc_correction_task_2024": {
@@ -421,7 +421,7 @@ one particle: see `DESIGN_NOTES.md` section 13; when the input has its train con
 it, a particle corrected in both places stops the run). A particle that is not listed is not corrected.
 
 ```jsonc
-"corrections_file": "../DataFile/pp/DeltaY/Corrections/2024_Corrections.root",
+"corrections_file": "../DataFile/pp/Corrections/2024_Corrections.root",
 "corrections": {
   "event_loss": true,                                   // required; per event, not per particle
   "particles": {                                        // required; "Phi" or one of associated_particles, {} for none

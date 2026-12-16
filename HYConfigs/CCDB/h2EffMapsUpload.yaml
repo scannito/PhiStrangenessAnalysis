@@ -16,7 +16,7 @@
 # the targets that uploaded them are in the history of this file.
 
 ccdb_host: https://alice-ccdb.cern.ch
-maps_dir: /Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Corrections/MoreFullDifferential
+maps_dir: /Users/scannito/alice/Analysis/DataFile/pp/Corrections/MoreFullDifferential
 particles: [Phi, K0S, Lambda, AntiLambda, Xi, Omega, Pi]
 
 run_ranges:

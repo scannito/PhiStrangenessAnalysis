@@ -42,7 +42,7 @@
  "series": [
   {
    "of": "correction_map",
-   "file": "DataFile/pp/DeltaY/Corrections/2026_HighIR_WTrigger_epswin_Corrections.root",
+   "file": "DataFile/pp/Corrections/2026_HighIR_WTrigger_epswin_Corrections.root",
    "particle": "K0S",
    "map": "signal_loss",
    "binning": "analysis",
@@ -55,7 +55,7 @@
   },
   {
    "of": "correction_map",
-   "file": "DataFile/pp/DeltaY/Corrections/2026_HighIR_WTrigger_epswin_Corrections.root",
+   "file": "DataFile/pp/Corrections/2026_HighIR_WTrigger_epswin_Corrections.root",
    "particle": "K0S",
    "map": "signal_loss",
    "binning": "analysis",

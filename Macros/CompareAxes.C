@@ -10,7 +10,7 @@
 //
 //   root -l 'CompareAxes.C("scan",    "../JSONConfigs/globalConfigMCpp.json")'
 //   root -l 'CompareAxes.C("compare", "../JSONConfigs/globalConfigMCpp.json")'
-//   root -l 'CompareAxes.C("scan",    "dir:../DataFile/pp/DeltaY/MC")'
+//   root -l 'CompareAxes.C("scan",    "dir:../DataFile/pp/MC")'
 //   root -l 'CompareAxes.C("compare", "a.root,b.root")'
 //
 // The JSON form simply harvests every "*.root" string in the file, whatever the
