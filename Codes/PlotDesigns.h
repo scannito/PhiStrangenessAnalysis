@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -156,7 +157,7 @@ inline std::vector<std::size_t> ValueIndices(const std::ranges::forward_range au
     throw std::runtime_error(std::format("[FATAL] PlotDesigns::{}: {} values ({}), {} at most.", what, values.size(), Logger::Join(values, ", "), maxValues));
   std::vector<std::size_t> indices;
   for (const PlotSeries::Series& s : series)
-    indices.push_back(static_cast<std::size_t>(std::ranges::find(values, *(s.facts.*fact)) - values.begin()));
+    indices.push_back(static_cast<std::size_t>(std::distance(values.begin(), std::ranges::find(values, *(s.facts.*fact)))));
   return indices;
 }
 
@@ -354,7 +355,7 @@ inline void DrawKey(TPad* pad, const std::vector<PlotSeries::Series>& series, co
   std::vector<std::pair<std::string, std::size_t>> entries; // value, its first series
   for (const std::string& value : FactValues(series, key.fact, "DrawKey")) {
     const auto first = std::ranges::find_if(series, [&](const PlotSeries::Series& s) { return s.facts.*key.fact == value; });
-    entries.emplace_back(value, static_cast<std::size_t>(first - series.begin()));
+    entries.emplace_back(value, static_cast<std::size_t>(std::distance(series.begin(), first)));
   }
   std::map<std::string, int> attributeOf;
   std::map<int, std::string> valueOf;

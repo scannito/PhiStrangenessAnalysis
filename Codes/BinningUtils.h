@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -154,7 +155,7 @@ inline std::optional<int> FindEdgeIndex(std::span<const double> edges, double x,
 {
   const auto above = std::ranges::lower_bound(edges, x - epsilon);
   if (above != edges.end() && std::abs(*above - x) <= epsilon)
-    return static_cast<int>(above - edges.begin());
+    return static_cast<int>(std::distance(edges.begin(), above));
   return std::nullopt;
 }
 

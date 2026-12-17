@@ -2135,7 +2135,7 @@ class CorrelationTaskBase : public IAnalysisTask
     const auto it = std::ranges::find(assocParticles, name, &AnalysisStructures::AssocParticleConfig::name);
     if (it == assocParticles.end())
       return std::nullopt;
-    return static_cast<size_t>(it - assocParticles.begin());
+    return static_cast<size_t>(std::distance(assocParticles.begin(), it));
   }
 
   // The pT binning a correction or a purity of 'particle' is verified against: the trigger's for "Phi", the

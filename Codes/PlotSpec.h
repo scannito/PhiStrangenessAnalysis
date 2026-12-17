@@ -992,7 +992,7 @@ inline std::string WithFiles(const std::string& text, const std::string& origin,
     throw std::runtime_error(std::format("[FATAL] PlotSpec: '{}' names {} file(s) ({}); {} given.", origin, named.size(), Logger::Join(named, ", "),
                                          files.size()));
   for (rapidjson::Value* slot : slots) {
-    const auto i = static_cast<std::size_t>(std::ranges::find(named, slot->GetString()) - named.begin());
+    const auto i = static_cast<std::size_t>(std::distance(named.begin(), std::ranges::find(named, slot->GetString())));
     slot->SetString(files[i].c_str(), spec.GetAllocator());
   }
   if (!dropped.empty())
