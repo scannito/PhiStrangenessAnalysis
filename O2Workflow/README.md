@@ -37,8 +37,18 @@ mode files hold only what runs, and the script merges the two (`jq`, key by key)
 
 | | producer | task |
 |---|---|---|
-| `configs/data.json` | `processData` | same event (`processPhiAssocSEDataLike`) and mixed event for every species (`processPhi<species>MEDataLike`) |
-| `configs/mc.json` | `processMCReco`; event selection also `processMCGen` | same and mixed event with the PDG code (`...MCWithPDG`), efficiencies (`processParticleEfficiency`), closure on generated particles (`processMCGenClosure`) |
+| `configs/data.json` | `processData` | same event (`processPhiAssocSEDataLikeFromProducer`) and mixed event for every species (`processPhi<species>MEDataLikeFromProducer`) |
+| `configs/mc.json` | `processMCReco`; event selection also `processMCGen` | same and mixed event with the PDG code (`...MCWithPDGFromProducer`), efficiencies (`processParticleEfficiencyFromProducer`), closure on generated particles (`processMCGenClosureFromProducer`) |
+| `configs/dataInTask.json` | as `data.json`, no V0 and no cascade | the same through the `...InTask` processes; the mixed event is one process for every species (`processPhiAssocMEDataLikeInTask`) |
+| `configs/mcInTask.json` | as `mc.json`, no V0 and no cascade | the same through the `...InTask` processes |
+
+The candidates are selected either by the producers (`data`, `mc`: the task reads their tables) or by the task itself
+(`dataInTask`, `mcInTask`), as of O2Physics #19402; the results are the same with the same cuts. The cuts are the groups
+`phiSelectionOpts`, `v0SelectionOpts`, `cascadeSelectionOpts`, `pionSelectionOpts` and `eventWithPhiOpts`, which
+`base.json` holds twice, for the producer and for `phi-strange-correlation`: a cut is changed in both, or the two
+selections no longer compare. In the `...InTask` modes the V0 and cascade producers are emptied with `activeV0Types` and
+`activeCascadeTypes` and their processes stay on: with every process of a device off, the workflow hangs. The
+standard event selection is the producer's in every mode.
 
 `mc.json` also sets up the MC devices (`mc-centrality`, `mc-collision-converter`, the MC process switches of the
 services), and the script adds those devices to the chain when the configuration has the `mc-centrality` block.
@@ -72,6 +82,11 @@ How they were made (27 November 2026, O2Physics `phistrange-ccdb-ownership` at 4
   `phi-strange-correlation`, last edge 6.4), the mother Xi binning of the Lambda feed-down (`binspTXi` of
   `v0-reduced-cand-producer`) and `binspTXiFeedDown` of `phi-strange-correlation`, the defaults of
   `phistrange-pion-allcands-mc` at d8d70368d.
+- 22 December 2026, O2Physics #19402: the cuts under their groups and the processes under their new names, every value
+  as before; the groups of the task, equal to the producers'; new, at their defaults, `activeV0Types`,
+  `activeCascadeTypes`, `pionSelectionOpts.etaMax` (0.8, a cut the pions did not have) and the task's binnings of the
+  candidates (`binspT<species>CandidatesMass`, `binspTPiCandidates`); the options the build no longer has, removed.
+  The configurations need an O2Physics that contains it.
 
 When the script reports a mismatch after an O2Physics change: remove the options marked `<` from `configs/`, and
 add those marked `>` with the value in the run's `dpl-config.json` (the new default), to `base.json` unless it is a

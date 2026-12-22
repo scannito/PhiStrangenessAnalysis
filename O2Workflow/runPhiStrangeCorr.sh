@@ -6,7 +6,7 @@
 if [ $# -lt 2 ]; then
   cat << 'EOF'
 usage: runPhiStrangeCorr.sh <mode> <AO2D file | @file list> [label]
-  <mode>   data or mc: configs/<mode>.json, merged with configs/base.json
+  <mode>   data, mc, dataInTask or mcInTask: configs/<mode>.json, merged with configs/base.json
   [label]  added to the name of the output directory, to tell apart runs of one mode
 Writes into a new directory <mode>[-<label>] of the current one: AnalysisResults.root, the configuration
 passed (configuration.json), the one DPL used (dpl-config.json) and log.txt.

@@ -1,0 +1,73 @@
+{
+  "propagation-service": {
+    "processRealData": "true",
+    "processMonteCarlo": "false",
+    "processRealDataWithPID": "false",
+    "processMonteCarloWithPID": "false"
+  },
+  "mult-cent-table": {
+    "processRun2": "false",
+    "processRun3": "true",
+    "processRun3WithGlobalCounters": "false",
+    "processMFT": "false",
+    "processMonteCarlo": "false",
+    "processMonteCarlo2Mults": "false",
+    "processCentralityRun2": "false",
+    "processCentralityRun3": "true"
+  },
+  "phi-meson-cand-producer": {
+    "processData": "true",
+    "processMCReco": "false",
+    "processMCGen": "false"
+  },
+  "event-selection-producer": {
+    "processData": "true",
+    "processMCReco": "false",
+    "processMCGen": "false",
+    "processDataWPhi": "false",
+    "processMCRecoWPhi": "false",
+    "processMCGenWPhi": "false"
+  },
+  "v0-reduced-cand-producer": {
+    "processData": "true",
+    "processMCReco": "false",
+    "activeV0Types": {
+      "values": []
+    }
+  },
+  "cascade-reduced-cand-producer": {
+    "processData": "true",
+    "processMCReco": "false",
+    "activeCascadeTypes": {
+      "values": []
+    }
+  },
+  "pion-track-producer": {
+    "processData": "true",
+    "processMCReco": "false"
+  },
+  "phi-strange-correlation": {
+    "processPhiAssocSEDataLikeFromProducer": "false",
+    "processPhiAssocSEMCWithPDGFromProducer": "false",
+    "processPhiK0SMEDataLikeFromProducer": "false",
+    "processPhiK0SMEMCWithPDGFromProducer": "false",
+    "processPhiLambdaMEDataLikeFromProducer": "false",
+    "processPhiLambdaMEMCWithPDGFromProducer": "false",
+    "processPhiAntiLambdaMEDataLikeFromProducer": "false",
+    "processPhiAntiLambdaMEMCWithPDGFromProducer": "false",
+    "processPhiXiMEDataLikeFromProducer": "false",
+    "processPhiXiMEMCWithPDGFromProducer": "false",
+    "processPhiOmegaMEDataLikeFromProducer": "false",
+    "processPhiOmegaMEMCWithPDGFromProducer": "false",
+    "processPhiPionMEDataLikeFromProducer": "false",
+    "processPhiPionMEMCWithPDGFromProducer": "false",
+    "processParticleEfficiencyFromProducer": "false",
+    "processMCGenClosureFromProducer": "false",
+    "processPhiAssocSEDataLikeInTask": "true",
+    "processPhiAssocSEMCWithPDGInTask": "false",
+    "processParticleEfficiencyInTask": "false",
+    "processPhiAssocMEDataLikeInTask": "true",
+    "processPhiAssocMEMCWithPDGInTask": "false",
+    "processMCGenClosureInTask": "false"
+  }
+}

@@ -1,0 +1,182 @@
+{
+  "mc-collision-converter": "",
+  "propagation-service": {
+    "processRealData": "false",
+    "processMonteCarlo": "true",
+    "processRealDataWithPID": "false",
+    "processMonteCarloWithPID": "false"
+  },
+  "mult-cent-table": {
+    "processRun2": "false",
+    "processRun3": "true",
+    "processRun3WithGlobalCounters": "false",
+    "processMFT": "false",
+    "processMonteCarlo": "true",
+    "processMonteCarlo2Mults": "false",
+    "processCentralityRun2": "false",
+    "processCentralityRun3": "true"
+  },
+  "mc-centrality": {
+    "ccdbUrl": "http://alice-ccdb.cern.ch",
+    "enabledTables": {
+      "labels_rows": [
+        "McCentFV0As",
+        "McCentFT0Ms",
+        "McCentFT0As",
+        "McCentFT0Cs",
+        "McCentFT0CVariant1s",
+        "McCentFT0CVariant2s",
+        "McCentFDDMs",
+        "McCentNTPVs",
+        "McCentNGlobals",
+        "McCentMFTs"
+      ],
+      "labels_cols": [
+        "enable"
+      ],
+      "values": [
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ],
+        [
+          "-1"
+        ]
+      ]
+    },
+    "recalibrateCentrality": "false",
+    "recalibrateMode": "1",
+    "minEntries": "100",
+    "doNotCrashOnNull": "false",
+    "assignCentralityPerCandidate": "false",
+    "centralitySamplingSeed": "137",
+    "binsPercentile": {
+      "values": [
+        "0",
+        "0",
+        "1",
+        "5",
+        "10",
+        "15",
+        "20",
+        "30",
+        "40",
+        "50",
+        "60",
+        "70",
+        "80",
+        "90",
+        "100"
+      ]
+    },
+    "binsPercentileFine": {
+      "values": [
+        "0",
+        "0",
+        "0.001",
+        "0.01",
+        "1",
+        "5",
+        "10",
+        "15",
+        "20",
+        "25",
+        "30",
+        "40",
+        "50",
+        "60",
+        "70",
+        "80",
+        "90",
+        "100"
+      ]
+    },
+    "binsMultiplicity": {
+      "values": [
+        "1000",
+        "0",
+        "5000"
+      ]
+    },
+    "path": "Users/f/fercoles/MCCentrality",
+    "verbose": "false"
+  },
+  "phi-meson-cand-producer": {
+    "processData": "false",
+    "processMCReco": "true",
+    "processMCGen": "false"
+  },
+  "event-selection-producer": {
+    "processData": "false",
+    "processMCReco": "true",
+    "processMCGen": "true",
+    "processDataWPhi": "false",
+    "processMCRecoWPhi": "false",
+    "processMCGenWPhi": "false"
+  },
+  "v0-reduced-cand-producer": {
+    "processData": "false",
+    "processMCReco": "true",
+    "activeV0Types": {
+      "values": []
+    }
+  },
+  "cascade-reduced-cand-producer": {
+    "processData": "false",
+    "processMCReco": "true",
+    "activeCascadeTypes": {
+      "values": []
+    }
+  },
+  "pion-track-producer": {
+    "processData": "false",
+    "processMCReco": "true"
+  },
+  "phi-strange-correlation": {
+    "processPhiAssocSEDataLikeFromProducer": "false",
+    "processPhiAssocSEMCWithPDGFromProducer": "false",
+    "processPhiK0SMEDataLikeFromProducer": "false",
+    "processPhiK0SMEMCWithPDGFromProducer": "false",
+    "processPhiLambdaMEDataLikeFromProducer": "false",
+    "processPhiLambdaMEMCWithPDGFromProducer": "false",
+    "processPhiAntiLambdaMEDataLikeFromProducer": "false",
+    "processPhiAntiLambdaMEMCWithPDGFromProducer": "false",
+    "processPhiXiMEDataLikeFromProducer": "false",
+    "processPhiXiMEMCWithPDGFromProducer": "false",
+    "processPhiOmegaMEDataLikeFromProducer": "false",
+    "processPhiOmegaMEMCWithPDGFromProducer": "false",
+    "processPhiPionMEDataLikeFromProducer": "false",
+    "processPhiPionMEMCWithPDGFromProducer": "false",
+    "processParticleEfficiencyFromProducer": "false",
+    "processMCGenClosureFromProducer": "false",
+    "processPhiAssocSEDataLikeInTask": "false",
+    "processPhiAssocSEMCWithPDGInTask": "true",
+    "processParticleEfficiencyInTask": "true",
+    "processPhiAssocMEDataLikeInTask": "false",
+    "processPhiAssocMEMCWithPDGInTask": "true",
+    "processMCGenClosureInTask": "true"
+  }
+}
