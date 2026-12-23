@@ -1960,8 +1960,8 @@ corrections block was checked*); the keys are in `README.md`. What is left of it
 
 **The π primary fraction from MC (8 December 2026).** `mc_correction_task`, with `"primary_fraction": true` on the π entry
 of `mc_particles` (and its `producer_path`, shared with `nsigma_window`), divides the producer's `h2RecMCDCAxyPrimPi` by the sum of it, `h2RecMCDCAxySecWeakDecayPi` and
-`h2RecMCDCAxySecMaterialPi`, each projected on pT over every DCA_xy bin and merged onto the map's binning before the
-ratio, multiplicity-integrated (the histograms have no multiplicity axis), into `PrimFrac/MultBin/
+`h2RecMCDCAxySecMaterialPi` (`h3…`, with a multiplicity axis, since O2Physics #19402), each projected on pT over every
+DCA_xy and multiplicity bin and merged onto the map's binning before the ratio, multiplicity-integrated, into `PrimFrac/MultBin/
 h1PiPrimaryFraction_<union>`; next to it, at `PrimFrac`, the selection of the producer from the MC record, without
 a window: its TOF rule and its track cuts, DCA, minimum numbers of ITS and TPC clusters, rapidity
 (`TrainConfig::WritePionSelection`; why each cut, and why not the rest, at `AnalysisStructures::PionTrackCuts`).
@@ -1990,8 +1990,18 @@ before, without the cuts, gives a warning and they are not compared (the owner, 
 already produced stay readable; the primary fraction's of 9 December, in the layout it had, stops the run: re-run
 `mc_correction_task`. `mc_correction_task` stamps ε_win^MC and the primary fraction with the producer's part of the
 selection of the pion map, read from the same records: one producer is one device in a record, so the device at
-`producer_path` is only required to be a `pion-track-producer` (`TrainConfig::RequirePionProducersAt`), in
-`data_correction_task` as well.
+`producer_path` is only required to be the one that selected the pions of the pairs (`TrainConfig::PairsWithPionsFrom`),
+in `data_correction_task` as well.
+
+**The pions selected in the correlation task (22 December 2026, O2Physics #19402).** The cuts of the pions are now a
+group, `pionSelectionOpts.*`, in `pion-track-producer` and in `phi-strange-correlation`, which selects them itself when its
+processes `…InTask` are on. The device whose cuts are the pairs' is told by those switches
+(`TrainConfig::PairsPionProducer`), and its histograms are where `producer_path` says, `pi/` of the correlation task in
+that case. There each subwagon has its own cuts and histograms, so `data_correction_task` reads the selection of the
+devices whose pions are at `producer_path`, and not of every correlation device of the train. Not stamped, so not
+compared between the MC and the data: `etaMax` and the K/p and electron rejection (`pidTPCMaxHadrons`,
+`pidTOFMaxHadrons`, `applyElRejection`, `pidRangeTPCEl`), which subwagons can now vary; the rejection was not before
+either.
 
 The Λ needs a feed-down correction that the framework does not have. The histograms it needs were added to
 the O2Physics task in #18061 ("Added necessary histograms for Lambda feeddown"); nothing reads them here yet.

@@ -357,9 +357,9 @@ silently ignored.
 | ↳ `dir_name` | optional | Per particle. Defaults to the lowercased name; override when species share a directory (Λ and anti-Λ). |
 | ↳ `input_mc_file` | optional | Per particle, when species live in different productions. |
 | ↳ `rebinning_pt` | optional | Per particle. Merges counts *before* dividing. |
-| ↳ `producer_path` | required with `nsigma_window` or `primary_fraction` | π only: where the histograms of `pion-track-producer` are in the input, read by both. |
+| ↳ `producer_path` | required with `nsigma_window` or `primary_fraction` | π only: where the histograms of the pions are in the input, read by both: `pion-track-producer/pionTracks/`, or, for a train whose correlation task selects its candidates itself (processes `…InTask`), the `pi/` directory of that task, e.g. `phi-strange-correlation/phiStrangenessCorrelation/pi/`. With the train record, a device that did not select the pions of the pairs stops the run. |
 | ↳ `nsigma_window` | optional | π only: `{"tpc_max", "tof_max"}`. Computes the window efficiency ε_win^MC, the fraction of true pions inside \|nσ_TPC\| < `tpc_max` and \|nσ_TOF\| < `tof_max` where the producer uses the TOF, from the producer's histograms under `producer_path`. Needs the train record, for the producer's TOF rule. |
-| ↳ `primary_fraction` | optional | π only: `true` or `false`. Computes the fraction of primary π among the true ones `pion-track-producer` selects, multiplicity-integrated, from its `h2RecMCDCAxy{PrimPi,SecWeakDecayPi,SecMaterialPi}` under `producer_path`; stamped with the producer's selection (TOF rule; track cuts: DCA, clusters, rapidity) from the train record (unstamped, with a warning, without one). |
+| ↳ `primary_fraction` | optional | π only: `true` or `false`. Computes the fraction of primary π among the true ones the pion producer selects, multiplicity-integrated, from its `h3RecMCDCAxy{PrimPi,SecWeakDecayPi,SecMaterialPi}` (`h2…` before O2Physics #19402) under `producer_path`; stamped with the producer's selection (TOF rule; track cuts: DCA, clusters, rapidity) from the train record (unstamped, with a warning, without one). |
 
 When the input has its train record, the pion map is stamped with the selection it was counted with (the nσ
 window, and the producer's TOF rule and track cuts), which the correlation tasks compare with that of their pairs. The

@@ -312,7 +312,7 @@ struct PionTOFRule {
   }
 };
 
-// The track cuts of pion-track-producer (selectionPion in phiStrangeCorrelator.cxx): what decides which tracks are pions
+// The track cuts of the pion producer (selectPionTrack in phiStrangeSelectionModule.h): what decides which tracks are pions
 // to be counted, before any PID. Each changes the efficiency, and the cuts that tell primaries from secondaries change
 // the fraction of the primary ones:
 //  - the DCA cut, which removes the secondaries: |DCA_xy| < p0 + p1 / pT^p2 (cMaxDCArToPVPion), |DCA_z| below the same
@@ -322,8 +322,9 @@ struct PionTOFRule {
 //    through);
 //  - the clusters, minITSnCls and minTPCnClsFound: a secondary born outside the inner ITS layers has fewer there;
 //  - the rapidity, cfgYAcceptance: the material a pion crosses grows with its angle.
-// Not the pT threshold (cMinPionPtcut), which changes nothing inside a pT bin, nor isGlobalTrackWoDCA, which is not
-// configurable. The TOF requirement, which keeps the tracks matched in the TOF, is the producer's TOF rule.
+// Not the pT threshold (cMinPionPtcut), which changes nothing inside a pT bin, nor etaMax, which at its 0.8 removes
+// no pion with |y| < 0.5 above 0.2 GeV/c (it would below 0.6), nor isGlobalTrackWoDCA, which is not configurable. The
+// TOF requirement, which keeps the tracks matched in the TOF, is the producer's TOF rule.
 struct PionTrackCuts {
   std::array<double, 3> maxDCAxy; // p0, p1, p2
   std::array<double, 3> maxDCAz;
@@ -335,9 +336,11 @@ struct PionTrackCuts {
   bool operator==(const PionTrackCuts&) const = default;
 };
 
-// What pion-track-producer does to the pions it passes on: its TOF rule and track cuts. The window efficiency and the
-// primary fraction (mc_correction_task, from the producer's histograms) are counted with it and without the window of
-// the correlation task, or with one that is not that MC's, so it is compared apart from the window.
+// What the pion producer does to the pions it passes on: its TOF rule and track cuts. The producer is
+// pion-track-producer, or phiStrangeCorrelation itself where it selects them (TrainConfig::PairsPionProducer). The
+// window efficiency and the primary fraction (mc_correction_task, from the producer's histograms) are counted with it
+// and without the window of the correlation task, or with one that is not that MC's, so it is compared apart from the
+// window.
 struct PionProducerSelection {
   PionTOFRule tof;
   // Absent only in a stamp written before 10 December 2026, which did not hold them: compared where both sides have
@@ -367,7 +370,7 @@ struct PionSelection {
 // counted in and the producer's TOF rule.
 struct PionWindowInputs {
   // The axes of h4WithTOF, in the order the producer books them (histos.add of h4RecMCPionTPCTOFnSigma in
-  // phiStrangeCorrelator.cxx); h3NoTOF has the first three as x, y, z. Nothing in the file names them (the axes are
+  // phiStrangeSelectionModule.h); h3NoTOF has the first three as x, y, z. Nothing in the file names them (the axes are
   // axis0..axis3, xaxis..zaxis; the titles are drawing text), so the constructor checks the count and that the two agree.
   // Unscoped: the values are indices, for GetAxis and the bin coordinates of the sparse. The count stays out of it, so
   // that it is no value of Axis.
@@ -424,20 +427,21 @@ struct PionWindowInputs {
   BinningUtils::BinRange DenominatorBins(Axis axis) const { return BinningUtils::AxisBins(h4WithTOF->GetAxis(axis)); }
 };
 
-// The reconstructed true pions of pion-track-producer by origin, for the fraction of the primary ones (DESIGN_NOTES.md
-// section 13, "The π"): (pT, DCA_xy) after its whole selection, the n sigma window of the pairs excepted.
+// The pT spectra of the reconstructed true pions of the pion producer by origin, integrated over multiplicity and DCA_xy,
+// for the fraction of the primary ones (DESIGN_NOTES.md section 13, "The π"): after its whole selection, the n sigma
+// window of the pairs excepted.
 struct PrimaryFractionInputs {
-  PrimaryFractionInputs(std::unique_ptr<TH2> primary_, std::unique_ptr<TH2> weakDecay_, std::unique_ptr<TH2> material_,
+  PrimaryFractionInputs(std::unique_ptr<TH1> primary_, std::unique_ptr<TH1> weakDecay_, std::unique_ptr<TH1> material_,
                         std::string_view errCtx)
     : primary(std::move(primary_)), weakDecay(std::move(weakDecay_)), material(std::move(material_))
   {
-    // Added bin by bin in pT; DCA_xy is integrated whole, so its binning does not matter
-    for (const TH2* h : {weakDecay.get(), material.get()})
+    // Added bin by bin
+    for (const TH1* h : {weakDecay.get(), material.get()})
       BinningUtils::RequireSameAxis(primary->GetXaxis(), h->GetXaxis(), std::format("{} pT", primary->GetName()), std::format("{} pT", h->GetName()),
                                     errCtx);
   }
 
-  std::unique_ptr<TH2> primary, weakDecay, material;
+  std::unique_ptr<TH1> primary, weakDecay, material;
 };
 
 // Structure to hold the loaded MC data in RAM

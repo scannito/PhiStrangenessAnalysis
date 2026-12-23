@@ -70,6 +70,7 @@ struct Device {
   std::string wagonId;
   std::string name;
   const rapidjson::Value* options;
+  bool operator==(const Device&) const = default;
 };
 
 // The species of phiStrangeCorrelation's activeCorrelationTypes, in the framework's names, which are the task's
@@ -435,7 +436,7 @@ inline std::optional<Sourced<bool>> PhiTriggered(const std::vector<Device>& corr
 {
   const auto triggered = [&](const Device& device) {
     const std::string where = Source(device);
-    const double type = JsonConfig::ToNumber(JsonConfig::RequireMember(*device.options, "eventSelectionType", where), "eventSelectionType", where);
+    const double type = JsonConfig::Dpl::RequireNumber(*device.options, "eventSelectionType", where);
     if (type != 0.0 && type != 1.0) {
       throw std::runtime_error(std::format(
         "[FATAL] {}: eventSelectionType is {}, where 0 (every selected event) or 1 (the events with a "
@@ -456,7 +457,7 @@ inline constexpr int kDeltaYvsDeltaPhiMode = 2;
 inline void RequireDeltaYvsDeltaPhi(const Device& device)
 {
   const std::string where = Source(device);
-  const double mode = JsonConfig::ToNumber(JsonConfig::RequireMember(*device.options, "analysisMode", where), "analysisMode", where);
+  const double mode = JsonConfig::Dpl::RequireNumber(*device.options, "analysisMode", where);
   if (mode != kDeltaYvsDeltaPhiMode) {
     throw std::runtime_error(std::format(
       "[FATAL] {}: analysisMode is {}, not {} (DeltaY vs DeltaPhi): the containers read are filled only in that mode.",
@@ -570,14 +571,25 @@ inline std::vector<Device> DevicesOfTask(const std::vector<Record>& records, std
   return devices;
 }
 
-// The TOF rule of 'producer', a pion-track-producer device.
+// What the options of the pion selection of 'producer' are prefixed with: "pionSelectionOpts." since they are a
+// ConfigurableGroup (O2Physics #19402), nothing in the trains before. Told once for the device, by cfgIsTOFChecked, and
+// never option by option: phiStrangeCorrelation has a cfgYAcceptance of its own too, that of the generated particles,
+// which would be taken for the pions' if theirs were missing.
+inline std::string PionCutsPrefix(const Device& producer)
+{
+  return JsonConfig::OptionalMember(*producer.options, "pionSelectionOpts.cfgIsTOFChecked") ? "pionSelectionOpts." : "";
+}
+
+// The TOF rule of 'producer', a device that selects pions (PairsPionProducer).
 inline PionTOFRule ProducerTOFRule(const Device& producer, std::string_view errCtx)
 {
   const rapidjson::Value& options = *producer.options;
   const std::string where = Source(producer);
+  const std::string prefix = PionCutsPrefix(producer);
+  const std::string newKey = prefix + "minPtTOFInPID";
   PionTOFRule rule{};
-  rule.tofRequired = JsonConfig::Dpl::RequireBool(options, "cfgIsTOFChecked", where);
-  const rapidjson::Value* newRule = JsonConfig::OptionalMember(options, "minPtTOFInPID");
+  rule.tofRequired = JsonConfig::Dpl::RequireBool(options, prefix + "cfgIsTOFChecked", where);
+  const rapidjson::Value* newRule = JsonConfig::OptionalMember(options, newKey.c_str());
   const rapidjson::Value* oldRule = JsonConfig::OptionalMember(options, "tofPIDThreshold");
   if (!newRule == !oldRule) {
     throw std::runtime_error(std::format(
@@ -586,17 +598,20 @@ inline PionTOFRule ProducerTOFRule(const Device& producer, std::string_view errC
       errCtx, where, newRule ? "both" : "neither"));
   }
   rule.tofInPID = newRule ? TOFInPID::FromMinPt : TOFInPID::WhereverPresent;
-  rule.minPtTOF = JsonConfig::ToNumber(newRule ? *newRule : *oldRule, newRule ? "minPtTOFInPID" : "tofPIDThreshold", where);
+  rule.minPtTOF = JsonConfig::ToNumber(newRule ? *newRule : *oldRule, newRule ? newKey : "tofPIDThreshold", where);
   return rule;
 }
 
-// The track cuts of 'producer', a pion-track-producer device: the options selectionPion reads, the DCA_z ones by
-// cfgIsDCAzParameterized. A parameterisation of other than three numbers stops the run: selectionPion reads at(0..2).
+// The track cuts of 'producer', a device that selects pions (PairsPionProducer): the options its selection reads, the
+// DCA_z ones by cfgIsDCAzParameterized. A parameterisation of other than three numbers stops the run: the selection reads
+// at(0..2).
 inline PionTrackCuts ProducerTrackCuts(const Device& producer)
 {
   const rapidjson::Value& options = *producer.options;
   const std::string where = Source(producer);
-  auto parameters = [&](const char* key) {
+  const std::string prefix = PionCutsPrefix(producer);
+  auto parameters = [&](const char* cut) {
+    const std::string key = prefix + cut;
     const std::vector<double> values = JsonConfig::Dpl::RequireNumbers(options, key, where);
     if (values.size() != 3) {
       throw std::runtime_error(std::format("[FATAL] {}: '{}' has {} values, where the producer reads p0 + p1 / pT^p2 from three.",
@@ -605,24 +620,37 @@ inline PionTrackCuts ProducerTrackCuts(const Device& producer)
     // p1 = 0 is the constant p0, whatever p2 says: held as {p0, 0, 0}, as cMaxDCAzToPVcut is
     return std::array<double, 3>{values[0], values[1], values[1] == 0.0 ? 0.0 : values[2]};
   };
-  auto number = [&](const char* key) { return JsonConfig::ToNumber(JsonConfig::RequireMember(options, key, where), key, where); };
-  const std::array<double, 3> maxDCAz = JsonConfig::Dpl::RequireBool(options, "cfgIsDCAzParameterized", where)
+  auto number = [&](const char* cut) { return JsonConfig::Dpl::RequireNumber(options, prefix + cut, where); };
+  const std::array<double, 3> maxDCAz = JsonConfig::Dpl::RequireBool(options, prefix + "cfgIsDCAzParameterized", where)
                                           ? parameters("cMaxDCAzToPVPion")
                                           : std::array<double, 3>{number("cMaxDCAzToPVcut"), 0.0, 0.0};
   return {parameters("cMaxDCArToPVPion"), maxDCAz, static_cast<int>(number("minITSnCls")), static_cast<int>(number("minTPCnClsFound")),
           number("cfgYAcceptance")};
 }
 
-// What 'producer', a pion-track-producer device, does to the pions: its TOF rule and track cuts.
+// What 'producer', a device that selects pions (PairsPionProducer), does to them: its TOF rule and track cuts.
 inline PionProducerSelection ProducerSelection(const Device& producer, std::string_view errCtx)
 {
   return {ProducerTOFRule(producer, errCtx), ProducerTrackCuts(producer)};
 }
 
-// The pion producer of the pairs 'correlation', a phiStrangeCorrelation device, counted: the pion-track-producer of its
-// train.
+// Whether 'correlation', a phiStrangeCorrelation device, selected its candidates itself: one of its processes ...InTask is
+// on (O2Physics #19402). It stops at its init with one of those and one reading the producers' tables, so one is enough
+// to tell; a train before has none.
+inline bool SelectsInTask(const Device& correlation)
+{
+  return std::ranges::any_of(correlation.options->GetObject(), [&](const auto& option) {
+    const std::string_view name = option.name.GetString();
+    return name.starts_with("process") && name.ends_with("InTask") && JsonConfig::Dpl::ToBool(option.value, name, Source(correlation));
+  });
+}
+
+// The device that selected the pions of the pairs 'correlation', a phiStrangeCorrelation device, counted: itself, where
+// it selects its candidates (SelectsInTask), or the pion-track-producer of its train.
 inline Device PairsPionProducer(const Device& correlation, std::string_view errCtx)
 {
+  if (SelectsInTask(correlation))
+    return correlation;
   return Detail::FindInAnyWagon(*correlation.record, kPionProducer, Source(correlation), errCtx);
 }
 
@@ -637,8 +665,8 @@ inline PionSelection OnlinePionSelection(const Device& correlation, std::string_
   PionSelection selection{std::nullopt, ProducerSelection(PairsPionProducer(correlation, errCtx), errCtx)};
   if (JsonConfig::Dpl::RequireBool(options, "selectPionInSigRegion", where)) {
     selection.window = PionNSigmaWindow{
-      JsonConfig::ToNumber(JsonConfig::RequireMember(options, "pidTPCMax", where), "pidTPCMax", where),
-      JsonConfig::ToNumber(JsonConfig::RequireMember(options, "pidTOFMax", where), "pidTOFMax", where)};
+      JsonConfig::Dpl::RequireNumber(options, "pidTPCMax", where),
+      JsonConfig::Dpl::RequireNumber(options, "pidTOFMax", where)};
   }
   return selection;
 }
@@ -721,16 +749,30 @@ inline std::string DescribePionSelection(const PionSelection& selection)
   return std::format("{}; {}", DescribeWindowOrNone(selection.window), DescribeProducerSelection(selection.producer));
 }
 
-// That the devices at 'producerPath' (a path of the input, so the device of that name, or of that wagon) in every record
-// (Devices) are pion-track-producers: a device there that is not one stops the run, since its histograms are not the
-// pions'. Its selection is that of the pairs' producer (PairsPionProducer) in the same records: one producer is one
-// device in a record (Detail::FindInAnyWagon), so it needs no reading of its own.
-inline void RequirePionProducersAt(const std::vector<Record>& records, std::string_view producerPath, std::string_view errCtx)
+// The devices among 'correlations' whose pions were selected by the device at 'producerPath' (a path of the input, so the
+// device of that name, or of that wagon), in every record (Devices): the histograms there are of the pions of their pairs,
+// and of no others. With pion-track-producer they are all of them; a device that selects its own pions (PairsPionProducer)
+// has its own histograms, so a subwagon that varies the pion cuts is apart from the nominal one. A record with none stops
+// the run: the histograms are of other pions than the pairs', or of none.
+inline std::vector<Device> PairsWithPionsFrom(const std::vector<Record>& records, std::string_view producerPath,
+                                              const std::vector<Device>& correlations, std::string_view errCtx)
 {
-  for (const Device& device : Devices(records, producerPath, errCtx)) {
-    if (device.name != kPionProducer)
-      throw std::runtime_error(std::format("[FATAL] {}: '{}' names {}, not {}.", errCtx, producerPath, Source(device), kPionProducer));
+  std::vector<Device> pairs;
+  for (const Device& producer : Devices(records, producerPath, errCtx)) {
+    const std::size_t found = pairs.size();
+    std::ranges::copy_if(correlations, std::back_inserter(pairs),
+                         [&](const Device& correlation) { return PairsPionProducer(correlation, errCtx) == producer; });
+    if (pairs.size() == found) {
+      std::set<std::string> selectedBy;
+      for (const Device& correlation : correlations) {
+        if (correlation.record == producer.record)
+          selectedBy.insert(PairsPionProducer(correlation, errCtx).name);
+      }
+      throw std::runtime_error(std::format("[FATAL] {}: '{}' names {}, which did not select the pions of the pairs. Selected by: {}.",
+                                           errCtx, producerPath, Source(producer), Names(selectedBy)));
+    }
   }
+  return pairs;
 }
 
 // The selection of the pion counted by every device, the same for all of them (SameOnAllDevices); empty without devices

@@ -446,7 +446,7 @@ class DataCorrectionTask : public IAnalysisTask
 
   // 'pion_window': the pion as the pairs count it, its purity and its window efficiency ε_win from fits of the data
   // (DESIGN_NOTES.md section 13, "The ε_win design"). The window and the producer's TOF rule are the pairs', read from
-  // the train record of the input; three purities are fitted, built here from pion-track-producer's histograms of the
+  // the train record of the input; three purities are fitted, built here from the pion producer's histograms of the
   // pions with TOF (mult, pT, nσ_TPC, nσ_TOF) and without (mult, pT, nσ_TPC):
   //  - pi_tpc, nσ_TPC of every pion, with TOF or without, the TOF axis whole: the population of h3PionTPCnSigma, so the
   //    overrides of a pi_tpc section written for it hold. Below the threshold, the pions as counted;
@@ -464,10 +464,12 @@ class DataCorrectionTask : public IAnalysisTask
     // Where the producer's histograms are: O2Physics paths, so declared (CLAUDE.md, Configuration).
     const std::string producerPath = JsonConfig::RequireString(node, "producer_path", ctx);
 
-    // The selection of the pairs, the same for every correlation device of the train (SameOnAllDevices): ε_win is the
-    // efficiency of their window, and is stamped with it for the correlation tasks to compare with theirs.
-    provenance[TrainConfig::ProvenanceKey("pion_window")] = TrainConfig::Describe(devices);
-    std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> selection = TrainConfig::OnlinePionSelection(devices, ctx);
+    // The selection of the pairs whose pions these histograms hold, the same for every correlation device that counted them
+    // (SameOnAllDevices): ε_win is the efficiency of their window, and is stamped with it for the correlation tasks to
+    // compare with theirs.
+    const std::vector<TrainConfig::Device> pairs = TrainConfig::PairsWithPionsFrom(records, producerPath, devices, ctx);
+    provenance[TrainConfig::ProvenanceKey("pion_window")] = TrainConfig::Describe(pairs);
+    std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> selection = TrainConfig::OnlinePionSelection(pairs, ctx);
     if (!selection) {
       throw std::runtime_error(std::format(
         "[FATAL] {}: the window efficiency is that of the window the pairs were counted in, "
@@ -491,9 +493,6 @@ class DataCorrectionTask : public IAnalysisTask
         "the PID from one threshold (cfgIsTOFChecked on, minPtTOFInPID): {} ({}).",
         ctx, TrainConfig::DescribeTOFRule(rule), selection->source));
     }
-    // The selection of the producer at producer_path is that of the pairs, read from the same records, as in
-    // mc_correction_task.
-    TrainConfig::RequirePionProducersAt(records, producerPath, ctx);
     Logger::Info("{}: Window efficiency of the pion for the pairs counted with: {} ({}).", GetName(),
                  TrainConfig::DescribePionSelection(selection->value), selection->source);
 

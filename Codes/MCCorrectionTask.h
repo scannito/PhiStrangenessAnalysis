@@ -203,11 +203,11 @@ class MCCorrectionTask : public IAnalysisTask
       multBinning = globalCfgs.ResolveMultBinning(data.h3MCGen->GetXaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
       globalCfgs.ResolvePtBinning(name, data.h3MCGen->GetYaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
 
-      // The producer whose histograms ε_win^MC and the primary fraction are counted from is the pion map's, in the same
-      // records: its selection, stamped next to both for the correlation tasks to compare with their pairs', is that of
-      // the map (TrainConfig::RequirePionProducersAt).
+      // The producer whose histograms ε_win^MC and the primary fraction are counted from must be the pion map's, in the
+      // same records: its selection, stamped next to both for the correlation tasks to compare with their pairs', is that
+      // of the map. Called for the check: a map is of one device per record.
       if (producerPath)
-        TrainConfig::RequirePionProducersAt(input.records, *producerPath, std::format("{}.producer_path", ctx));
+        TrainConfig::PairsWithPionsFrom(input.records, *producerPath, input.devices, std::format("{}.producer_path", ctx));
 
       // The window efficiency ε_win^MC (DESIGN_NOTES.md section 13, "The ε_win design"), from the producer's histograms
       // of the same input. Its window is declared here and not read from the MC wagon, whose pidTPCMax and pidTOFMax act
@@ -237,8 +237,27 @@ class MCCorrectionTask : public IAnalysisTask
       // The primary fraction (DESIGN_NOTES.md section 13, "The π"), from the producer's histograms of the true pions by
       // origin, in the same input. It holds for the selection of that producer; without a record it is written unstamped.
       if (primaryFraction) {
+        // The pT spectrum of the pions of one origin, over the other axes whole, under- and overflow in. DCA_xy: the pions
+        // have passed the cut, and the axis is the producer's QA range, not a selection. Multiplicity: every event the
+        // producer selects, as in the histograms before O2Physics #19402, h2 of (pT, DCA_xy), now h3 of (multiplicity, pT,
+        // DCA_xy). Both in one file is a sum of trains from before and after: each holds its part only.
         auto read = [&](const char* origin) {
-          return RootIO::GetUniqueOrThrow<TH2F>(input.file.get(), std::format("{}h2RecMCDCAxy{}Pi", *producerPath, origin), GetName());
+          const std::string h2Path = std::format("{}h2RecMCDCAxy{}Pi", *producerPath, origin);
+          const std::string h3Path = std::format("{}h3RecMCDCAxy{}Pi", *producerPath, origin);
+          const auto h2 = RootIO::TryGetUnique<TH2F>(input.file.get(), h2Path, GetName());
+          const auto h3 = h2 ? RootIO::TryGetUnique<TH3F>(input.file.get(), h3Path, GetName())
+                             : RootIO::GetUniqueOrThrow<TH3F>(input.file.get(), h3Path, GetName());
+          if (h2 && h3) {
+            throw std::runtime_error(std::format(
+              "[FATAL] {}: '{}' has both '{}' and '{}': it sums trains from before and after O2Physics #19402, and each "
+              "histogram holds its part only. Sum trains of one kind.",
+              ctx, particleInputFile, h2Path, h3Path));
+          }
+          const std::string h1Name = std::format("h1RecMC{}Pi", origin);
+          std::unique_ptr<TH1> h1Pt(h2 ? h2->ProjectionX(h1Name.c_str(), 0, h2->GetNbinsY() + 1, "e")
+                                       : h3->ProjectionY(h1Name.c_str(), 0, h3->GetNbinsX() + 1, 0, h3->GetNbinsZ() + 1, "e"));
+          h1Pt->SetDirectory(0);
+          return h1Pt;
         };
         data.primaryFraction.emplace(read("Prim"), read("SecWeakDecay"), read("SecMaterial"), GetName());
         if (!pionSelection) {

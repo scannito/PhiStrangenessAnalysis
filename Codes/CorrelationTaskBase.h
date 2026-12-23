@@ -484,7 +484,7 @@ class CorrelationTaskBase : public IAnalysisTask
     }
     RequirePairsSelection(*stamp, PionFacts::All, what, from.where, writer,
                           purityFile ? std::format("Run {} on the production of the pairs, whose train record gives the window.", writer)
-                                     : std::format("Set 'nsigma_window' of {} to the window of the pairs, on an MC whose pion-track-producer ran like that of the data.", writer));
+                                     : std::format("Set 'nsigma_window' of {} to the window of the pairs, on an MC whose pions were selected like those of the data.", writer));
     from.pionSelectionCompared = true;
   }
 
@@ -1200,7 +1200,7 @@ class CorrelationTaskBase : public IAnalysisTask
       }
       RequireWindowCorrectedOnce(mapSelection->window, std::format("the pion map of the {} was counted with", mapFile.where), pi.windowEfficiency.has_value());
       RequirePairsSelection(*mapSelection, PionFacts::Producer, "pion map", mapFile.where, WriterOf(mapFileKind),
-                            "Re-run mc_correction_task on an MC production whose pion-track-producer ran like that of the data "
+                            "Re-run mc_correction_task on an MC production whose pions were selected like those of the data "
                             "(DESIGN_NOTES.md section 13, \"The π\").");
     }
   }
@@ -1227,7 +1227,7 @@ class CorrelationTaskBase : public IAnalysisTask
       return;
     }
     RequirePairsSelection(*stamped, PionFacts::Producer, "primary fraction", mapFile.where, WriterOf(file),
-                          std::format("Re-run {} on a production whose pion-track-producer selected the tracks like that of the pairs.", WriterOf(file)));
+                          std::format("Re-run {} on a production whose pions were selected like those of the pairs.", WriterOf(file)));
   }
 
   // -------------------------------------------------------------------------

@@ -604,19 +604,24 @@ inline std::set<std::string> RequireSelected(const rapidjson::Value& node, std::
   throw std::runtime_error(std::format("[FATAL] {}: '{}' missing, in either form (a list of names, or {}._M_elems[i]).", errCtx, key, key));
 }
 
+// A number as DPL writes it, or a string holding one.
+inline double RequireNumber(const rapidjson::Value& node, std::string_view key, std::string_view errCtx)
+{
+  const std::string name(key);
+  return ToNumber(RequireMember(node, name.c_str(), errCtx), key, errCtx);
+}
+
 // A std::pair of numbers as DPL writes it: key.first and key.second, each a number or a string holding one.
 inline std::pair<double, double> RequirePair(const rapidjson::Value& node, std::string_view key, std::string_view errCtx)
 {
-  const std::string first = std::format("{}.first", key);
-  const std::string second = std::format("{}.second", key);
-  return {ToNumber(RequireMember(node, first.c_str(), errCtx), first, errCtx),
-          ToNumber(RequireMember(node, second.c_str(), errCtx), second, errCtx)};
+  return {RequireNumber(node, std::format("{}.first", key), errCtx), RequireNumber(node, std::format("{}.second", key), errCtx)};
 }
 
 // A std::vector of numbers as DPL writes it, {"values": [...]}, each a number or a string holding one.
-inline std::vector<double> RequireNumbers(const rapidjson::Value& node, const char* key, std::string_view errCtx)
+inline std::vector<double> RequireNumbers(const rapidjson::Value& node, std::string_view key, std::string_view errCtx)
 {
-  return ReadNumberArray(RequireArray(RequireObject(node, key, errCtx), "values", errCtx), std::format("{}.values", key), errCtx);
+  const std::string name(key);
+  return ReadNumberArray(RequireArray(RequireObject(node, name.c_str(), errCtx), "values", errCtx), std::format("{}.values", key), errCtx);
 }
 } // namespace Dpl
 

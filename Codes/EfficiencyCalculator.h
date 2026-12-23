@@ -504,27 +504,21 @@ class EfficiencyCalculator
     return ratio;
   }
 
-  // The fraction of the primary pions among the true ones pion-track-producer selects, multiplicity-integrated (its
-  // histograms have no multiplicity axis), named after the union of the classes, at the pT binning of the efficiency
+  // The fraction of the primary pions among the true ones the pion producer selects, multiplicity-integrated
+  // (PrimaryFractionInputs), named after the union of the classes, at the pT binning of the efficiency
   // (AnalysisPtBinning): primary over primary + secondary from weak decay + secondary from material, the counts merged
-  // before they are divided. Each over every DCA_xy bin, its under- and overflow in: the pions have passed the DCA cut,
-  // and the axis is the producer's QA range, not a selection. A pT bin with no pion gives 0, which the consumer treats as
-  // any map bin that is not positive (on_invalid_correction_bin).
+  // before they are divided. A pT bin with no pion gives 0, which the consumer treats as any map bin that is not positive
+  // (on_invalid_correction_bin).
   static std::unique_ptr<TH1> ComputePrimaryFraction(const AnalysisStructures::LoadedMC& data, std::span<const double> multBinning)
   {
     const AnalysisStructures::PrimaryFractionInputs& in = *data.primaryFraction;
     const std::string multTag = IONames::MultUnionTag(multBinning);
     const std::vector<double> ptBinning = AnalysisPtBinning(data);
     const std::string ctx = std::format("EfficiencyCalculator: {} primary fraction {}", data.name, multTag);
-    auto projected = [&](const TH2* h, const char* what) {
-      std::unique_ptr<TH1> p(h->ProjectionX(std::format("h{}PrimFrac{}_{}", data.name, what, multTag).c_str(), 0, h->GetNbinsY() + 1, "e"));
-      p->SetDirectory(0);
-      return p;
-    };
-    std::unique_ptr<TH1> hPrimary = projected(in.primary.get(), "Primary");
-    std::unique_ptr<TH1> hAll = projected(in.primary.get(), "All");
-    hAll->Add(projected(in.weakDecay.get(), "WeakDecay").get());
-    hAll->Add(projected(in.material.get(), "Material").get());
+    std::unique_ptr<TH1> hPrimary = HistogramUtils::CloneDetached(in.primary.get(), std::format("h{}PrimFracPrimary_{}", data.name, multTag));
+    std::unique_ptr<TH1> hAll = HistogramUtils::CloneDetached(in.primary.get(), std::format("h{}PrimFracAll_{}", data.name, multTag));
+    hAll->Add(in.weakDecay.get());
+    hAll->Add(in.material.get());
 
     hPrimary = HistogramUtils::RebinToTargetBinning(std::move(hPrimary), ptBinning, ctx);
     hAll = HistogramUtils::RebinToTargetBinning(std::move(hAll), ptBinning, ctx);
