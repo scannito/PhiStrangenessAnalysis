@@ -21,7 +21,6 @@
 // exists means O2Physics renamed it: it stops the run, since a guess would be the silent failure this file is for.
 
 #include "AnalysisStructures.h"
-#include "IONames.h"
 #include "JsonConfigHelpers.h"
 #include "Logger.h"
 #include "RootIOHelpers.h"
@@ -543,6 +542,7 @@ inline std::optional<Sourced<PhiMassWindows>> OnlinePhiMassWindows(const std::ve
 
 using AnalysisStructures::PionNSigmaWindow;
 using AnalysisStructures::PionProducerSelection;
+using AnalysisStructures::PionRejection;
 using AnalysisStructures::PionSelection;
 using AnalysisStructures::PionTOFRule;
 using AnalysisStructures::PionTrackCuts;
@@ -580,58 +580,69 @@ inline std::string PionCutsPrefix(const Device& producer)
   return JsonConfig::OptionalMember(*producer.options, "pionSelectionOpts.cfgIsTOFChecked") ? "pionSelectionOpts." : "";
 }
 
-// The TOF rule of 'producer', a device that selects pions (PairsPionProducer).
-inline PionTOFRule ProducerTOFRule(const Device& producer, std::string_view errCtx)
+// The options of the pion selection of 'producer', a device that selects pions (PairsPionProducer), by their names without
+// the prefix.
+struct PionOptions {
+  const Device& producer;
+  std::string where{Source(producer)};
+  std::string prefix{PionCutsPrefix(producer)};
+
+  bool Has(std::string_view name) const { return JsonConfig::OptionalMember(*producer.options, Key(name).c_str()) != nullptr; }
+  bool Flag(std::string_view name) const { return JsonConfig::Dpl::RequireBool(*producer.options, Key(name), where); }
+  double Number(std::string_view name) const { return JsonConfig::Dpl::RequireNumber(*producer.options, Key(name), where); }
+  std::string Key(std::string_view name) const { return std::format("{}{}", prefix, name); }
+};
+
+inline PionTOFRule ProducerTOFRule(const PionOptions& options, std::string_view errCtx)
 {
-  const rapidjson::Value& options = *producer.options;
-  const std::string where = Source(producer);
-  const std::string prefix = PionCutsPrefix(producer);
-  const std::string newKey = prefix + "minPtTOFInPID";
   PionTOFRule rule{};
-  rule.tofRequired = JsonConfig::Dpl::RequireBool(options, prefix + "cfgIsTOFChecked", where);
-  const rapidjson::Value* newRule = JsonConfig::OptionalMember(options, newKey.c_str());
-  const rapidjson::Value* oldRule = JsonConfig::OptionalMember(options, "tofPIDThreshold");
-  if (!newRule == !oldRule) {
+  rule.tofRequired = options.Flag("cfgIsTOFChecked");
+  const bool newRule = options.Has("minPtTOFInPID");
+  const bool oldRule = options.Has("tofPIDThreshold");
+  if (newRule == oldRule) {
     throw std::runtime_error(std::format(
       "[FATAL] {}: {} has {} of minPtTOFInPID and tofPIDThreshold, where one is "
       "expected: O2Physics changed the option again, or the record is broken.",
-      errCtx, where, newRule ? "both" : "neither"));
+      errCtx, options.where, newRule ? "both" : "neither"));
   }
   rule.tofInPID = newRule ? TOFInPID::FromMinPt : TOFInPID::WhereverPresent;
-  rule.minPtTOF = JsonConfig::ToNumber(newRule ? *newRule : *oldRule, newRule ? newKey : "tofPIDThreshold", where);
+  rule.minPtTOF = options.Number(newRule ? "minPtTOFInPID" : "tofPIDThreshold");
   return rule;
 }
 
-// The track cuts of 'producer', a device that selects pions (PairsPionProducer): the options its selection reads, the
-// DCA_z ones by cfgIsDCAzParameterized. A parameterisation of other than three numbers stops the run: the selection reads
-// at(0..2).
-inline PionTrackCuts ProducerTrackCuts(const Device& producer)
+// The options the selection reads, the DCA_z ones by cfgIsDCAzParameterized. A parameterisation of other than three
+// numbers stops the run: the selection reads at(0..2).
+inline PionTrackCuts ProducerTrackCuts(const PionOptions& options)
 {
-  const rapidjson::Value& options = *producer.options;
-  const std::string where = Source(producer);
-  const std::string prefix = PionCutsPrefix(producer);
   auto parameters = [&](const char* cut) {
-    const std::string key = prefix + cut;
-    const std::vector<double> values = JsonConfig::Dpl::RequireNumbers(options, key, where);
+    const std::vector<double> values = JsonConfig::Dpl::RequireNumbers(*options.producer.options, options.Key(cut), options.where);
     if (values.size() != 3) {
       throw std::runtime_error(std::format("[FATAL] {}: '{}' has {} values, where the producer reads p0 + p1 / pT^p2 from three.",
-                                           where, key, values.size()));
+                                           options.where, options.Key(cut), values.size()));
     }
     // p1 = 0 is the constant p0, whatever p2 says: held as {p0, 0, 0}, as cMaxDCAzToPVcut is
     return std::array<double, 3>{values[0], values[1], values[1] == 0.0 ? 0.0 : values[2]};
   };
-  auto number = [&](const char* cut) { return JsonConfig::Dpl::RequireNumber(options, prefix + cut, where); };
-  const std::array<double, 3> maxDCAz = JsonConfig::Dpl::RequireBool(options, prefix + "cfgIsDCAzParameterized", where)
-                                          ? parameters("cMaxDCAzToPVPion")
-                                          : std::array<double, 3>{number("cMaxDCAzToPVcut"), 0.0, 0.0};
-  return {parameters("cMaxDCArToPVPion"), maxDCAz, static_cast<int>(number("minITSnCls")), static_cast<int>(number("minTPCnClsFound")),
-          number("cfgYAcceptance")};
+  const std::array<double, 3> maxDCAz = options.Flag("cfgIsDCAzParameterized") ? parameters("cMaxDCAzToPVPion")
+                                                                               : std::array<double, 3>{options.Number("cMaxDCAzToPVcut"), 0.0, 0.0};
+  return {parameters("cMaxDCArToPVPion"), maxDCAz, static_cast<int>(options.Number("minITSnCls")),
+          static_cast<int>(options.Number("minTPCnClsFound")), options.Number("cfgYAcceptance"), options.Number("cMinPionPtcut"),
+          options.prefix.empty() ? std::nullopt : std::optional(options.Number("etaMax"))}; // none before O2Physics #19402
 }
 
-// What 'producer', a device that selects pions (PairsPionProducer), does to them: its TOF rule and track cuts.
+inline PionRejection ProducerRejection(const PionOptions& options)
+{
+  PionRejection rejection{{options.Number("pidTPCMaxHadrons"), options.Number("pidTOFMaxHadrons")}, std::nullopt};
+  if (options.Flag("applyElRejection"))
+    rejection.electronTPC = RequireWindow(options.producer, options.Key("pidRangeTPCEl"));
+  return rejection;
+}
+
+// What 'producer', a device that selects pions (PairsPionProducer), does to them.
 inline PionProducerSelection ProducerSelection(const Device& producer, std::string_view errCtx)
 {
-  return {ProducerTOFRule(producer, errCtx), ProducerTrackCuts(producer)};
+  const PionOptions options{producer};
+  return {ProducerTOFRule(options, errCtx), ProducerTrackCuts(options), ProducerRejection(options)};
 }
 
 // Whether 'correlation', a phiStrangeCorrelation device, selected its candidates itself: one of its processes ...InTask is
@@ -726,21 +737,33 @@ inline std::string DescribeWindowOrNone(const std::optional<PionNSigmaWindow>& w
 }
 
 // For the messages: "|DCA_xy| < 0.004000000189989805 + 0.013000000268220901 / pT^1 cm, |DCA_z| < 2 cm, at least 4 ITS
-// and 70 TPC clusters, |y| < 0.5": the values as the record writes them, the floats of the options at full precision,
+// and 70 TPC clusters, |y| < 0.5, pT > 0.2 GeV/c, |η| < 0.8 (removes no pion)": the values as the record writes them, the floats of the options at full precision,
 // which is what shows two selections apart.
 inline std::string DescribeTrackCuts(const PionTrackCuts& cuts)
 {
   auto form = [](const std::array<double, 3>& p) { return p[1] == 0.0 ? std::format("{}", p[0]) : std::format("{} + {} / pT^{}", p[0], p[1], p[2]); };
-  return std::format("|DCA_xy| < {} cm, |DCA_z| < {} cm, at least {} ITS and {} TPC clusters, |y| < {}", form(cuts.maxDCAxy),
-                     form(cuts.maxDCAz), cuts.minITSnCls, cuts.minTPCnClsFound, cuts.maxRapidity);
+  const std::string pt = cuts.minPt ? std::format("pT > {} GeV/c", *cuts.minPt) : "pT threshold not stamped";
+  const std::string eta = cuts.maxEta ? std::format("|η| < {}{}", *cuts.maxEta, cuts.EffectiveMaxEta() ? "" : " (removes no pion)") : "no |η| cut";
+  return std::format("|DCA_xy| < {} cm, |DCA_z| < {} cm, at least {} ITS and {} TPC clusters, |y| < {}, {}, {}", form(cuts.maxDCAxy),
+                     form(cuts.maxDCAz), cuts.minITSnCls, cuts.minTPCnClsFound, cuts.maxRapidity, pt, eta);
+}
+
+// For the messages: "K and p rejected in |nσ_TPC| < 3, |nσ_TOF| < 3 where the TOF is used; no electron rejection".
+inline std::string DescribeRejection(const PionRejection& rejection)
+{
+  return std::format("K and p rejected in {}; {}", DescribeWindow(rejection.hadrons),
+                     rejection.electronTPC ? std::format("tracks with the electron's nσ_TPC in {} rejected, if within {} of no hadron",
+                                                         AnalysisStructures::DescribeRange(*rejection.electronTPC), rejection.hadrons.tpcMax)
+                                           : std::string("no electron rejection"));
 }
 
 // For the messages, the producer's part: "TOF required from 0.5 GeV/c; the TOF in the PID from 0.5 GeV/c
-// (minPtTOFInPID); |DCA_xy| < ...".
+// (minPtTOFInPID); |DCA_xy| < ...; K and p rejected in ...".
 inline std::string DescribeProducerSelection(const PionProducerSelection& producer)
 {
-  return std::format("{}; {}", DescribeTOFRule(producer.tof),
-                     producer.cuts ? DescribeTrackCuts(*producer.cuts) : std::string("track cuts not stamped"));
+  return std::format("{}; {}; {}", DescribeTOFRule(producer.tof),
+                     producer.cuts ? DescribeTrackCuts(*producer.cuts) : std::string("track cuts not stamped"),
+                     producer.rejection ? DescribeRejection(*producer.rejection) : std::string("rejection of the other species not stamped"));
 }
 
 // For the messages: "n sigma window |nσ_TPC| < 3, ...; TOF required from 0.5 GeV/c; ...".
@@ -800,6 +823,14 @@ inline const std::string kStampMaxDCAz{"MaxDCAz"};
 inline const std::string kStampMinITSnCls{"MinITSnCls"};
 inline const std::string kStampMinTPCnClsFound{"MinTPCnClsFound"};
 inline const std::string kStampMaxRapidity{"MaxRapidity"};
+// Since 23 December 2026: MinPt, MaxEta where the train has the option, and the rejection of the other species, the
+// electron's range only with it on
+inline const std::string kStampMinPt{"MinPt"};
+inline const std::string kStampMaxEta{"MaxEta"};
+inline const std::string kStampRejectionTPCMax{"RejectionNSigmaTPCMax"};
+inline const std::string kStampRejectionTOFMax{"RejectionNSigmaTOFMax"};
+inline const std::string kStampElectronTPCMin{"ElectronNSigmaTPCMin"};
+inline const std::string kStampElectronTPCMax{"ElectronNSigmaTPCMax"};
 namespace Detail
 {
 inline std::string DCAStampName(const std::string& form, int i) { return std::format("{}P{}", form, i); }
@@ -826,6 +857,18 @@ inline void WritePionSelection(TDirectory* file, const std::vector<std::string>&
     RootIO::WriteParameter(dir, kStampMinITSnCls, producer.cuts->minITSnCls);
     RootIO::WriteParameter(dir, kStampMinTPCnClsFound, producer.cuts->minTPCnClsFound);
     RootIO::WriteParameter(dir, kStampMaxRapidity, producer.cuts->maxRapidity);
+    if (producer.cuts->minPt)
+      RootIO::WriteParameter(dir, kStampMinPt, *producer.cuts->minPt);
+    if (producer.cuts->maxEta)
+      RootIO::WriteParameter(dir, kStampMaxEta, *producer.cuts->maxEta);
+  }
+  if (producer.rejection) {
+    RootIO::WriteParameter(dir, kStampRejectionTPCMax, producer.rejection->hadrons.tpcMax);
+    RootIO::WriteParameter(dir, kStampRejectionTOFMax, producer.rejection->hadrons.tofMax);
+    if (producer.rejection->electronTPC) {
+      RootIO::WriteParameter(dir, kStampElectronTPCMin, producer.rejection->electronTPC->min);
+      RootIO::WriteParameter(dir, kStampElectronTPCMax, producer.rejection->electronTPC->max);
+    }
   }
 }
 
@@ -844,9 +887,9 @@ T RequireFact(TDirectory* dir, const std::string& name, std::string_view where, 
 } // namespace Detail
 
 // The selection WritePionSelection wrote at 'path', or nullopt when there is none: a file from before the stamps, or
-// from an MC input without a train configuration. Without the track cuts when written before them. Facts without
-// NSigmaWindow are a stamp it did not write (the primary fraction's of 9 December 2026), and the run stops. 'where'
-// names the file in the messages, 'writer' the task to re-run.
+// from an MC input without a train configuration. Without the track cuts, or the rejection, when written before them.
+// Facts without NSigmaWindow are a stamp it did not write (the primary fraction's of 9 December 2026), and the run
+// stops. 'where' names the file in the messages, 'writer' the task to re-run.
 inline std::optional<PionSelection> ReadPionSelection(TDirectory* file, const std::vector<std::string>& path, std::string_view where,
                                                       std::string_view writer, std::string_view errCtx)
 {
@@ -878,6 +921,15 @@ inline std::optional<PionSelection> ReadPionSelection(TDirectory* file, const st
     cuts.minITSnCls = Detail::RequireFact<int>(dir, kStampMinITSnCls, where, writer, errCtx);
     cuts.minTPCnClsFound = Detail::RequireFact<int>(dir, kStampMinTPCnClsFound, where, writer, errCtx);
     cuts.maxRapidity = Detail::RequireFact<double>(dir, kStampMaxRapidity, where, writer, errCtx);
+    cuts.maxEta = RootIO::TryReadParameter<double>(dir, kStampMaxEta, where, errCtx);
+    cuts.minPt = cuts.maxEta ? Detail::RequireFact<double>(dir, kStampMinPt, where, writer, errCtx)
+                             : RootIO::TryReadParameter<double>(dir, kStampMinPt, where, errCtx);
+  }
+  if (const std::optional<double> tpcMax = RootIO::TryReadParameter<double>(dir, kStampRejectionTPCMax, where, errCtx)) {
+    PionRejection& rejection = selection.producer.rejection.emplace();
+    rejection.hadrons = {*tpcMax, Detail::RequireFact<double>(dir, kStampRejectionTOFMax, where, writer, errCtx)};
+    if (const std::optional<double> min = RootIO::TryReadParameter<double>(dir, kStampElectronTPCMin, where, errCtx))
+      rejection.electronTPC = AnalysisStructures::Range{*min, Detail::RequireFact<double>(dir, kStampElectronTPCMax, where, writer, errCtx)};
   }
   return selection;
 }

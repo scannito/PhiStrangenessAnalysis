@@ -242,6 +242,17 @@ struct LoadedAssocData {
   std::unique_ptr<THnSparseF> h5DataMESideband;
 };
 
+// An interval of values on an axis, [min, max]: a fit range, a domain, a window, a bin. Named fields and not a std::pair:
+// these are stored and read far from where they were filled, where .first and .second would not say which end.
+// Not BinningUtils::BinRange, which counts bins.
+struct Range {
+  double min{0.0};
+  double max{0.0};
+  // Exact, for TrainConfig::SameOnAllDevices: the windows of the devices are read from the same kind of text by the same
+  // function, so two that are one window are equal bit for bit. Windows from different sources go through SameWindow.
+  bool operator==(const Range&) const = default;
+};
+
 // The pion's n sigma window and pion-track-producer's TOF rule, as a train's options make them (PionSelection,
 // DESIGN_NOTES.md section 13, "The π"). Here and not in TrainConfig because what mc_correction_task loads carries them.
 //
@@ -321,22 +332,54 @@ struct PionTOFRule {
 //    digits a typed value may not, 0.10000000149 against 0.1, and they compare unequal, a stop, not a number let
 //    through);
 //  - the clusters, minITSnCls and minTPCnClsFound: a secondary born outside the inner ITS layers has fewer there;
-//  - the rapidity, cfgYAcceptance: the material a pion crosses grows with its angle.
-// Not the pT threshold (cMinPionPtcut), which changes nothing inside a pT bin, nor etaMax, which at its 0.8 removes
-// no pion with |y| < 0.5 above 0.2 GeV/c (it would below 0.6), nor isGlobalTrackWoDCA, which is not configurable. The
-// TOF requirement, which keeps the tracks matched in the TOF, is the producer's TOF rule.
+//  - the rapidity, cfgYAcceptance: the material a pion crosses grows with its angle;
+//  - the pT threshold, cMinPionPtcut: inside a pT bin it removes part of its pions. On a bin edge it changes nothing,
+//    and a different one is then a stop that was not needed, never a number let through;
+//  - the pseudorapidity, etaMax (since O2Physics #19402), held as the train has it and compared by what it does
+//    (EffectiveMaxEta).
+// Not held: isGlobalTrackWoDCA, whose options are those of the track-selection service (DESIGN_NOTES.md section 13).
+// The TOF requirement, which keeps the tracks matched in the TOF, is the producer's TOF rule.
 struct PionTrackCuts {
   std::array<double, 3> maxDCAxy; // p0, p1, p2
   std::array<double, 3> maxDCAz;
   int minITSnCls;
   int minTPCnClsFound;
   double maxRapidity;
-  // Exact, as PionTOFRule's: every value is read from the DPL text of a record by the same function, or written
-  // from one and read back unchanged.
-  bool operator==(const PionTrackCuts&) const = default;
+  std::optional<double> minPt;  // absent only in a stamp written before 23 December 2026
+  std::optional<double> maxEta; // absent for a train before O2Physics #19402, which had no such option
+
+  // maxEta where it removes pions the rapidity cut keeps, none otherwise. sinh(eta) = sinh(y) m_T / pT, so those have
+  // the largest |eta| at the lowest pT: 0.6 at |y| < 0.5 and pT > 0.2 GeV/c, where a cut at 0.8 equals no option.
+  std::optional<double> EffectiveMaxEta() const
+  {
+    if (!maxEta)
+      return std::nullopt;
+    const double mass = AnalysisConstants::GetMass(IONames::kPionParticle);
+    const double reach = std::asinh(std::sinh(maxRapidity) * std::hypot(minPt.value(), mass) / minPt.value());
+    return *maxEta < reach ? maxEta : std::nullopt;
+  }
+
+  // The same pions kept. The values exactly, as PionTOFRule's: each is read from the DPL text of a record by the same
+  // function, or written from one and read back unchanged. The binding names every field, so that a new one does not
+  // build until it is compared here.
+  bool operator==(const PionTrackCuts& other) const
+  {
+    const auto& [dcaXY, dcaZ, itsNCls, tpcNCls, rapidity, pt, eta] = *this;
+    return dcaXY == other.maxDCAxy && dcaZ == other.maxDCAz && itsNCls == other.minITSnCls && tpcNCls == other.minTPCnClsFound &&
+           rapidity == other.maxRapidity && pt == other.minPt && EffectiveMaxEta() == other.EffectiveMaxEta();
+  }
 };
 
-// What the pion producer does to the pions it passes on: its TOF rule and track cuts. The producer is
+// The other species the pion producer rejects (pidHypothesesRejection in phiStrangeSelectionModule.h), with the pions among
+// them: a track in the n sigma window of the K or of the p, and one in the TPC range of the electron that is within
+// hadrons.tpcMax of no hadron.
+struct PionRejection {
+  PionNSigmaWindow hadrons;                              // around the K and p hypotheses: pidTPCMaxHadrons, pidTOFMaxHadrons
+  std::optional<Range> electronTPC;                      // pidRangeTPCEl, with applyElRejection on
+  bool operator==(const PionRejection&) const = default; // exact, as PionTrackCuts'
+};
+
+// What the pion producer does to the pions it passes on: its TOF rule, track cuts and rejection. The producer is
 // pion-track-producer, or phiStrangeCorrelation itself where it selects them (TrainConfig::PairsPionProducer). The
 // window efficiency and the primary fraction (mc_correction_task, from the producer's histograms) are counted with it
 // and without the window of the correlation task, or with one that is not that MC's, so it is compared apart from the
@@ -347,13 +390,15 @@ struct PionProducerSelection {
   // them, and a warning otherwise (CorrelationTaskBase::RequirePairsSelection), so that the files already produced stay
   // readable. A record always has them.
   std::optional<PionTrackCuts> cuts;
+  std::optional<PionRejection> rejection; // the same, for a stamp written before 23 December 2026
   bool operator==(const PionProducerSelection&) const = default;
 };
 
 // The selection of the associated pion, as the options of a train make it (DESIGN_NOTES.md section 13, "The π"): the
 // n sigma window phiStrangeCorrelation counts it in, and what the producer whose tracks it reads does to them. The
-// facts, not their options: the producer's own pidTPCMax and pidTOFMax are arrays of its K/p rejection, not the
-// window, and the rule is told by the name of the threshold's option (O2Physics renamed it when its meaning changed).
+// facts, not their options: the producer's own pidTPCMax and pidTOFMax, until O2Physics #19402, were arrays no selection
+// read, not the window, and the rule is told by the name of the threshold's option (O2Physics renamed it when its
+// meaning changed).
 // What is counted holds the selection of the device that counted it, so it is stamped next to it
 // (TrainConfig::WritePionSelection) and the correlation tasks compare it with that of their pairs.
 struct PionSelection {
@@ -482,17 +527,6 @@ struct ModelConfig {
   std::string sigModel;
   std::string bkgModel;
   std::map<std::string, MathParam> params; // Uses the unified MathParam
-};
-
-// An interval of values on an axis, [min, max]: a fit range, a domain, a window, a bin. Named fields and not a std::pair:
-// these are stored and read far from where they were filled, where .first and .second would not say which end.
-// Not BinningUtils::BinRange, which counts bins.
-struct Range {
-  double min{0.0};
-  double max{0.0};
-  // Exact, for TrainConfig::SameOnAllDevices: the windows of the devices are read from the same kind of text by the same
-  // function, so two that are one window are equal bit for bit. Windows from different sources go through SameWindow.
-  bool operator==(const Range&) const = default;
 };
 
 // Two windows from different sources (the purity fit's, from a fit configuration parsed by rapidjson with its default

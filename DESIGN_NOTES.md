@@ -1618,7 +1618,7 @@ online signal window (`onlinePhiMassWindows`, already read for this task). Point
   ε_win (section 13, *The ε_win design*). *For the strange species and the φ:* still open, as below. The pairs are counted in the online mass window of the associated species, and the purity describes
   that window; the efficiency maps of `mc_correction_task` come from the default wagon (`mc_base_path`
   `phi-strange-correlation/`), with no window. What was found:
-  - In O2Physics `processParticleEfficiency` passes the reconstructed K0S, Λ, Ξ, Ω through `isAssocValid`, the
+  - In O2Physics `processParticleEfficiency` (`…FromProducer` and `…InTask` since #19402) passes the reconstructed K0S, Λ, Ξ, Ω through `isAssocValid`, the
     function of the pairs: with ΔY-vs-Δφ and `select...InSigRegion` on, `h4...MCReco` is filled only in the window
     (the pions with `selectPionInSigRegion`, in n σ). The generated `h4...MCGen` are never cut.
   - **There is no such option for the trigger.** `h4PhiMCReco` is filled for every reconstructed phi candidate,
@@ -1963,8 +1963,8 @@ of `mc_particles` (and its `producer_path`, shared with `nsigma_window`), divide
 `h2RecMCDCAxySecMaterialPi` (`h3…`, with a multiplicity axis, since O2Physics #19402), each projected on pT over every
 DCA_xy and multiplicity bin and merged onto the map's binning before the ratio, multiplicity-integrated, into `PrimFrac/MultBin/
 h1PiPrimaryFraction_<union>`; next to it, at `PrimFrac`, the selection of the producer from the MC record, without
-a window: its TOF rule and its track cuts, DCA, minimum numbers of ITS and TPC clusters, rapidity
-(`TrainConfig::WritePionSelection`; why each cut, and why not the rest, at `AnalysisStructures::PionTrackCuts`).
+a window (`AnalysisStructures::PionProducerSelection`, `TrainConfig::WritePionSelection`; why each track cut, and why
+not the rest, at `PionTrackCuts`).
 A secondary born outside the inner ITS layers has fewer clusters there, so the cluster cuts change the fraction as the
 DCA cut does. The correlation tasks multiply the π spectrum by it, as by the purity, with
 `corrections.particles.Pi.primary_fraction` (`"source": "mc"`, `"mult": "integrated"`; `"data"` and `"binned"` stop
@@ -1982,8 +1982,9 @@ purity (`PionSelection`) held the n sigma window and the producer's TOF rule onl
 of its own with the track cuts; the map is counted after the whole selection of the producer, so DCA, cluster or
 rapidity cuts that differed between the MC and the data changed the efficiency with no error. Now `PionSelection`
 holds the window and the selection of the producer (`PionProducerSelection`: the TOF rule and the track cuts,
-`PionTrackCuts`), read from the record with the rest, and one stamp and one comparison (`CorrelationTaskBase::RequirePairsSelection`) serve all four: whole for ε_win
-and the purity, the producer's part (TOF rule and cuts) for the map, whose window is compared apart, and for the
+`PionTrackCuts`, and since 23 December the rejection of the other species, below), read from the record with the rest, and
+one stamp and one comparison (`CorrelationTaskBase::RequirePairsSelection`) serve all four: whole for ε_win
+and the purity, the producer's part for the map, whose window is compared apart, and for the
 primary fraction, counted without a window. The primary fraction compares the whole TOF rule, where it compared the
 requirement alone: a stop that may not be needed, never a number let through, as for `minPtTOF`. A stamp written
 before, without the cuts, gives a warning and they are not compared (the owner, 10 December 2026), so that the files
@@ -1998,10 +1999,23 @@ group, `pionSelectionOpts.*`, in `pion-track-producer` and in `phi-strange-corre
 processes `…InTask` are on. The device whose cuts are the pairs' is told by those switches
 (`TrainConfig::PairsPionProducer`), and its histograms are where `producer_path` says, `pi/` of the correlation task in
 that case. There each subwagon has its own cuts and histograms, so `data_correction_task` reads the selection of the
-devices whose pions are at `producer_path`, and not of every correlation device of the train. Not stamped, so not
-compared between the MC and the data: `etaMax` and the K/p and electron rejection (`pidTPCMaxHadrons`,
-`pidTOFMaxHadrons`, `applyElRejection`, `pidRangeTPCEl`), which subwagons can now vary; the rejection was not before
-either.
+devices whose pions are at `producer_path`, and not of every correlation device of the train.
+
+**The η cut and the rejection in the pion selection (23 December 2026).** Subwagons can now vary every cut of the pions, so
+these joined the selection that is stamped and compared between the MC and the data:
+- **The rejection of the other species** (`PionRejection`: `pidTPCMaxHadrons`, `pidTOFMaxHadrons` and, with
+  `applyElRejection` on, `pidRangeTPCEl`), which no check saw before. 3, 3 and off in every train until then. A stamp
+  written before, without it, gives a warning, as for the track cuts.
+- **`etaMax`**, new in #19402 (0.8), a track cut stamped as the train has it and compared by what it does
+  (`PionTrackCuts::EffectiveMaxEta`): at |y| < 0.5 and pT > 0.2 GeV/c the pions have |η| < 0.6 (sinh η = sinh y · m_T/p_T),
+  so 0.8 removes none and equals no option, as in the trains before. Compared by value, it would stop every MC of before
+  against the data of after, with the same pions.
+- **The pT threshold** (`cMinPionPtcut`, 0.2 GeV/c in every train until then), which that needs, and which inside a pT bin
+  removes part of its pions. In a stamp written before it is not known: taken as the pairs', with the same warning.
+
+Not compared: the options of the `track-selection` service (`itsMatching`, `etaMax`, `ptMin`…), which decide
+`isGlobalTrackWoDCA`. They are the same in every train record (23 December 2026), and nothing checks it; the record holds
+them, so they could be compared too.
 
 The Λ needs a feed-down correction that the framework does not have. The histograms it needs were added to
 the O2Physics task in #18061 ("Added necessary histograms for Lambda feeddown"); nothing reads them here yet.

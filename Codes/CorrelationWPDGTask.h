@@ -51,9 +51,9 @@ class CorrelationWPDGTask : public CorrelationTaskBase
       std::format("'{}'", triggerObjectPath),
       inputPath,
       isPureGen
-        ? "It is filled by the O2 process function 'processMCGenClosure' - check it was enabled "
+        ? "It is filled by the O2 process function 'processMCGenClosure' ('...InTask' or '...FromProducer' since #19402) - check it was enabled "
           "in the production this file comes from. Note that 'h3PhiMCGen' is a different "
-          "container, filled by 'processParticleEfficiency', and is empty in a closure production."
+          "container, filled by 'processParticleEfficiency...', and is empty in a closure production."
         : "Check that the production this file comes from actually reconstructed phi candidates.");
 
     // 3. Associated particles, the corrections checked against how the train ran, data loading

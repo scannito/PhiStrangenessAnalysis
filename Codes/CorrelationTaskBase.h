@@ -432,34 +432,38 @@ class CorrelationTaskBase : public IAnalysisTask
     }
   }
 
-  // Which facts of a pion selection a stamp is compared on: all, or the producer's alone, its TOF rule and track cuts
+  // Which facts of a pion selection a stamp is compared on: all, or the producer's alone (PionProducerSelection)
   // (the window of a pion map is RequireWindowCorrectedOnce's, and the primary fraction is counted without it)
   enum class PionFacts { All,
                          Producer };
   // A pion selection stamped next to 'what' in the 'where', against that of the pairs, on 'facts'. Different, the run
   // stops: it describes other pions than the pairs hold, by a few percent and silently ("The π"); 'remedy' says what to
-  // do. Track cuts not stamped (a file written before 10 December 2026): a warning, they are not compared, and re-running
-  // 'writer' stamps them.
+  // do. What is not stamped, in a file written before it was (the track cuts 10 December 2026, their pT threshold and the
+  // rejection of the other species 23 December), is taken as the pairs': a warning, and re-running 'writer' stamps it.
   void RequirePairsSelection(const TrainConfig::PionSelection& stamped, PionFacts facts, std::string_view what, std::string_view where,
                              std::string_view writer, std::string_view remedy) const
   {
     const TrainConfig::PionSelection& pairs = onlinePionSelection->value;
-    TrainConfig::PionProducerSelection known = pairs.producer;
-    if (!stamped.producer.cuts)
-      known.cuts.reset();
+    TrainConfig::PionProducerSelection known = stamped.producer;
+    if (!known.cuts)
+      known.cuts = pairs.producer.cuts;
+    else if (!known.cuts->minPt)
+      known.cuts->minPt = pairs.producer.cuts->minPt;
+    if (!known.rejection)
+      known.rejection = pairs.producer.rejection;
     const bool all = facts == PionFacts::All;
     auto describe = [&](const TrainConfig::PionSelection& selection) {
       return all ? TrainConfig::DescribePionSelection(selection) : TrainConfig::DescribeProducerSelection(selection.producer);
     };
-    if (stamped.producer != known || (all && stamped.window != pairs.window)) {
+    if (known != pairs.producer || (all && stamped.window != pairs.window)) {
       throw std::runtime_error(std::format("[FATAL] {}: the {} of the {} was counted with\n  {}\nand the pairs with\n  {} ({}).\n{}",
                                            GetName(), what, where, describe(stamped), describe(pairs), onlinePionSelection->source, remedy));
     }
-    if (!stamped.producer.cuts) {
+    if (known != stamped.producer) {
       Logger::Warn(
-        "{}: the {} has the selection of the {} stamped without the track cuts (written before 10 December 2026): "
-        "they are not compared with those of the pairs. Re-run {}.",
-        GetName(), where, what, writer);
+        "{}: the selection of the {} of the {} does not hold every cut of the pions: what is not stamped is not compared with that "
+        "of the pairs. Re-run {}. Stamped: {}.",
+        GetName(), what, where, writer, describe(stamped));
     }
     Logger::Info("{}: The {} was counted with the selection of the pairs: {}.", GetName(), what, describe(stamped));
   }
@@ -618,7 +622,7 @@ class CorrelationTaskBase : public IAnalysisTask
   bool Engine2D() const { return use2DEngine && RunsOptimized(); }
 
   // Whether the containers read are ones the train can weight with the efficiency: not those at generator level (the
-  // WPDG task with is_pure_gen, filled by processMCGenClosure without any weight), which nothing online corrects
+  // WPDG task with is_pure_gen, filled by processMCGenClosure... without any weight), which nothing online corrects
   // whatever the train's options, and which no efficiency must correct here either.
   virtual bool ReadsOnlineWeightedContainers() const { return true; }
 
@@ -1051,7 +1055,7 @@ class CorrelationTaskBase : public IAnalysisTask
 
   // The pion map applied online, "corrections": null included: what it holds is told by its CCDB path
   // (TrainConfig::OnlinePionMapWindow), the same on every device read, and must correct the window of the pairs once
-  // with the window efficiency (RequireWindowCorrectedOnce). The selection of its producer (TOF rule and track cuts)
+  // with the window efficiency (RequireWindowCorrectedOnce). The selection of its producer
   // cannot be compared with the pairs': nothing of it reaches the train.
   void CheckOnlinePionWindow(const std::vector<TrainConfig::Device>& devices) const
   {
@@ -1061,7 +1065,7 @@ class CorrelationTaskBase : public IAnalysisTask
     RequireWindowCorrectedOnce(mapWindow.value, std::format("the pion map applied online ({}) holds, as its CCDB path says,", mapWindow.source),
                                corrections && corrections->AppliesWindowEfficiency());
     Logger::Warn(
-      "{}: the selection of the producer (TOF rule and track cuts) of the pion map applied online ({}) is not compared "
+      "{}: the selection of the producer of the pion map applied online ({}) is not compared "
       "with that of the pairs: nothing of it reaches the train.",
       GetName(), mapWindow.source);
   }
@@ -1069,7 +1073,7 @@ class CorrelationTaskBase : public IAnalysisTask
   // The mass window each associated species was kept in online (TrainConfig::OnlineMassWindow), the same for every device
   // read, said in the log; compared with the purity windows by CorrelationTask (DESIGN_NOTES.md section 12). Generator-
   // level containers are filled without isAssocValid, so no window applies to them. The pion has none: its online cut
-  // is in n sigma, after the producer's TOF rule and track cuts (TrainConfig::OnlinePionSelection), read here as well and
+  // is in n sigma, after the producer's selection (TrainConfig::OnlinePionSelection), read here as well and
   // compared with what corrects it (onlinePionSelection). The phi windows too, signal and sideband (TrainConfig::OnlinePhiMassWindows):
   // the same on every device, or the pairs mix two selections, whichever task reads them; compared with the triggers
   // by CorrelationTask.
@@ -1147,7 +1151,7 @@ class CorrelationTaskBase : public IAnalysisTask
   // to it:
   //  - the window efficiency, from the file of its source (mc_correction_task's corrections file, or
   //    data_correction_task's purity file): counted in the window of the pairs, with the selection of their producer
-  //    (TOF rule and track cuts, RequirePairsPionSelection);
+  //    (RequirePairsPionSelection);
   //  - the pion map, from the corrections file: the window corrected once (RequireWindowCorrectedOnce), and the
   //    selection of the pairs' producer. A map with another selection corrects pairs it did not count, by a few percent
   //    and silently ("The π").
