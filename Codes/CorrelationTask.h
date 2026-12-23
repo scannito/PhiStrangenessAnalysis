@@ -82,6 +82,7 @@ class CorrelationTask : public CorrelationTaskBase
     InitAssocParticles(taskConfig);
     InitCorrectionsAndCheckOnline(taskConfig, triggerPhi);
     CheckPhiMassWindows(triggerFile.get(), triggerPath, summaryPath);
+    RequirePairsCuts(triggerFile.get(), {{"Phi", "Phi"}}, std::format("trigger file '{}'", triggerPath), "phi_fit_task", /*ofMC=*/false);
     // Here, before the containers are loaded: it needs only the configuration and the train record, and a block that
     // cannot be right stops before the expensive part. The comparison itself waits for the binnings, in LoadPurities.
     const PurityWindows purityWindows = applyPurity ? PurityWindowsToCompare() : PurityWindows{};
@@ -262,6 +263,11 @@ class CorrelationTask : public CorrelationTaskBase
     purityCollection.clear();
 
     MapFile& purityMapFile = MapFileOf(MapFileKind::Purity);
+
+    std::map<std::string, std::string> speciesOfKeys;
+    for (const AnalysisStructures::AssocParticleConfig& assoc : assocParticles)
+      speciesOfKeys.emplace(assoc.purityKey, assoc.name);
+    RequirePairsCuts(MapFileKind::Purity, speciesOfKeys);
 
     for (const AnalysisStructures::AssocParticleConfig& assoc : assocParticles) {
       // The key is not in the configuration where it is the default: said here, so the log keeps which purity was used

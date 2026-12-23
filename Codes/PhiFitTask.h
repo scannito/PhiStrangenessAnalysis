@@ -62,6 +62,8 @@ class PhiFitTask : public IAnalysisTask
       Logger::Info("{}: The phi of '{}' is {}weighted online.", GetName(), basePathData, *phiWeightedOnline ? "" : "not ");
     }
 
+    phiCuts = TrainConfig::OnlineCuts(devices, "Phi", GetName());
+
     // The binning comes from the file, never from the configuration: the loops
     // below address these very bins. h3PhiData axes: (mult, pT, invariant mass).
     const std::string origin = std::format("h3PhiData in '{}'", inputPath);
@@ -192,6 +194,7 @@ class PhiFitTask : public IAnalysisTask
     TDirectory* schemeDir = RootIO::MakePath(outputFile.get(), {globalCfgs.binningName});
     RootIO::WriteBinningStamp(schemeDir, RootIO::kStampMult, multBinning);
     RootIO::WriteBinningStamp(schemeDir, RootIO::kStampPtPhi, ptPhiBinning);
+    TrainConfig::WriteCandidateCuts(outputFile.get(), globalCfgs.binningName, {{"Phi", phiCuts}});
     fitQuality.Write(schemeDir, GetName());
 
     outputFile->Close();
@@ -232,6 +235,9 @@ class PhiFitTask : public IAnalysisTask
 
   std::string basePathData;
   std::optional<bool> phiWeightedOnline; // from the input's train configuration; empty when it has none
+  // The cuts of the phi, from the same configuration, for CorrelationTask to compare with those of its pairs; empty
+  // when it has none
+  TrainConfig::CandidateCuts phiCuts;
 
   // Read from the input file in Init(), never from the configuration
   std::vector<double> multBinning;

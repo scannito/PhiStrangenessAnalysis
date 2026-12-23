@@ -269,6 +269,10 @@ class CorrelationTaskBase : public IAnalysisTask
   // is compared with it (CheckPionWindowCorrectedOnce, CheckOnlinePionWindow, CheckPrimaryFractionSelection). Empty when
   // the pion is not analysed, when not known (no train configuration), or for generator-level containers.
   std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> onlinePionSelection;
+  // The cuts of the phi and of each associated species but the pion in the pairs, by name (CheckOnlineMassWindows), the
+  // same on every device read; a species is missing when they are not known, and all are for generator-level containers.
+  // Compared with those stamped in the files of the triggers, the maps and the purities (RequirePairsCuts).
+  std::map<std::string, TrainConfig::CandidateCuts> onlineCuts;
   std::vector<AnalysisStructures::LoadedAssocData> loadedDataCollection;
 
   // Read from the input files in Init(), never from the configuration
@@ -458,6 +462,49 @@ class CorrelationTaskBase : public IAnalysisTask
         GetName(), what, where, writer, describe(stamped));
     }
     Logger::Info("{}: The {} was counted with the selection of the pairs: {}.", GetName(), what, describe(stamped));
+  }
+
+  // The cuts stamped in 'file' against those of the pairs (onlineCuts), for the candidates of 'speciesOfKeys': the species
+  // by the key they are stamped with, the particle or the purity key (IONames::OnlineSelectionPath). A cut with another value
+  // stops the run, once for the file, naming every one: what was counted there is of other candidates than the pairs
+  // hold. A cut on one side only, or a species whose cuts one of the two does not know (written before 23 December 2026,
+  // no train configuration), is a warning. 'ofMC': TrainConfig::CompareCuts. The pion has its own (RequirePairsSelection).
+  void RequirePairsCuts(TDirectory* file, const std::map<std::string, std::string>& speciesOfKeys, std::string_view where, std::string_view writer, bool ofMC) const
+  {
+    std::string differing, notCompared;
+    std::vector<std::string> compared;
+    for (const auto& [key, species] : speciesOfKeys) {
+      if (!TrainConfig::FindCutGroup(species))
+        continue;
+      const auto pairs = onlineCuts.find(species);
+      const TrainConfig::CandidateCuts stamped = RootIO::ReadFacts(RootIO::FindPath(file, IONames::OnlineSelectionPath(globalCfgs.binningName, key)));
+      if (pairs == onlineCuts.end() || stamped.empty()) {
+        notCompared += std::format("\n  {}: not known {}", key, stamped.empty() ? "there" : "for the pairs");
+        continue;
+      }
+      const TrainConfig::CutsComparison comparison = TrainConfig::CompareCuts(stamped, pairs->second, ofMC);
+      if (!comparison.differing.empty())
+        differing += std::format("\n  {}: {}", key, Logger::Join(comparison.differing));
+      if (!comparison.notCompared.empty())
+        notCompared += std::format("\n  {}: {}", key, Logger::Join(comparison.notCompared));
+      compared.push_back(key);
+    }
+    if (!differing.empty()) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the candidates of the {} were selected with other cuts than those of the pairs:{}\n"
+        "Run {} on a production with the cuts of the pairs, or read the file of one.",
+        GetName(), where, differing, writer));
+    }
+    if (!notCompared.empty())
+      Logger::Warn("{}: cuts of the {} not compared with those of the pairs (re-run {} if they are not stamped):{}", GetName(), where, writer, notCompared);
+    else if (!compared.empty())
+      Logger::Info("{}: The candidates of the {} were selected with the cuts of the pairs: {}.", GetName(), where, Logger::Join(compared));
+  }
+  // The same for a map file, whose maps are counted in an MC, but the purities
+  void RequirePairsCuts(MapFileKind kind, const std::map<std::string, std::string>& speciesOfKeys)
+  {
+    const MapFile& from = MapFileOf(kind);
+    RequirePairsCuts(from.file.get(), speciesOfKeys, from.where, WriterOf(kind), /*ofMC=*/kind != MapFileKind::Purity);
   }
 
   // The selection stamped at IONames::CorrectionStampPath of the map file of 'kind', which must be that of the pairs,
@@ -1014,6 +1061,7 @@ class CorrelationTaskBase : public IAnalysisTask
       }
     }
 
+    std::vector<std::string> notCompared;
     for (const auto& name : analysed) {
       const bool offline = correctedOffline.contains(name);
       const auto known = weightedOnline.find(name);
@@ -1031,6 +1079,8 @@ class CorrelationTaskBase : public IAnalysisTask
       }
       if (online && name == IONames::kPionParticle) {
         CheckOnlinePionWindow(devices);
+      } else if (online) {
+        notCompared.push_back(name);
       }
       if (offline) {
         Logger::Info("{}: Efficiency of {}: applied offline (here).", GetName(), name);
@@ -1042,6 +1092,12 @@ class CorrelationTaskBase : public IAnalysisTask
         Logger::Warn("{}: the efficiency of {} is applied neither online ({}) nor offline: its yields are not corrected for it.",
                      GetName(), name, source);
       }
+    }
+    if (!notCompared.empty()) {
+      Logger::Warn(
+        "{}: the cuts the efficiency maps applied online were made with ({}) are not compared with those of the pairs: "
+        "nothing of them reaches the train.",
+        GetName(), Logger::Join(notCompared));
     }
   }
 
@@ -1068,12 +1124,14 @@ class CorrelationTaskBase : public IAnalysisTask
   // is in n sigma, after the producer's selection (TrainConfig::OnlinePionSelection), read here as well and
   // compared with what corrects it (onlinePionSelection). The phi windows too, signal and sideband (TrainConfig::OnlinePhiMassWindows):
   // the same on every device, or the pairs mix two selections, whichever task reads them; compared with the triggers
-  // by CorrelationTask.
+  // by CorrelationTask. And the cuts of the candidates, compared with those of every file that corrects them
+  // (RequirePairsCuts).
   void CheckOnlineMassWindows(const std::vector<TrainConfig::Device>& devices)
   {
     onlineMassWindows.reset();
     onlinePhiMassWindows.reset();
     onlinePionSelection.reset();
+    onlineCuts.clear();
     if (!ReadsOnlineWeightedContainers() || devices.empty()) {
       return;
     }
@@ -1093,6 +1151,13 @@ class CorrelationTaskBase : public IAnalysisTask
         Logger::Info("{}: Online mass window of {}: {} ({}).", GetName(), p.name, TrainConfig::DescribeMassWindow(window->value), window->source);
         (*onlineMassWindows)[p.name] = *window;
       }
+    }
+    std::vector<std::string> species{"Phi"};
+    for (const auto& p : assocParticles)
+      species.push_back(p.name);
+    for (const std::string& name : species) {
+      if (auto cuts = TrainConfig::OnlineCuts(devices, name, GetName()); !cuts.empty())
+        onlineCuts.emplace(name, std::move(cuts));
     }
     if (AssocIndex(IONames::kPionParticle)) {
       onlinePionSelection = TrainConfig::OnlinePionSelection(devices, GetName());
@@ -1310,6 +1375,15 @@ class CorrelationTaskBase : public IAnalysisTask
     };
 
     correctionCollection.clear();
+
+    // The efficiencies are of the candidates of their MC. Not compared: the signal loss and the event loss, of generated
+    // particles, where the cuts of the phi enter through what an event with a phi is (DESIGN_NOTES.md section 13)
+    std::map<std::string, std::string> withEfficiency;
+    for (const auto& [particle, pc] : cfg.perParticle)
+      if (pc.efficiency)
+        withEfficiency.emplace(particle, particle);
+    if (!withEfficiency.empty())
+      RequirePairsCuts(MapFileKind::Corrections, withEfficiency);
 
     for (const auto& [particle, pc] : cfg.perParticle) {
       const std::vector<double>& targetBinning = PtBinningOf(particle, GetName());

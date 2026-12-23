@@ -94,8 +94,8 @@ class MCCorrectionTask : public IAnalysisTask
       if (isNew) {
         input->second.file = RootIO::OpenOrThrow(path, "READ", GetName());
         // A record that is not of this file stops the run, as in every reader of the records: recording it would
-        // record a false production. Of the selections only the pion's is read from it yet (stamped next to its map, for
-        // the correlation tasks to compare); the mass windows of the other species are not (DESIGN_NOTES.md section 12).
+        // record a false production. The selection of every particle is read from it and stamped next to its map,
+        // for the correlation tasks to compare; the mass windows are not (DESIGN_NOTES.md section 12).
         input->second.records = TrainConfig::Load(path, GetName());
         input->second.devices = TrainConfig::Devices(input->second.records, mcBasePath, GetName());
         input->second.production = TrainConfig::Describe(input->second.devices);
@@ -162,6 +162,8 @@ class MCCorrectionTask : public IAnalysisTask
             GetName(), particleInputFile);
         }
       }
+
+      candidateCuts[name] = TrainConfig::OnlineCuts(input.devices, name, GetName());
 
       AnalysisStructures::LoadedMC data;
       data.name = name;
@@ -470,6 +472,7 @@ class MCCorrectionTask : public IAnalysisTask
     if (pionSelection) {
       TrainConfig::WritePionSelection(outputFile.get(), IONames::OnlineSelectionPath(globalCfgs.binningName, IONames::kPionParticle), pionSelection->value);
     }
+    TrainConfig::WriteCandidateCuts(outputFile.get(), globalCfgs.binningName, candidateCuts);
     for (const auto& data : dataCollection) {
       // ε_win^MC with its window and the selection of its producer, which a window efficiency always has (Init); the
       // primary fraction with that selection, counted without a window, when known
@@ -524,6 +527,8 @@ class MCCorrectionTask : public IAnalysisTask
 
   // The selection the pion map was counted with, from the record of its MC input; empty without the pion or the record
   std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> pionSelection;
+  // The cuts of the other particles, by name, from the same records; empty where not known
+  std::map<std::string, TrainConfig::CandidateCuts> candidateCuts;
   // Whether the MC counted only the events with a phi (IONames::kPhiTriggeredMC), the same in every input; empty without
   // records
   std::optional<TrainConfig::Sourced<bool>> phiTriggered;

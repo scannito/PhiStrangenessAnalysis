@@ -111,8 +111,10 @@ inline const std::string kNotApplied{"none"};
 // no train configuration. corrections_file must be of an MC without it, wtrigger_corrections_file of one with it
 // (CorrelationTaskBase::MapFileOf).
 inline const std::string kPhiTriggeredMC{"PhiTriggeredMC"};
-// MCCorrectionTask -> CorrelationTask: the selection the map of a particle was counted with online (TrainConfig::WritePionSelection,
-// which names its facts), next to the maps of the binning.
+// The selection the candidates of a particle were counted with online. The pion's, from MCCorrectionTask alone, as
+// TrainConfig::WritePionSelection names its facts; the other species' and the phi's, the cuts of TrainConfig::OnlineCuts,
+// one TNamed per cut: from MCCorrectionTask and PhiFitTask by particle, from DataCorrectionTask by purity key, of which a
+// species can have more than one. The correlation tasks compare them with those of their pairs.
 inline std::vector<std::string> OnlineSelectionPath(const std::string& binningName, std::string_view particle)
 {
   return {binningName, "OnlineSelection", std::string(particle)};

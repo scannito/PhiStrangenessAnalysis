@@ -93,6 +93,7 @@ class DataCorrectionTask : public IAnalysisTask
                                         std::format("{} in '{}'", histName, inputPath), JsonConfig::TryEdges(entry, "rebinning_pt", ctx),
                                         /*ccdbMap=*/true);
       CheckFitWindowsAgainstTrain(particle, purityKey, configs, pairDevices);
+      candidateCuts[purityKey] = TrainConfig::OnlineCuts(pairDevices, particle, ctx);
     }
 
     // Required, null for none: a block must be able to switch it off under a parent that has it (CLAUDE.md, Configuration).
@@ -137,6 +138,7 @@ class DataCorrectionTask : public IAnalysisTask
       purityKeys.push_back(IONames::kCountedPionPurityKey);
     RootIO::WriteTable(schemeDir, IONames::kPurityKeys, purityKeys);
     fitQuality.Write(schemeDir, GetName());
+    TrainConfig::WriteCandidateCuts(outputFile.get(), globalCfgs.binningName, candidateCuts);
     // The selection the window efficiency is of, for the correlation tasks to compare with their pairs'
     // (CorrelationTaskBase::CheckPionWindowCorrectedOnce), where mc_correction_task stamps ε_win^MC's
     if (countedPion)
@@ -189,6 +191,8 @@ class DataCorrectionTask : public IAnalysisTask
     int firstBinWithTOF;
   };
   std::optional<CountedPion> countedPion;
+  // The cuts of the candidates of each purity, by its key, from the train record of the input; empty where not known
+  std::map<std::string, TrainConfig::CandidateCuts> candidateCuts;
   // The keys fitted for it. They are fixed here, not written in the task's configuration: pion_window passes them to
   // AddPurityFit itself, as the loop over purity_particles passes the keys of its entries, and they appear in the
   // configurations only as the names of their fitConfig sections. What is written from them is

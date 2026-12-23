@@ -289,8 +289,8 @@ inline std::vector<Record> Load(const std::string& dataFile, std::string_view er
 namespace Detail
 {
 // The device 'name' of a record, in whichever wagon has it: a producer is in every wagon that depends on it, with the
-// same options, since the train runs it once. 'from' says in the message what asked for it.
-inline Device FindInAnyWagon(const Record& record, const std::string& name, std::string_view from, std::string_view errCtx)
+// same options, since the train runs it once. Empty when no wagon has it.
+inline std::optional<Device> TryFindInAnyWagon(const Record& record, const std::string& name, std::string_view errCtx)
 {
   std::optional<Device> found;
   for (const auto& entry : Wagons(record).GetObject()) {
@@ -308,6 +308,13 @@ inline Device FindInAnyWagon(const Record& record, const std::string& name, std:
       found = Device{&record, entry.name.GetString(), name, options};
     }
   }
+  return found;
+}
+
+// The same device, required: 'from' says in the message what asked for it.
+inline Device FindInAnyWagon(const Record& record, const std::string& name, std::string_view from, std::string_view errCtx)
+{
+  const std::optional<Device> found = TryFindInAnyWagon(record, name, errCtx);
   if (!found) {
     throw std::runtime_error(std::format("[FATAL] {}: '{}' has no device '{}' in any wagon (from '{}').",
                                          errCtx, record.path, name, from));
@@ -668,6 +675,190 @@ inline Device PairsPionProducer(const Device& correlation, std::string_view errC
   if (SelectsInTask(correlation))
     return correlation;
   return Detail::FindInAnyWagon(*correlation.record, kPionProducer, Source(correlation), errCtx);
+}
+
+// The cuts the candidates of a species were selected with: the options of O2Physics by name, without the prefix of their
+// group, the values as text (all are numbers). They are compared and not interpreted, so no cut is named in the code
+// unless it is an exception to the rules of OnlineCuts; the pion's, which are interpreted, have their own types
+// (PionSelection).
+using CandidateCuts = std::map<std::string, std::string>;
+
+// Where the cuts of a species are: the producer that selects it, when the correlation task does not, and the group of
+// options (phiStrangeSelectionModule.h), whose prefix they have since O2Physics #19402. An option that ends with the name
+// of another species of the group (cosPALambda) is not of this one; one that ends with none is of all of them, also when
+// the framework has never seen it.
+struct CutGroup {
+  std::string species;
+  std::string producer;
+  std::string prefix;
+  std::string suffix;
+};
+inline const std::array<CutGroup, 6> kCutGroups{{
+  {"K0S", "v0-reduced-cand-producer", "v0SelectionOpts.", "K0S"},
+  {"Lambda", "v0-reduced-cand-producer", "v0SelectionOpts.", "Lambda"},
+  {"AntiLambda", "v0-reduced-cand-producer", "v0SelectionOpts.", "Lambda"},
+  {"Xi", "cascade-reduced-cand-producer", "cascadeSelectionOpts.", "Xi"},
+  {"Omega", "cascade-reduced-cand-producer", "cascadeSelectionOpts.", "Omega"},
+  {"Phi", "phi-meson-cand-producer", "phiSelectionOpts.", "Phi"},
+}};
+
+// The options of a group that are no cut of the species, though their names do not say so: the PID of a daughter it does
+// not have; of the phi, what acts on the generated one and what no selection reads.
+inline const std::set<std::pair<std::string, std::string>> kNotCuts{
+  {"K0S", "nSigmaCutTPCSecProton"},
+  {"Xi", "nSigmaCutTPCSecKaon"},
+  {"Phi", "trueGenPhi"},
+  {"Phi", "cfgIsDCAzParameterized"}};
+
+// The cut group of a species, or nullptr when its cuts are not read this way (the pion).
+inline const CutGroup* FindCutGroup(std::string_view species)
+{
+  const auto group = std::ranges::find(kCutGroups, species, &CutGroup::species);
+  return group == kCutGroups.end() ? nullptr : &*group;
+}
+
+// The cuts that a switch turns on, by the start of their names (ctauK0S, ctauXi). With the switch off they select
+// nothing and are left out, and the switch, which stays, says so. A switch missing here costs a stop that was not
+// needed, never a difference let through.
+struct CutSwitch {
+  std::string name;
+  std::string cuts;
+};
+inline const std::array<CutSwitch, 8> kCutSwitches{{
+  {"applyCtauCut", "ctau"},
+  {"applyArmenterosCutK0S", "paramArmenterosCutK0S"},
+  {"vetoLambdaInK0S", "rejMassK0S"},
+  {"vetoK0SInLambda", "rejMassLambda"},
+  {"applyDcaV0ToPVCut", "dcaV0ToPV"},
+  {"applyBachBaryonCut", "dcaBachBaryon"},
+  {"applyLambdaMassWindow", "massWindowLambda"},
+  {"vetoXiInOmega", "rejMassXiInOmega"},
+}};
+
+// The start of the names of the cuts O2Physics applies to the data only, the TPC PID of the daughters of the V0s and of
+// the cascades: they are among the options of an MC too, where they select nothing. So the efficiency lacks what they lose
+// at any value, also at the same one: negligible at the 4 sigma of today (0.02% at most), not at 2 (DESIGN_NOTES.md
+// section 13).
+inline const std::string kDataOnlyCuts{"nSigmaCutTPCSec"};
+
+// The cuts of the species of 'group' in the pairs 'correlation', a phiStrangeCorrelation device, counted: its own, where
+// it selects its candidates (SelectsInTask), or those of the producer of its train. Empty, not known, when the train has
+// no such producer (k0s-reduced-cand-producer and xi-reduced-cand-producer, in the trains before it).
+inline CandidateCuts OnlineCuts(const Device& correlation, const CutGroup& group, std::string_view errCtx)
+{
+  const std::optional<Device> selector = SelectsInTask(correlation) ? correlation : Detail::TryFindInAnyWagon(*correlation.record, group.producer, errCtx);
+  if (!selector)
+    return {};
+  const auto options = selector->options->GetObject();
+  const bool prefixed = std::ranges::any_of(options, [&](const auto& option) { return std::string_view(option.name.GetString()).starts_with(group.prefix); });
+
+  // A number by the value it has in O2Physics, a float: the records write the same one as 0.98 and 0.980000019
+  auto text = [](double number) { return std::format("{}", static_cast<float>(number)); };
+  // Named after another species of the group
+  auto isOfAnother = [&](std::string_view name) {
+    return std::ranges::any_of(kCutGroups, [&](const CutGroup& other) {
+      return other.producer == group.producer && other.suffix != group.suffix && name.ends_with(other.suffix);
+    });
+  };
+  CandidateCuts cuts;
+  for (const auto& option : options) {
+    const std::string key = option.name.GetString();
+    // Without the prefix the producer's other options are next to its cuts: its processes, the bins of its histograms and
+    // the mass ranges it extracted the signal in
+    if (prefixed ? !key.starts_with(group.prefix) : key.starts_with("process") || key.starts_with("bins") || key.starts_with("rangeM"))
+      continue;
+    const std::string name = prefixed ? key.substr(group.prefix.size()) : key;
+    if (isOfAnother(name) || kNotCuts.contains({group.species, name}))
+      continue;
+    if (option.value.IsObject()) {
+      std::vector<std::string> values;
+      std::ranges::transform(JsonConfig::Dpl::RequireNumbers(*selector->options, key, Source(*selector)), std::back_inserter(values), text);
+      cuts[name] = Logger::Join(values);
+    } else {
+      cuts[name] = text(JsonConfig::ToNumber(option.value, key, Source(*selector)));
+    }
+  }
+  // The same option, another cut: before O2Physics #19402 it was applied to the generated kaons alone
+  if (!prefixed && group.species == "Phi")
+    cuts["etaMax"] = "not applied to the reconstructed kaons";
+  // One switch of the V0s until October 2026, for what has one switch each since: said as those, or a cut that was off
+  // there and is on in the pairs would compare equal by its value
+  if (const auto further = cuts.extract("furtherV0Selection")) {
+    for (const std::string name : {"applyCtauCut", "applyArmenterosCutK0S", "vetoLambdaInK0S", "vetoK0SInLambda"})
+      if (!isOfAnother(name))
+        cuts[name] = further.mapped();
+  }
+  for (const CutSwitch& cutSwitch : kCutSwitches) {
+    if (const auto found = cuts.find(cutSwitch.name); found != cuts.end() && found->second == "0")
+      std::erase_if(cuts, [&](const auto& cut) { return cut.first.starts_with(cutSwitch.cuts); });
+  }
+  return cuts;
+}
+
+// For the messages: "cosPAK0S 0.98, dcaV0Dau 0.5, ...".
+inline std::string DescribeCuts(const CandidateCuts& cuts)
+{
+  std::vector<std::string> facts;
+  for (const auto& [name, value] : cuts)
+    facts.push_back(std::format("{} {}", name, value));
+  return facts.empty() ? "not known" : Logger::Join(facts);
+}
+
+// The cuts of 'species' in 'devices', the same on all of them (SameOnAllDevices), said in the log. Empty when not known,
+// with a warning, and for a species whose cuts are not read this way (FindCutGroup).
+inline CandidateCuts OnlineCuts(const std::vector<Device>& devices, std::string_view species, std::string_view errCtx)
+{
+  const CutGroup* group = FindCutGroup(species);
+  if (!group)
+    return {};
+  const auto cuts = SameOnAllDevices(devices, [&](const Device& device) { return OnlineCuts(device, *group, errCtx); }, DescribeCuts, std::format("the cuts of {}", species), errCtx);
+  if (!cuts || cuts->value.empty()) {
+    Logger::Warn("{}: the cuts of the candidates of {} are not known: they are neither stamped nor compared.", errCtx, species);
+    return {};
+  }
+  Logger::Info("{}: Online cuts of {}: {} ({}).", errCtx, species, DescribeCuts(cuts->value), cuts->source);
+  return cuts->value;
+}
+
+// The cuts of the candidates of each key of a file, one TNamed per cut (IONames::OnlineSelectionPath); nothing for a key
+// whose cuts are not known.
+inline void WriteCandidateCuts(TDirectory* file, const std::string& binningName, const std::map<std::string, CandidateCuts>& cutsOfKeys)
+{
+  for (const auto& [key, cuts] : cutsOfKeys)
+    if (!cuts.empty())
+      RootIO::WriteFacts(RootIO::MakePath(file, IONames::OnlineSelectionPath(binningName, key)), cuts);
+}
+
+// The cuts of 'stamped' that are not those of the pairs, one text per cut. 'differing': another value. 'notCompared': on
+// one side only, an option O2Physics renamed between the two trains, or a cut it added, which the other did not have (a
+// switch that is off is the same as none);
+// and, where 'stamped' is of an MC, the cuts of the data only, whose loss is in no efficiency (kDataOnlyCuts).
+struct CutsComparison {
+  std::vector<std::string> differing;
+  std::vector<std::string> notCompared;
+};
+inline CutsComparison CompareCuts(const CandidateCuts& stamped, const CandidateCuts& pairs, bool ofMC)
+{
+  CutsComparison result;
+  auto oneSide = [&](const CandidateCuts& cuts, const CandidateCuts& others, std::string_view where) {
+    for (const auto& [name, value] : cuts) {
+      const bool offSwitch = value == "0" && std::ranges::find(kCutSwitches, name, &CutSwitch::name) != kCutSwitches.end();
+      if (!others.contains(name) && !offSwitch)
+        result.notCompared.push_back(std::format("{} {} only {}", name, value, where));
+    }
+  };
+  oneSide(stamped, pairs, "there");
+  oneSide(pairs, stamped, "in the pairs");
+  for (const auto& [name, value] : stamped) {
+    const auto pair = pairs.find(name);
+    if (pair == pairs.end() || pair->second == value)
+      continue;
+    if (ofMC && name.starts_with(kDataOnlyCuts))
+      result.notCompared.push_back(std::format("{} {} there, {} in the pairs: it selects in the data only, so what it loses there is not in the efficiency", name, value, pair->second));
+    else
+      result.differing.push_back(std::format("{} {} there, {} in the pairs", name, value, pair->second));
+  }
+  return result;
 }
 
 // The selection of the pion counted by 'correlation', a phiStrangeCorrelation device, with the producer of its train.

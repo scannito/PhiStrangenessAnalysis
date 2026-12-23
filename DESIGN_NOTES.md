@@ -2003,10 +2003,22 @@ that case. There each subwagon has its own cuts and histograms, so `data_correct
 devices whose pions are at `producer_path`, and not of every correlation device of the train.
 
 **The purities of the strange species in such a train (23 December 2026).** `hist_name` is checked in the same way: the
-purity is that of the candidates of some correlation device, and only its mass window is compared with the fits'. Open:
-nothing compares the other cuts of the V0s and cascades (`v0SelectionOpts`, `cascadeSelectionOpts`) between the purity,
-the MC and the pairs, as is done for the pions. A purity or an efficiency of the nominal cuts applied to a subwagon that
-varies the cos(PA) passes with no error. The provenance of the purity holds the options of its devices.
+purity is that of the candidates of some correlation device, and its mass window is compared with the fits'.
+
+**The cuts of the phi, the V0s and the cascades (23 December 2026).** Stamped in `Corrections.root`, `Purity.root` and
+`PhiDataHistograms.root` (`IONames::OnlineSelectionPath`), one TNamed per cut, and compared with those of the pairs
+(`TrainConfig::OnlineCuts`, `CorrelationTaskBase::RequirePairsCuts`), so that a map or a purity of the nominal cuts is
+not applied to a subwagon that varies the cos(PA). As the train has them and not interpreted, unlike the pion's: more
+than 90 options, of which only the exceptions are named in the code. Another value stops the run; a cut on one side only
+is a warning, as an option that was renamed and a cut that was added look the same (`applyBachBaryonCut`).
+- **The TPC PID of the daughters** (`nSigmaCutTPCSec*`) acts in the data only, so against an MC a difference is a
+  warning: what it loses is in no efficiency, 0.01% of the V0s at 4σ but 9% at 2σ (two Gaussian daughters). With the
+  same value on both sides nothing is said, and the loss is there all the same.
+- **The `etaMax` of the phi** acts on the reconstructed kaons since #19402, and before on the generated ones alone: the
+  same 0.8 is another phi, and is stamped so.
+- **`furtherV0Selection`**, one switch of the V0s until October 2026, is read as the four that replaced it.
+- **Open.** The efficiency applied online (a warning): the train says which map it read, not with which cuts it was made. The event
+  loss and the signal loss of the `WTrigger` MC, which depend on the cuts of the phi through what an event with a phi is.
 
 **The η cut and the rejection in the pion selection (23 December 2026).** Subwagons can now vary every cut of the pions, so
 these joined the selection that is stamped and compared between the MC and the data:
