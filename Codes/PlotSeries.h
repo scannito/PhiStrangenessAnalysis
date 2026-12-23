@@ -13,7 +13,6 @@
 #include "TF1.h"
 #include "TFile.h"
 #include "TH1.h"
-#include "TNamed.h"
 
 #include <algorithm>
 #include <cctype>

@@ -10,7 +10,6 @@
 #include "TH1.h"
 #include "TH2.h"
 
-#include <algorithm>
 #include <format>
 #include <map>
 #include <memory>

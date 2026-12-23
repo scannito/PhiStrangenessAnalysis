@@ -1,10 +1,8 @@
 #pragma once
 
-#include "AnalysisConstants.h"
 #include "AnalysisSettings.h"
 #include "AnalysisStructures.h"
 #include "BinningUtils.h"
-#include "CanvasManager.h"
 #include "CorrelationCalculator.h"
 #include "ExtrapConfigManager.h"
 #include "ExtrapolationModelFactory.h"
@@ -15,22 +13,16 @@
 #include "Logger.h"
 #include "PlotSummaries.h"
 #include "RootIOHelpers.h"
-#include "RunEnvironment.h"
 #include "SpectrumExtrapolator.h"
 #include "TrainConfig.h"
 
-#include "TCanvas.h"
 #include "TDirectory.h"
 #include "TF1.h"
 #include "TFile.h"
 #include "TH1.h"
-#include "TH2.h"
-#include "TH3.h"
 #include "THnSparse.h"
-#include "TString.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>

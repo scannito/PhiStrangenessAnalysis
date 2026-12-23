@@ -3,8 +3,6 @@
 #include "BinningUtils.h"
 #include "Logger.h"
 
-#include "Rtypes.h"
-
 #include <format>
 #include <map>
 #include <set>

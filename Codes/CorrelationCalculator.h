@@ -9,7 +9,6 @@
 #include "TF1.h"
 #include "TH1.h"
 #include "TH2.h"
-#include "THnSparse.h"
 
 #include <format>
 #include <memory>
@@ -17,7 +16,6 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 class CorrelationCalculator

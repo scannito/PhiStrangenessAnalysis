@@ -1,7 +1,6 @@
 #pragma once
 
-#include "ExtrapConfigManager.h"
-#include "Logger.h"
+#include "AnalysisStructures.h"
 
 #include "Math/Functor.h"
 #include "Math/Integrator.h"

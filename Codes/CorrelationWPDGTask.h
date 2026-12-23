@@ -6,12 +6,10 @@
 #include "RootIOHelpers.h"
 
 #include "TFile.h"
-#include "TH1.h"
 #include "TH3.h"
 
 #include <format>
 #include <memory>
-#include <stdexcept>
 #include <string>
 
 class CorrelationWPDGTask : public CorrelationTaskBase

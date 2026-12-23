@@ -1,6 +1,5 @@
 #pragma once
 
-#include "AnalysisConstants.h"
 #include "AnalysisSettings.h"
 #include "AnalysisStructures.h"
 #include "CanvasManager.h"
@@ -13,7 +12,6 @@
 #include "JsonConfigHelpers.h"
 #include "Logger.h"
 #include "RootIOHelpers.h"
-#include "RunEnvironment.h"
 #include "TrainConfig.h"
 
 #include "TDirectory.h"
@@ -22,7 +20,6 @@
 #include "TH2.h"
 #include "TH3.h"
 
-#include <cmath>
 #include <format>
 #include <map>
 #include <memory>

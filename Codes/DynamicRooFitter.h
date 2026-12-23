@@ -3,7 +3,6 @@
 #include "AnalysisConstants.h"
 #include "AnalysisStructures.h"
 #include "CanvasManager.h"
-#include "FitConfigManager.h"
 #include "HistogramUtils.h"
 #include "Logger.h"
 
@@ -25,7 +24,6 @@
 #include "RooHist.h"
 #include "RooMsgService.h"
 #include "RooPlot.h"
-#include "RooPolynomial.h"
 #include "RooProdPdf.h"
 #include "RooProduct.h"
 #include "RooRealVar.h"
