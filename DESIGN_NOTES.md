@@ -2017,8 +2017,11 @@ is a warning, as an option that was renamed and a cut that was added look the sa
 - **The `etaMax` of the phi** acts on the reconstructed kaons since #19402, and before on the generated ones alone: the
   same 0.8 is another phi, and is stamped so.
 - **`furtherV0Selection`**, one switch of the V0s until October 2026, is read as the four that replaced it.
-- **Open.** The efficiency applied online (a warning): the train says which map it read, not with which cuts it was made. The event
-  loss and the signal loss of the `WTrigger` MC, which depend on the cuts of the phi through what an event with a phi is.
+- **The event loss and the signal loss** of the `WTrigger` MC are of generated particles, but in the events with a phi,
+  which the cuts of the phi decide: the `Phi` stamp of `wtrigger_corrections_file` is compared where one of them is read.
+- **Open.** The efficiency applied online (a warning): the train says which map it read, not with which cuts it was made.
+  The mass window in which `event-selection-producer` looks for the phi of an event (`rangeMPhiSignal`, 1.00-1.05 in every
+  train) is not compared with that of the pairs.
 
 **The η cut and the rejection in the pion selection (23 December 2026).** Subwagons can now vary every cut of the pions, so
 these joined the selection that is stamped and compared between the MC and the data:

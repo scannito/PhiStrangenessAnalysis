@@ -1376,14 +1376,20 @@ class CorrelationTaskBase : public IAnalysisTask
 
     correctionCollection.clear();
 
-    // The efficiencies are of the candidates of their MC. Not compared: the signal loss and the event loss, of generated
-    // particles, where the cuts of the phi enter through what an event with a phi is (DESIGN_NOTES.md section 13)
-    std::map<std::string, std::string> withEfficiency;
-    for (const auto& [particle, pc] : cfg.perParticle)
+    // Whose cuts each file read depends on, by the key they are stamped with, here the name of the particle: an efficiency
+    // on those of its particle; the signal loss and the event loss, of generated particles, on those of the phi, which
+    // decide what an event with a phi is
+    std::map<MapFileKind, std::map<std::string, std::string>> cutsOfFiles;
+    if (cfg.eventLoss)
+      cutsOfFiles[kEventLossFile].emplace("Phi", "Phi");
+    for (const auto& [particle, pc] : cfg.perParticle) {
       if (pc.efficiency)
-        withEfficiency.emplace(particle, particle);
-    if (!withEfficiency.empty())
-      RequirePairsCuts(MapFileKind::Corrections, withEfficiency);
+        cutsOfFiles[FileOf(*pc.efficiency)].emplace(particle, particle);
+      if (pc.signalLoss)
+        cutsOfFiles[FileOf(*pc.signalLoss)].emplace("Phi", "Phi");
+    }
+    for (const auto& [kind, speciesOfKeys] : cutsOfFiles)
+      RequirePairsCuts(kind, speciesOfKeys);
 
     for (const auto& [particle, pc] : cfg.perParticle) {
       const std::vector<double>& targetBinning = PtBinningOf(particle, GetName());
