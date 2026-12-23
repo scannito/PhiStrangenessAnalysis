@@ -1991,8 +1991,9 @@ before, without the cuts, gives a warning and they are not compared (the owner, 
 already produced stay readable; the primary fraction's of 9 December, in the layout it had, stops the run: re-run
 `mc_correction_task`. `mc_correction_task` stamps ε_win^MC and the primary fraction with the producer's part of the
 selection of the pion map, read from the same records: one producer is one device in a record, so the device at
-`producer_path` is only required to be the one that selected the pions of the pairs (`TrainConfig::PairsWithPionsFrom`),
-in `data_correction_task` as well.
+`producer_path` is only required to be the correlation device itself where it selects its pions, and a producer where it
+reads their tables (`TrainConfig::PairsWithCandidatesFrom`), in `data_correction_task` as well. Which producer is not
+checked: a wrong one does not hold the histograms, and the run stops there.
 
 **The pions selected in the correlation task (22 December 2026, O2Physics #19402).** The cuts of the pions are now a
 group, `pionSelectionOpts.*`, in `pion-track-producer` and in `phi-strange-correlation`, which selects them itself when its
@@ -2000,6 +2001,12 @@ processes `…InTask` are on. The device whose cuts are the pairs' is told by th
 (`TrainConfig::PairsPionProducer`), and its histograms are where `producer_path` says, `pi/` of the correlation task in
 that case. There each subwagon has its own cuts and histograms, so `data_correction_task` reads the selection of the
 devices whose pions are at `producer_path`, and not of every correlation device of the train.
+
+**The purities of the strange species in such a train (23 December 2026).** `hist_name` is checked in the same way: the
+purity is that of the candidates of some correlation device, and only its mass window is compared with the fits'. Open:
+nothing compares the other cuts of the V0s and cascades (`v0SelectionOpts`, `cascadeSelectionOpts`) between the purity,
+the MC and the pairs, as is done for the pions. A purity or an efficiency of the nominal cuts applied to a subwagon that
+varies the cos(PA) passes with no error. The provenance of the purity holds the options of its devices.
 
 **The η cut and the rejection in the pion selection (23 December 2026).** Subwagons can now vary every cut of the pions, so
 these joined the selection that is stamped and compared between the MC and the data:

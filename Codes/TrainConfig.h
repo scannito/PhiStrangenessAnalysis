@@ -551,10 +551,15 @@ using AnalysisStructures::TOFInPID;
 inline const std::string kPionProducer{"pion-track-producer"};
 inline const std::string kCorrelationTask{"phi-strange-correlation"};
 
-// Every device of the analysis task 'task' in the records, in any wagon: the task itself and its subwagons, which the
-// record names '<task>_<subwagon>' ("phi-strange-correlation_OnlineEfficiency"). For a fact of what the train counted
-// that does not depend on which device counted it, read with SameOnAllDevices.
-inline std::vector<Device> DevicesOfTask(const std::vector<Record>& records, std::string_view task)
+// Whether 'name', a device of a record, is the correlation task or one of its subwagons, which the record names
+// '<task>_<subwagon>' ("phi-strange-correlation_OnlineEfficiency").
+inline bool IsCorrelationDevice(std::string_view name)
+{
+  return name == kCorrelationTask || (name.starts_with(kCorrelationTask) && name[kCorrelationTask.size()] == '_');
+}
+
+// Every correlation device in the records, in any wagon
+inline std::vector<Device> CorrelationDevices(const std::vector<Record>& records)
 {
   std::vector<Device> devices;
   for (const auto& record : records) {
@@ -563,7 +568,7 @@ inline std::vector<Device> DevicesOfTask(const std::vector<Record>& records, std
         continue;
       for (const auto& device : wagon.value.GetObject()) {
         const std::string_view name = device.name.GetString();
-        if (device.value.IsObject() && (name == task || (name.starts_with(task) && name[task.size()] == '_')))
+        if (device.value.IsObject() && IsCorrelationDevice(name))
           devices.push_back({&record, wagon.name.GetString(), std::string(name), &device.value});
       }
     }
@@ -772,27 +777,36 @@ inline std::string DescribePionSelection(const PionSelection& selection)
   return std::format("{}; {}", DescribeWindowOrNone(selection.window), DescribeProducerSelection(selection.producer));
 }
 
-// The devices among 'correlations' whose pions were selected by the device at 'producerPath' (a path of the input, so the
-// device of that name, or of that wagon), in every record (Devices): the histograms there are of the pions of their pairs,
-// and of no others. With pion-track-producer they are all of them; a device that selects its own pions (PairsPionProducer)
-// has its own histograms, so a subwagon that varies the pion cuts is apart from the nominal one. A record with none stops
-// the run: the histograms are of other pions than the pairs', or of none.
-inline std::vector<Device> PairsWithPionsFrom(const std::vector<Record>& records, std::string_view producerPath,
-                                              const std::vector<Device>& correlations, std::string_view errCtx)
+// The devices among 'correlations' whose pairs hold the candidates of the histograms at 'histPath' (a path of the input,
+// so of the device it names, Devices), in every record. A device that selects its own candidates (SelectsInTask) fills
+// its own histograms, so a subwagon that varies the cuts is apart from the nominal one; the histograms of a producer are
+// of the pairs of every device that reads the producers' tables. A record where there is none stops the run: the
+// histograms are of other candidates than the pairs', or empty. Which producer it is, is not asked: the wrong one does
+// not hold the histogram. Empty without correlation devices, which the callers warn of or stop at.
+inline std::vector<Device> PairsWithCandidatesFrom(const std::vector<Record>& records, std::string_view histPath,
+                                                   const std::vector<Device>& correlations, std::string_view errCtx)
 {
   std::vector<Device> pairs;
-  for (const Device& producer : Devices(records, producerPath, errCtx)) {
+  if (correlations.empty())
+    return pairs;
+  for (const Device& filler : Devices(records, histPath, errCtx)) {
+    const auto holdsCandidates = [&filler](const Device& correlation) {
+      return correlation.record == filler.record &&
+             (SelectsInTask(correlation) ? correlation == filler : !IsCorrelationDevice(filler.name));
+    };
     const std::size_t found = pairs.size();
-    std::ranges::copy_if(correlations, std::back_inserter(pairs),
-                         [&](const Device& correlation) { return PairsPionProducer(correlation, errCtx) == producer; });
+    std::ranges::copy_if(correlations, std::back_inserter(pairs), holdsCandidates);
     if (pairs.size() == found) {
       std::set<std::string> selectedBy;
       for (const Device& correlation : correlations) {
-        if (correlation.record == producer.record)
-          selectedBy.insert(PairsPionProducer(correlation, errCtx).name);
+        if (correlation.record == filler.record)
+          selectedBy.insert(SelectsInTask(correlation) ? std::format("'{}' of wagon {}", correlation.name, correlation.wagonId) : "the producers");
       }
-      throw std::runtime_error(std::format("[FATAL] {}: '{}' names {}, which did not select the pions of the pairs. Selected by: {}.",
-                                           errCtx, producerPath, Source(producer), Names(selectedBy)));
+      if (selectedBy.empty())
+        throw std::runtime_error(std::format("[FATAL] {}: '{}' has no {} device, and other parts of the sum do.", errCtx, filler.record->path, kCorrelationTask));
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: '{}' is filled by {}, whose candidates are not those of the pairs. These were selected by: {}.",
+        errCtx, histPath, Source(filler), Names(selectedBy)));
     }
   }
   return pairs;

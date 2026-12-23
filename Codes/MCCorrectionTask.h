@@ -204,7 +204,7 @@ class MCCorrectionTask : public IAnalysisTask
       // same records: its selection, stamped next to both for the correlation tasks to compare with their pairs', is that
       // of the map. Called for the check: a map is of one device per record.
       if (producerPath)
-        TrainConfig::PairsWithPionsFrom(input.records, *producerPath, input.devices, std::format("{}.producer_path", ctx));
+        TrainConfig::PairsWithCandidatesFrom(input.records, *producerPath, input.devices, std::format("{}.producer_path", ctx));
 
       // The window efficiency ε_win^MC (DESIGN_NOTES.md section 13, "The ε_win design"), from the producer's histograms
       // of the same input. Its window is declared here and not read from the MC wagon, whose pidTPCMax and pidTOFMax act

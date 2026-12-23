@@ -374,7 +374,7 @@ efficiency ε_win of the pion as the pairs count it.
 | Key | | Notes |
 |---|---|---|
 | `input_data_file`, `fit_config_file`, `output_dir` | required | |
-| `purity_particles` | required | Array of `{name, purity_key, hist_name}`, `hist_name` the full path in the input file. All of them go into one file, `{output_prefix}Purity.root` (`IONames::kPurityFile`), the fits of each under `{binning_name}/Fits/{purity_key}`. |
+| `purity_particles` | required | Array of `{name, purity_key, hist_name}`, `hist_name` the full path in the input file: under the producer, or, with the candidates selected in the task (`...InTask`, O2Physics #19402), under the correlation device whose pairs are to be corrected (`phi-strange-correlation/phiStrangenessCorrelation/k0s/h3K0sCandidatesMass`). A device whose candidates are in no pair of the train stops the run. All of them go into one file, `{output_prefix}Purity.root` (`IONames::kPurityFile`), the fits of each under `{binning_name}/Fits/{purity_key}`. |
 | `output_prefix` | optional | |
 | ↳ `rebinning_pt` | optional | Per particle. Fits the merged sample, not merged fits. |
 | `pion_window` | required, `null` for none | `{producer_path, rebinning_pt}`: the pion's purity `pi` and ε_win from the data, with the selection of the pairs read from the input's train record (`DESIGN_NOTES.md` section 13, "The ε_win design"). |

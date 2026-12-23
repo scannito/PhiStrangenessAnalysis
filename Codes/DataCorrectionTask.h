@@ -72,10 +72,10 @@ class DataCorrectionTask : public IAnalysisTask
     provenance["fit_config"] = JsonConfig::ReadFileText(fitCfgPath);
     fitConfigManager = std::make_unique<FitConfigManager>(fitCfgPath);
 
-    // 4. The train record of the input: the purities and the pion are those of the pairs the correlation devices of this
-    // train counted, so their online selection is read from every one of them, the same for all (SameOnAllDevices).
+    // 4. The train record of the input and its correlation devices: each purity below, and the pion's window, is of the
+    // candidates of some of them, and is compared with those (PairsWithCandidatesFrom).
     const std::vector<TrainConfig::Record> records = TrainConfig::Load(inputPath, GetName());
-    const std::vector<TrainConfig::Device> pairDevices = TrainConfig::DevicesOfTask(records, TrainConfig::kCorrelationTask);
+    const std::vector<TrainConfig::Device> correlations = TrainConfig::CorrelationDevices(records);
 
     // 5. The purities to fit
     auto particles = JsonConfig::RequireArray(taskConfig, "purity_particles", GetName());
@@ -87,6 +87,8 @@ class DataCorrectionTask : public IAnalysisTask
       std::string particle = JsonConfig::RequireString(entry, "name", ctx);
       std::string purityKey = JsonConfig::RequireString(entry, "purity_key", ctx);
       std::string histName = JsonConfig::RequireString(entry, "hist_name", ctx);
+      const std::vector<TrainConfig::Device> pairDevices = TrainConfig::PairsWithCandidatesFrom(records, histName, correlations, ctx);
+      provenance[TrainConfig::ProvenanceKey(std::format("purity_{}", purityKey))] = TrainConfig::Describe(pairDevices);
       const auto configs = AddPurityFit(particle, purityKey, RootIO::GetUniqueOrThrow<TH3F>(inputFile.get(), histName, GetName()),
                                         std::format("{} in '{}'", histName, inputPath), JsonConfig::TryEdges(entry, "rebinning_pt", ctx),
                                         /*ccdbMap=*/true);
@@ -95,7 +97,7 @@ class DataCorrectionTask : public IAnalysisTask
 
     // Required, null for none: a block must be able to switch it off under a parent that has it (CLAUDE.md, Configuration).
     if (const rapidjson::Value* pionNode = JsonConfig::RequireObjectOrNull(taskConfig, "pion_window", GetName()))
-      InitPionWindow(*pionNode, inputFile.get(), inputPath, records, pairDevices);
+      InitPionWindow(*pionNode, inputFile.get(), inputPath, records, correlations);
 
     // Last, once the whole configuration has been read: a mistake in it must not cost the previous production.
     RootIO::ClearPath(outputFile.get(), {globalCfgs.binningName});
@@ -402,12 +404,13 @@ class DataCorrectionTask : public IAnalysisTask
 
   // A purity is that of the pairs of its species only if every cell was integrated in the mass window the correlation
   // device kept the species in (TrainConfig::OnlineMassWindow): 'configs', AddPurityFit's, against the window of
-  // 'devices', every correlation device of the train of the input. Here, before any fit, as the binnings are checked;
-  // the correlation tasks compare the stamped windows again with the device whose pairs they read, which may be of
-  // another train (CorrelationTask::CheckPurityWindow). A species not cut in mass online (the pion) has nothing to compare.
-  // The devices must agree, as for pion_window: a train whose devices count a species in different windows (a subwagon
-  // for a systematic) stops here, although the purity's histograms, the producer's, do not depend on them; that case
-  // has no purity per window yet, and would need the block to say which device it is for.
+  // 'devices', the correlation devices whose pairs hold these candidates (PairsWithCandidatesFrom). Here, before any
+  // fit, as the binnings are checked; the correlation tasks compare the stamped windows again with the device whose
+  // pairs they read, which may be of another train (CorrelationTask::CheckPurityWindow). A species not cut in mass
+  // online (the pion) has nothing to compare.
+  // The devices must agree, as for pion_window. One that selects its own candidates has its own purity, so a subwagon may
+  // vary the window; devices that read the producers' tables share one histogram, and with different windows they stop
+  // here: that case has no purity per window yet, and would need the block to say which device it is for.
   void CheckFitWindowsAgainstTrain(const std::string& particle, const std::string& purityKey,
                                    const std::map<std::string, AnalysisStructures::FitConfig>& configs,
                                    const std::vector<TrainConfig::Device>& devices) const
@@ -454,7 +457,7 @@ class DataCorrectionTask : public IAnalysisTask
   // overrides of the other side would stop the run, or be accepted and never applied. WriteCountedPion takes each bin
   // from the side it is on. No CCDB map: O2 applies none of them, and the pion as counted is not one fit.
   void InitPionWindow(const rapidjson::Value& node, TFile* inputFile, const std::string& inputPath,
-                      const std::vector<TrainConfig::Record>& records, const std::vector<TrainConfig::Device>& devices)
+                      const std::vector<TrainConfig::Record>& records, const std::vector<TrainConfig::Device>& correlations)
   {
     using Inputs = AnalysisStructures::PionWindowInputs;
     const std::string ctx = std::format("{}.pion_window", GetName());
@@ -465,9 +468,9 @@ class DataCorrectionTask : public IAnalysisTask
     // The selection of the pairs whose pions these histograms hold, the same for every correlation device that counted them
     // (SameOnAllDevices): ε_win is the efficiency of their window, and is stamped with it for the correlation tasks to
     // compare with theirs.
-    const std::vector<TrainConfig::Device> pairs = TrainConfig::PairsWithPionsFrom(records, producerPath, devices, ctx);
-    provenance[TrainConfig::ProvenanceKey("pion_window")] = TrainConfig::Describe(pairs);
-    std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> selection = TrainConfig::OnlinePionSelection(pairs, ctx);
+    const std::vector<TrainConfig::Device> pairDevices = TrainConfig::PairsWithCandidatesFrom(records, producerPath, correlations, ctx);
+    provenance[TrainConfig::ProvenanceKey("pion_window")] = TrainConfig::Describe(pairDevices);
+    std::optional<TrainConfig::Sourced<TrainConfig::PionSelection>> selection = TrainConfig::OnlinePionSelection(pairDevices, ctx);
     if (!selection) {
       throw std::runtime_error(std::format(
         "[FATAL] {}: the window efficiency is that of the window the pairs were counted in, "
