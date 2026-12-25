@@ -1626,10 +1626,8 @@ class CorrelationTaskBase : public IAnalysisTask
     }
 
     // 2. Initialize matrix for Mult Trends: [ParticleIndex][DeltaYIndex]
-    hNormalisationRelError = std::make_unique<TH1D>(IONames::kNormalisationRelError.c_str(),
-                                                    "Relative uncertainty of the per-trigger normalisation;Multiplicity Percentile (%);#sigma_{N}/N",
-                                                    BinningUtils::NBins(multBinning), multBinning.data());
-    hNormalisationRelError->SetDirectory(0);
+    hNormalisationRelError = HistogramUtils::MakeHistogram<TH1D>(
+      IONames::kNormalisationRelError, "Relative uncertainty of the per-trigger normalisation;Multiplicity Percentile (%);#sigma_{N}/N", multBinning);
     hNormalisationRelError->Sumw2(); // the bins hold numbers, not counts: errors 0, not sqrt(content)
     h1MultTrends.resize(assocParticles.size());
     if (applyExtrapolation) {
@@ -1647,17 +1645,13 @@ class CorrelationTaskBase : public IAnalysisTask
         std::string hName = IONames::Trend(p.name, dyLimit, IONames::TrendKind::Measured);
         std::string hTitle = std::format("Yield Trend {} |#Delta y| < {};Multiplicity Percentile (%);dN_{{{}}}/dy", p.name, dyTitleStr, p.name);
 
-        std::unique_ptr<TH1F> hTrend = std::make_unique<TH1F>(hName.c_str(), hTitle.c_str(), BinningUtils::NBins(multBinning), multBinning.data());
-        hTrend->SetDirectory(0);
-        h1MultTrends[pIdx].push_back(std::move(hTrend));
+        h1MultTrends[pIdx].push_back(HistogramUtils::MakeHistogram<TH1F>(hName, hTitle, multBinning));
 
         if (doExtrapForThis) {
           std::string hExtrapName = IONames::Trend(p.name, dyLimit, IONames::TrendKind::Extrapolated);
           std::string hExtrapTitle = std::format("Extrapolated Yield Trend {} |#Delta y| < {};Multiplicity Percentile (%);dN_{{{}}}/dy", p.name, dyTitleStr, p.name);
 
-          std::unique_ptr<TH1F> hTrendExtrap = std::make_unique<TH1F>(hExtrapName.c_str(), hExtrapTitle.c_str(), BinningUtils::NBins(multBinning), multBinning.data());
-          hTrendExtrap->SetDirectory(0);
-          h1MultTrendsExtrap[pIdx].push_back(std::move(hTrendExtrap));
+          h1MultTrendsExtrap[pIdx].push_back(HistogramUtils::MakeHistogram<TH1F>(hExtrapName, hExtrapTitle, multBinning));
         }
       }
     }
@@ -1758,8 +1752,7 @@ class CorrelationTaskBase : public IAnalysisTask
     }
 
     std::string extName = IONames::Spectrum(config.name, dyLimit, multBinning, multBin, IONames::SpectrumKind::Extended);
-    std::unique_ptr<TH1> hSpecExt = std::make_unique<TH1D>(extName.c_str(), extName.c_str(), BinningUtils::NBins(extBinning), extBinning.data());
-    hSpecExt->SetDirectory(0);
+    std::unique_ptr<TH1> hSpecExt = HistogramUtils::MakeHistogram<TH1D>(extName, extName, extBinning);
 
     // 6. Copy measured contents (shifted by 1 bin to the right)
     for (int bin = 1; bin <= hSpec->GetNbinsX(); ++bin) {

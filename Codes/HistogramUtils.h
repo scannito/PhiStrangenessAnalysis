@@ -118,6 +118,38 @@ inline std::pair<double, double> IntegralAndErrorInBins(const TH3* h, BinningUti
 template <typename T>
 concept RootHistogram = std::derived_from<T, TH1>;
 
+namespace Detail
+{
+// ROOT makes one bin of a binning without bins: an axis 0..1 without edges, a read past the end of the array with one.
+inline void RequireBins(const std::string& histName, std::span<const double> edges)
+{
+  if (edges.size() < 2)
+    throw std::runtime_error(std::format("[FATAL] MakeHistogram: '{}' has a binning of {} edges; at least two are needed.",
+                                         histName, edges.size()));
+}
+} // namespace Detail
+
+// An empty histogram on the edges of a binning (two for a TH2), detached. The number of bins is taken from the edges, so
+// the two cannot disagree, as they can in ROOT's constructors, which take them apart.
+template <RootHistogram THType>
+inline std::unique_ptr<THType> MakeHistogram(const std::string& name, const std::string& title, std::span<const double> x)
+{
+  Detail::RequireBins(name, x);
+  auto h = std::make_unique<THType>(name.c_str(), title.c_str(), BinningUtils::NBins(x), x.data());
+  h->SetDirectory(0);
+  return h;
+}
+template <RootHistogram THType>
+inline std::unique_ptr<THType> MakeHistogram(const std::string& name, const std::string& title, std::span<const double> x,
+                                             std::span<const double> y)
+{
+  Detail::RequireBins(name, x);
+  Detail::RequireBins(name, y);
+  auto h = std::make_unique<THType>(name.c_str(), title.c_str(), BinningUtils::NBins(x), x.data(), BinningUtils::NBins(y), y.data());
+  h->SetDirectory(0);
+  return h;
+}
+
 // Struct required by the projection utility
 struct AxisToCut {
   int axis{0};
@@ -184,15 +216,12 @@ inline std::unique_ptr<TH1> ConstructSpectrum(std::span<const TH1* const> hConta
                                               const std::string& histName,
                                               double absLimToIntegrate)
 {
-  if (binning.size() < 2) {
-    throw std::runtime_error(std::format("[FATAL] ConstructSpectrum of '{}': the binning needs at least two edges.", histName));
-  }
   if (static_cast<size_t>(BinningUtils::NBins(binning)) != hContainer.size()) {
     throw std::runtime_error(std::format("[FATAL] ConstructSpectrum of '{}': {} histograms for {} bins; there must be one per bin.",
                                          histName, hContainer.size(), BinningUtils::NBins(binning)));
   }
 
-  std::unique_ptr<TH1> hSpectrum = std::make_unique<TH1D>(histName.c_str(), "; p_{T} (GeV/#it{c}); 1/N_{trig} d^{2}N/dp_{T}d#Deltay", BinningUtils::NBins(binning), binning.data());
+  std::unique_ptr<TH1> hSpectrum = MakeHistogram<TH1D>(histName, "; p_{T} (GeV/#it{c}); 1/N_{trig} d^{2}N/dp_{T}d#Deltay", binning);
 
   for (int ptBin : BinningUtils::BinIndices(binning)) {
     auto [binContent, binError] = IntegralAndErrorWholeBins(hContainer[ptBin], -absLimToIntegrate, absLimToIntegrate);
@@ -200,8 +229,6 @@ inline std::unique_ptr<TH1> ConstructSpectrum(std::span<const TH1* const> hConta
 
     SetBinValueAndError(hSpectrum.get(), ptBin, {binContent / normalizationFactor, binError / normalizationFactor});
   }
-
-  hSpectrum->SetDirectory(0);
 
   return hSpectrum;
 }

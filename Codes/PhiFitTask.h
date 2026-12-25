@@ -96,11 +96,7 @@ class PhiFitTask : public IAnalysisTask
     const std::string axesTitles = ";Multiplicity percentile (%);p_{T} (GeV/#it{c})";
 
     auto makeTriggerMatrix = [&](const std::string& name, const std::string& title) {
-      auto h = std::make_unique<TH2D>(name.c_str(), (title + axesTitles).c_str(),
-                                      BinningUtils::NBins(multBinning), multBinning.data(),
-                                      BinningUtils::NBins(ptPhiBinning), ptPhiBinning.data());
-      h->SetDirectory(0);
-      return h;
+      return HistogramUtils::MakeHistogram<TH2D>(name, title + axesTitles, multBinning, ptPhiBinning);
     };
 
     h2TriggerSignal = makeTriggerMatrix(IONames::kTriggerSignal, "Raw Signal Yield");

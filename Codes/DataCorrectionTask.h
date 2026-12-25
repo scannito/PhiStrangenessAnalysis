@@ -292,21 +292,14 @@ class DataCorrectionTask : public IAnalysisTask
 
     const std::string multTag = IONames::MultTag(classes, classBin);
     PuritySpectrum spectrum;
-    spectrum.purity = std::make_unique<TH1F>(IONames::Purity(purity.purityKey, multTag, which).c_str(),
-                                             "; p_{T} (GeV/#it{c}); S/(S+B)", BinningUtils::NBins(binning), binning.data());
-    spectrum.purity->SetDirectory(0);
+    spectrum.purity = HistogramUtils::MakeHistogram<TH1F>(IONames::Purity(purity.purityKey, multTag, which), "; p_{T} (GeV/#it{c}); S/(S+B)", binning);
     // In double: the edges are compared with the online ones, which a float would round.
-    auto makeWindowEdge = [&](IONames::WindowEdge edge, const char* title) -> std::unique_ptr<TH1> {
-      auto h = std::make_unique<TH1D>(IONames::PurityWindow(purity.purityKey, multTag, edge, which).c_str(), title,
-                                      BinningUtils::NBins(binning), binning.data());
-      h->SetDirectory(0);
-      return h;
+    auto makeWindowEdge = [&](IONames::WindowEdge edge, const char* title) {
+      return HistogramUtils::MakeHistogram<TH1D>(IONames::PurityWindow(purity.purityKey, multTag, edge, which), title, binning);
     };
     spectrum.windowLow = makeWindowEdge(IONames::WindowEdge::Low, "; p_{T} (GeV/#it{c}); lower edge of the integrated mass window");
     spectrum.windowHigh = makeWindowEdge(IONames::WindowEdge::High, "; p_{T} (GeV/#it{c}); upper edge of the integrated mass window");
-    spectrum.signalFraction = std::make_unique<TH1D>(std::format("h1{}SignalFraction_{}{}", purity.purityKey, multTag, nameSuffix).c_str(), "",
-                                                     BinningUtils::NBins(binning), binning.data());
-    spectrum.signalFraction->SetDirectory(0);
+    spectrum.signalFraction = HistogramUtils::MakeHistogram<TH1D>(std::format("h1{}SignalFraction_{}{}", purity.purityKey, multTag, nameSuffix), "", binning);
 
     const BinningUtils::BinRange mult = BinningUtils::MapToSourceBins(multBinning, classes)[classBin];
     for (int ptBin : BinningUtils::BinIndices(binning)) {
@@ -392,10 +385,8 @@ class DataCorrectionTask : public IAnalysisTask
     // interval a bin stands for must be readable from the object itself.
     std::unique_ptr<TH2F> h2CCDB;
     if (ccdbMap) {
-      h2CCDB = std::make_unique<TH2F>(std::format("h2{}Purity", purityKey).c_str(), ";Multiplicity percentile (%);p_{T} (GeV/#it{c})",
-                                      BinningUtils::NBins(multBinning), multBinning.data(),
-                                      BinningUtils::NBins(sourceBinning), sourceBinning.data());
-      h2CCDB->SetDirectory(0);
+      h2CCDB = HistogramUtils::MakeHistogram<TH2F>(std::format("h2{}Purity", purityKey), ";Multiplicity percentile (%);p_{T} (GeV/#it{c})", multBinning,
+                                                   sourceBinning);
     }
 
     // The mapping between the two binnings is derived by the constructor, so it

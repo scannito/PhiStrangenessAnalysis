@@ -446,8 +446,7 @@ class EfficiencyCalculator
     // The counts, on the producer's pT axis and inside the map's range (the bins outside stay empty).
     const std::vector<double> producerPt = BinningUtils::AxisEdges(ptAxis);
     auto counts = [&](const char* what) {
-      auto h = std::make_unique<TH1D>(std::format("h{}Window{}_{}", data.name, what, multTag).c_str(), "", ptAxis->GetNbins(), producerPt.data());
-      h->SetDirectory(0);
+      auto h = HistogramUtils::MakeHistogram<TH1D>(std::format("h{}Window{}_{}", data.name, what, multTag), "", producerPt);
       h->Sumw2();
       return h;
     };
