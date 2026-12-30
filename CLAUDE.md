@@ -267,8 +267,12 @@ strings.
   28-29 October 2026); a `+ 1` on an edge index (`edges[index + 1]`, the upper edge) is not a bin.
 - **An integral and its error come as a pair, from `HistogramUtils`**: `IntegralAndErrorWholeBins` (the range must fall
   on bin edges), `IntegralAndErrorFractional` (a range that does not come from the binning, the cut bins by their
-  fraction) or `IntegralAndErrorInBins` (a TH3 region already in ROOT bins). `TH1::IntegralAndError`, with its error by reference, stays inside them, never in the code of a task or of
+  fraction) or `IntegralAndErrorInBins` (a TH3 or TH2 region already in ROOT bins). `TH1::IntegralAndError`, with its error by reference, stays inside them, never in the code of a task or of
   another helper (the owner's choice, 30 October 2026).
+- **An empty histogram on a binning is made with `HistogramUtils::MakeHistogram`** (one binning, or two for a TH2), not
+  with ROOT's constructor: it takes the number of bins from the edges, so the two cannot disagree, detaches the histogram
+  and stops on a binning of less than two edges. ROOT's constructor stays for uniform axes, and in
+  `RootIO::WriteBinningStamp`, which has its own check (the owner, 25 December 2026).
 - **The names and layout of `PhiAssocSpectra` come from `IONames`**, in the task that writes
   them and in every reader: object names, the `Spectra`/`Trends`/`Ratios`
   directories, the section names. So do the other names one task writes and another looks up (the

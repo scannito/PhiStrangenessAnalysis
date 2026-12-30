@@ -1956,7 +1956,7 @@ corrections block was checked*); the keys are in `README.md`. What is left of it
   a build directory configured for the other's sources, not checked), so the plan is one checkout, Sapling
   only. `brew install sapling` upgrades `openssl@3` and `python@3.13`: not while a build runs.
 
-### Species-specific corrections not implemented: Λ feed-down (π primary fraction from MC done)
+### Species-specific corrections: π primary fraction, Λ feed-down
 
 **The π primary fraction from MC (8 December 2026).** `mc_correction_task`, with `"primary_fraction": true` on the π entry
 of `mc_particles` (and its `producer_path`, shared with `nsigma_window`), divides the producer's `h2RecMCDCAxyPrimPi` by the sum of it, `h2RecMCDCAxySecWeakDecayPi` and
@@ -2039,15 +2039,71 @@ Not compared: the options of the `track-selection` service (`itsMatching`, `etaM
 `isGlobalTrackWoDCA`. They are the same in every train record (23 December 2026), and nothing checks it; the record holds
 them, so they could be compared too.
 
-The Λ needs a feed-down correction that the framework does not have. The histograms it needs were added to
-the O2Physics task in #18061 ("Added necessary histograms for Lambda feeddown"); nothing reads them here yet.
-How it enters the correlation (a scale factor on the spectrum, or a feed-down correlation to subtract) is still
-to be decided. In the correction structure it is an optional per-particle correction, accepted only for the
-species that have it; until it is implemented, a configuration that asks for it must throw, not be ignored.
+#### The Λ feed-down
 
-The Λ comes back as an associated species without it (the owner, 23 November 2026): its results will include the Λ
-from Ξ decays until the correction exists, and `QUESTIONS_FOR_EXPERTS.md` asks how it should enter. The MC trains
-already hold what it needs, `v0-reduced-cand-producer/k0sReducedCandidates/h2LambdaFromXi` (and `h2AntiLambdaFromXi`).
+The Λ (and anti-Λ) from Ξ decays, subtracted from the corrected Λ spectrum of each cell (multiplicity class, Δy window)
+before it is written, fitted and integrated (23 December 2026, `FeedDown.h`). For the Λ bin i:
+
+  term(i) = Σ_k f(i,k) · X(k) / (ε_Λ(i) · SL_Λ(i) · Δ_i),  X(k) = Y_Ξ(j) · Δ_j · SL_Ξ(j) · w(k,j)
+
+- k: the fine Ξ pT bins of the MC histograms; j: the wide bin of the measured Ξ spectrum that holds k; Δ the bin widths,
+  because a spectrum is a density and f relates numbers.
+- f(i,k) = reconstructed Λ in i from a Ξ generated in k, over the generated Ξ− + Ξ+ of k. It holds the branching
+  ratio and the acceptance and efficiency of the secondary Λ, so the term is divided by the ε_Λ the spectrum was divided by.
+- The denominator of f has both charges and the numerator one: the measured Ξ spectrum, which f multiplies, is Ξ− + Ξ+,
+  while the Λ come from the Ξ− and the Ξ0 and the anti-Λ from their antiparticles. Over the Ξ− alone the term of the Λ
+  would be twice as large. It assumes in the data the Ξ+/Ξ− ratio of the MC (631/625 generated in the local test of 23
+  December 2026); measuring the two apart would drop the assumption (*Limits*, below).
+- ε_Λ is the multiplicity-integrated map, as f is, in every consumer, also where the efficiency was applied online: it
+  relates the two counts of one MC, whoever corrected the pairs.
+- Y_Ξ: the corrected φ-Ξ spectrum of the same cell, purity included.
+- w: how the Ξ of a wide bin are spread inside it, `xi_shape`: the Levy fitted to that spectrum (`fit`), or the MC (`mc`).
+  The Ξ outside the measured pT come from the fit whatever the shape, and their part of the term is written apart.
+- SL: the signal losses, only where they are applied (NoPhi). f counts the Ξ of the reconstructed events and Y_Ξ those of
+  all, so only the ratio of the two losses is left.
+- The neutral Ξ is not measured, `neutral_xi`: `mc`, the Λ from it as the generator makes them, or `twice_charged`, as many
+  as from the charged one. The two values of each choice are its systematic.
+
+Written: by `mc_correction_task` (`"feed_down": true` on the Λ and anti-Λ of `mc_particles`), f from charged and neutral
+mothers and the generated Ξ, in `{binning_name}/FeedDown/{species}`; by the correlation tasks, in
+`{scheme}/{section}/{species}/FeedDown`, the spectrum before, the term, its part from outside the measured pT and the X(k)
+it was made from. What was asked is in `Applied/feed_down`.
+
+What stops the run: an efficiency counted in a mass window, since the Λ of f are counted without one (it would not divide
+out); a charge without its generated Ξ (O2Physics fills each only with its Λ in `activeCorrelationTypes`); an MC that counts
+only the events with a φ; the Ξ not among the associated particles, not extrapolated, or with its efficiency or that of the
+Λ applied nowhere. A cell whose Ξ spectrum is empty or whose fit did not converge follows `on_invalid_correction_bin`.
+
+Checked with a toy (Ξ spectra different in the data and in the MC): the term over the true one is 0.99-1.02 with the
+statistics of the toy with the `fit` shape, 0.96 ± 0.07 in 4.2-6.4; with the `mc` shape 0.95-1.03, and 0.66 in 4.2-6.4,
+where the wide bin holds most of the difference.
+
+Limits.
+- Not in the errors of the bins: one Ξ bin moves several Λ bins together, the Λ and the Ξ of a cell share the error of the
+  Ξ (and so does their ratio), the error of ε_Λ is common to the spectrum and to every class.
+- **To propagate: the error of the extrapolated Ξ.** The X(k) outside the measured pT have error 0, which is a missing error
+  and not a small one: `Compute` receives the fitted function without its covariance, and `TF1::IntegralError` without a
+  matrix takes that of the last fit made, which may be another. To do: keep the covariance of the central Ξ fit next to the
+  function, pass it to `IntegralError`, and sum these k linearly, since they move with the same parameters (today each is a
+  range of its own, so they would add in quadrature). Left out even then: the correlation with the measured Ξ the fit was
+  made on, and the choice of the function, a systematic. How much it matters is told by the part of the term from outside,
+  written apart; not measured yet (30 December 2026).
+- **To propagate: the error of the signal losses** (NoPhi only). `Compute` reads their contents and not their errors, the MC
+  statistics; the spectra do the same (section 13, *The uncertainty of the maps*). SL_Ξ cancels for the measured Ξ, whose
+  spectrum was divided by the same bin of the same map: its error matters only through the fit, so mostly for the Ξ outside
+  the measured pT. SL_Λ divides the inclusive spectrum and the term alike, so its error is one factor on the primary
+  spectrum of each pT bin: to be propagated there with that of the other maps, not added to the term as independent.
+- The Λ from Ω decays are not subtracted.
+- |Δy| < 0.1 is biased if the φ-Ξ near side is narrow (below).
+- Not on in any configuration: it needs MC trains with O2Physics #19402, with both Λ and anti-Λ in
+  `activeCorrelationTypes`, no mass window in the efficiency, and the last Ξ edge at 6.4.
+- To do with those trains: an MC closure, the inclusive spectrum minus the term against the primary Λ.
+- Possible later, not planned: matter and antimatter apart, the Λ corrected with the Ξ− alone and the anti-Λ with the Ξ+.
+  It would drop the assumption on Ξ+/Ξ−, and each Ξ spectrum, with its fit, would have half the statistics. The MC side is
+  nearly ready: the generated Ξ are already in one histogram per charge, and so are the numerators, one per Λ. Missing: in
+  O2Physics the Ξ as two species (`kXi` holds both; the sign is known when a cascade is selected), with their pairs, mass
+  spectra and efficiencies; here two associated particles instead of `Xi`, with their purities and maps, and the Ξ of each
+  Λ in `feed_down` instead of the one `IONames::kXiParticle`.
 
 **How the inclusive V0 analysis subtracts it (12 December 2026).** The ALICE analysis note on V0s versus multiplicity
 in pp at 13.6 TeV (2025, section 6.4, eqs. 6-7; the note the Λ cuts were taken from) subtracts the feed-down from Ξ on
@@ -2063,15 +2119,10 @@ one, fills it with the Λ from charged and neutral Ξ (the generator's Ξ−/Ξ0
 from charged Ξ only and doubles the result. The difference of the two is the systematic. The same for the anti-Λ, with
 the Ξ+.
 
-What this framework has for it: the numerator of F is `h2LambdaFromXi` (reco Λ pT against the pT of its mother, Ξ− or
-Ξ0 in |y| < 0.5), filled in `processMCReco` only, so from the MC trains, in the "MC Ratio" form. O2Physics branch
-`phistrange-pion-allcands-mc` (12 December 2026, not yet in a PR) splits it by mother, `h2LambdaFromChargedXi` and
-`h2LambdaFromNeutralXi` (and the anti-Λ pair), so that both methods can be formed, drops the |y| cut on the mother (see
-below) and sets the default `binspTXi` to the Ξ binning of the correlation; the wagons set `binspTXi` explicitly, with
-the old edges (2.5, 4, 6), so they have to be changed on Hyperloop. The denominator is the
-generated charged Ξ of the efficiency (`phiStrangeCorrelation`), and the Ξ spectrum per trigger is measured in the same
-classes of multiplicity and Δy as the Λ, with the extrapolation fit already on it (`SpectrumExtrapolator`). Its error
-is correlated across the bins of the Λ spectrum, as the map's (CLAUDE.md, *Physics*).
+Here F is made from the histograms of O2Physics #19402: `h2LambdaFromChargedXi` and `h2LambdaFromNeutralXi` (and the
+anti-Λ pair), split by mother so that both methods can be formed and without a |y| cut on the mother (see below), over
+`h2XiMinusMCGenAssocRecoFeedDown` and `h2XiPlusMCGenAssocRecoFeedDown`. The older `h2LambdaFromXi`, both mothers together
+and with that cut, is not read.
 
 One difference from the inclusive case: the Λ from a Ξ does not have the rapidity of its Ξ, so in the correlation it
 may fall in another Δy class than the Ξ it is subtracted with. The decay has Q ≈ 66 MeV; in the Ξ rest frame the Λ has
@@ -2359,7 +2410,7 @@ item 3 of *The order of the switch*.
     the MC knows which tracks are π. Its error is binomial (`"B"`), the numerator being a subset of the denominator.
 - **Where it is applied: on the spectrum, cell by cell, as the purity** (`h1Spectrum->Divide`, next to the
   `Multiply` by the purity in `CorrelationTaskBase`), so that $\delta\varepsilon_{win}/\varepsilon_{win}$ enters the
-  bin. Not in `h1Corrections` with the efficiency: `Correction()` reads the bin content only, and the error would be
+  bin. Not in `Correction()` with the efficiency: it reads the bin content only, and the error would be
   lost. In the base class, because the WPDG closures need $\varepsilon^{MC}_{win}$ too.
 - **The configuration.** One key in `corrections.particles.Pi` choosing the source, `"data"` or `"mc"`, accepted for Pi
   only, recorded in the provenance. Written (1 December, with the owner) as `"window_efficiency": {"source": "mc",

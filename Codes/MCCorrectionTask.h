@@ -117,19 +117,21 @@ class MCCorrectionTask : public IAnalysisTask
     int pIdx = 0;
     for (const auto& p : particles) {
       const std::string ctx = std::format("{} mc_particles[{}]", GetName(), pIdx++);
-      JsonConfig::RequireKnownKeys(p, {"name", "dir_name", "input_mc_file", "rebinning_pt", "producer_path", "nsigma_window", "primary_fraction"}, ctx);
+      JsonConfig::RequireKnownKeys(p, {"name", "dir_name", "input_mc_file", "rebinning_pt", "producer_path", "nsigma_window", "primary_fraction", "feed_down"}, ctx);
       std::string name = JsonConfig::RequireString(p, "name", ctx);
-      // The pion's alone: its window efficiency, its primary fraction, and where its producer's histograms are
-      for (const char* key : {"producer_path", "nsigma_window", "primary_fraction"}) {
-        if (name != IONames::kPionParticle && JsonConfig::OptionalMember(p, key))
-          throw std::runtime_error(std::format("[FATAL] {}: '{}' is the pion's; {} has none.", ctx, key, name));
+      for (const auto& [key, species] : kSpeciesSpecificKeys) {
+        if (JsonConfig::OptionalMember(p, key.c_str()) && std::ranges::find(species, name) == species.end())
+          throw std::runtime_error(std::format("[FATAL] {}: '{}' does not apply to {}.", ctx, key, name));
       }
       const rapidjson::Value* windowNode = JsonConfig::TryObject(p, "nsigma_window", ctx);
       const bool primaryFraction = JsonConfig::OptionalBool(p, "primary_fraction", false, ctx);
-      // Where the pion producer's histograms are, for both: O2Physics paths, so declared (CLAUDE.md, Configuration);
-      // once, since the two read the same producer, and required by either
+      const bool feedDown = JsonConfig::OptionalBool(p, "feed_down", false, ctx);
+      // Where the producer's histograms are, for all three: O2Physics paths, so declared (CLAUDE.md, Configuration); once,
+      // since those of a particle read the same producer, and required by any
       const std::optional<std::string> producerPath =
-        windowNode || primaryFraction ? std::optional(JsonConfig::RequireString(p, "producer_path", ctx)) : std::nullopt;
+        windowNode || primaryFraction || feedDown ? std::optional(JsonConfig::RequireString(p, "producer_path", ctx)) : std::nullopt;
+      if (!producerPath && JsonConfig::OptionalMember(p, "producer_path"))
+        throw std::runtime_error(std::format("[FATAL] {}: 'producer_path' of {} is read only with 'nsigma_window', 'primary_fraction' or 'feed_down'.", ctx, name));
 
       // Default: the particle name lowercased, which is how the O2 task names
       // its output directories ("lambda", "antilambda"). Override it for a
@@ -202,9 +204,9 @@ class MCCorrectionTask : public IAnalysisTask
       multBinning = globalCfgs.ResolveMultBinning(data.h3MCGen->GetXaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
       globalCfgs.ResolvePtBinning(name, data.h3MCGen->GetYaxis(), std::format("{} in '{}'", h3MCGenName, particleInputFile));
 
-      // The producer whose histograms ε_win^MC and the primary fraction are counted from must be the pion map's, in the
-      // same records: its selection, stamped next to both for the correlation tasks to compare with their pairs', is that
-      // of the map. Called for the check: a map is of one device per record.
+      // The producer whose histograms ε_win^MC, the primary fraction and the feed-down are counted from must be the one of
+      // the particle's map, in the same records: its selection, stamped for the correlation tasks to compare with their
+      // pairs', is that of the map. Called for the check: a map is of one device per record.
       if (producerPath)
         TrainConfig::PairsWithCandidatesFrom(input.records, *producerPath, input.devices, std::format("{}.producer_path", ctx));
 
@@ -267,6 +269,9 @@ class MCCorrectionTask : public IAnalysisTask
         }
       }
 
+      if (feedDown)
+        data.feedDown = ReadFeedDown(input.file.get(), input.devices, *producerPath, name, ctx);
+
       data.rebinningPt = JsonConfig::TryEdges(p, "rebinning_pt", ctx);
 
       dataCollection.push_back(std::move(data));
@@ -297,6 +302,12 @@ class MCCorrectionTask : public IAnalysisTask
         "correlation tasks cannot check that the corrections file is the one their key says.",
         GetName());
     }
+    if (phiTriggered && phiTriggered->value && std::ranges::any_of(dataCollection, [](const auto& data) { return data.feedDown.has_value(); }))
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: 'feed_down' cannot be measured on this MC, which counted only the events with a phi ({}): the generated "
+        "Xi are those of these events alone, while the Lambda from their decays are counted in other events too. Ask for "
+        "'feed_down' in the block of the MC without trigger, the one of the efficiencies, and remove it from this one.",
+        GetName(), phiTriggered->source));
     std::string genAssocRecoEventPath = std::format("{}event/hGenMCAssocRecoMultiplicityPercent", mcBasePath);
     std::string genEventPath = std::format("{}event/hGenMCMultiplicityPercent", mcBasePath);
 
@@ -450,6 +461,14 @@ class MCCorrectionTask : public IAnalysisTask
         const std::unique_ptr<TH1> h = EfficiencyCalculator::ComputePrimaryFraction(data, multBinning);
         writeInto(IONames::CorrectionMapPath(globalCfgs.binningName, CorrectionMap::PrimaryFraction, SpectrumBinning::Analysis), h.get());
       }
+      // The feed-down of the Lambda, multiplicity-integrated: how a Xi decays does not depend on it, and its numerators
+      // have no such axis
+      if (data.feedDown) {
+        const std::vector<std::string> path = IONames::FeedDownPath(globalCfgs.binningName, data.name);
+        for (const auto& matrix : EfficiencyCalculator::ComputeFeedDownMatrices(data))
+          writeInto(path, matrix.get());
+        writeInto(path, data.feedDown->generatedXi.get());
+      }
     }
   }
 
@@ -499,8 +518,74 @@ class MCCorrectionTask : public IAnalysisTask
   }
 
  private:
+  // The keys of an entry of mc_particles that apply to some species only, and those species
+  inline static const std::map<std::string, std::vector<std::string>> kSpeciesSpecificKeys{
+    {"feed_down", IONames::kFeedDownSpecies},
+    {"nsigma_window", {IONames::kPionParticle}},
+    {"primary_fraction", {IONames::kPionParticle}}};
+
   using CorrectionMap = IONames::CorrectionMap;
   using SpectrumBinning = IONames::SpectrumBinning;
+
+  // The histograms of the feed-down of 'name', the Lambda or the anti-Lambda: the true ones from a Xi decay among the
+  // candidates of 'producerPath', and the generated Xi of mc_base_path, the sum of the two charges
+  AnalysisStructures::FeedDownInputs ReadFeedDown(TFile* file, const std::vector<TrainConfig::Device>& devices, const std::string& producerPath,
+                                                  const std::string& name, const std::string& ctx) const
+  {
+    // The numerators are counted without a mass window whatever the options, and are divided by the efficiency: it must be
+    // counted without one too
+    const auto window = TrainConfig::OnlineMassWindow(devices, *TrainConfig::FindMassWindowOptions(name), ctx); // Empty: not known
+    if (!window) {
+      Logger::Warn(
+        "{}: 'feed_down': whether the efficiency of {} is counted in a mass window is not known (an input without a train configuration): with "
+        "one, the feed-down is too large by what the window loses.",
+        GetName(), name);
+    } else if (window->value) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: 'feed_down': the efficiency of {} is counted in the mass window {} ({}), and the {} from Xi decays "
+        "without one. Use the MC wagon without the window.",
+        ctx, name, TrainConfig::DescribeMassWindow(window->value), window->source, name));
+    }
+
+    AnalysisStructures::FeedDownInputs in;
+    in.fromCharged = RootIO::GetUniqueOrThrow<TH2F>(file, std::format("{}h2{}FromChargedXi", producerPath, name), GetName());
+    in.fromNeutral = RootIO::GetUniqueOrThrow<TH2F>(file, std::format("{}h2{}FromNeutralXi", producerPath, name), GetName());
+    // O2Physics books both charges and fills each only with the Lambda it decays into (Xi- to Lambda, anti-Xi+ to AntiLambda)
+    // among activeCorrelationTypes
+    auto readXi = [&](const char* charge, const char* daughter) {
+      const std::string path = std::format("{}xi/h2Xi{}MCGenAssocRecoFeedDown", mcBasePath, charge);
+      auto h2 = RootIO::GetUniqueOrThrow<TH2F>(file, path, GetName());
+      if (!(h2->Integral() > 0.0))
+        throw std::runtime_error(std::format(
+          "[FATAL] {}: 'feed_down': no generated Xi{} ('{}' is empty). The Xi of both charges are needed, and the MC wagon "
+          "counts the Xi{} only with {} in activeCorrelationTypes.",
+          ctx, charge, path, charge, daughter));
+      return h2;
+    };
+    // The sum of the charges for the Lambda and for the anti-Lambda alike, though each comes from one of them: the matrix
+    // multiplies the Xi measured in the data, where the two are counted together. Over its own charge alone it would be twice
+    // as large. It assumes in the data the anti-Xi+/Xi- ratio of the MC (DESIGN_NOTES.md section 13, "The Λ feed-down")
+    const auto h2Xi = readXi("Minus", "Lambda");
+    h2Xi->Add(readXi("Plus", "AntiLambda").get());
+    // Summed over multiplicity, under- and overflow included: the numerators have no such axis and count every event, also
+    // those a shorter binsMult would leave outside
+    in.generatedXi.reset(h2Xi->ProjectionY(IONames::kFeedDownGeneratedXi.c_str(), 0, h2Xi->GetNbinsX() + 1, "e"));
+    in.generatedXi->SetDirectory(0);
+    in.generatedXi->SetTitle(";#Xi p_{T} (GeV/#it{c});generated #Xi^{-} + #bar{#Xi}^{+}");
+
+    for (const TH2* h : {in.fromCharged.get(), in.fromNeutral.get()}) {
+      BinningUtils::RequireSameAxis(h->GetYaxis(), in.generatedXi->GetXaxis(), std::format("{} Xi pT", h->GetName()), "generated Xi pT", ctx);
+      const double inRange = h->Integral();
+      if (!(inRange > 0.0))
+        throw std::runtime_error(std::format("[FATAL] {}: 'feed_down': '{}{}' is empty.", ctx, producerPath, h->GetName()));
+      // Of the bins of the Lambda axis, those whose Xi is off its own
+      const double all = h->Integral(1, h->GetNbinsX(), 0, h->GetNbinsY() + 1);
+      if (all > inRange)
+        Logger::Warn("{}: '{}': {:.2g}% of the {} come from a Xi outside its pT axis, and are not in the feed-down.", GetName(), h->GetName(),
+                     100.0 * (all - inRange) / all, name);
+    }
+    return in;
+  }
 
   AnalysisSettings globalCfgs;
 

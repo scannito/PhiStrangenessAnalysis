@@ -249,8 +249,8 @@ small tables (`RootIO::WriteTable`: a detached `TTree`, one row per entry and on
 
 And one record that is not a table, read by `Compare`: what was applied to the spectra of a species, a directory
 `Applied` in each species directory of a spectra file (`{scheme}/{section}/{species}/Applied`, `IONames::kAppliedDir`),
-one `TNamed` per correction (`RootIO::WriteFacts`). Today one: `purity`, the purity key the task multiplied the
-spectra by, or `none`. The key, not the production of `Purity.root`: two productions corrected with `pi_tpc` from two
+one `TNamed` per correction (`RootIO::WriteFacts`). Today two: `purity`, the purity key the task multiplied the
+spectra by, and `feed_down`, the two choices the Λ from Ξ decays were subtracted with; `none` where not applied. The key, not the production of `Purity.root`: two productions corrected with `pi_tpc` from two
 fits compare equal (recording the production would make every comparison of two periods differ). Written by `CorrelationTaskBase` from the hook that applied it, so it says what was done and not
 what the configuration asked; a further correction is one more fact there, and `Compare` reads every fact by key.
 Files written before 15 December 2026 lack it: their comparison is not checked, and says so. The provenance of a

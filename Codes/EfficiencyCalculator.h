@@ -12,6 +12,7 @@
 #include "THnSparse.h"
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <memory>
 #include <optional>
@@ -524,5 +525,40 @@ class EfficiencyCalculator
                                                EmptyDenominator::Fatal, ctx);
     ratio->SetTitle(";p_{T} (GeV/#it{c});primary fraction");
     return ratio;
+  }
+
+  // The reconstructed Lambda from the charged Xi and those from the neutral ones, in this order, both per generated charged
+  // Xi: (analysis pT of the Lambda, pT of the Xi). The counts merged on the Lambda axis before they are divided, as in every
+  // ratio here, and the Xi one kept fine: the correlation tasks weight it with the Xi of the data. Not binomial: the neutral
+  // Xi are not among the charged ones, nor are the Xi beyond |y| < 0.5 whose Lambda is inside.
+  static std::array<std::unique_ptr<TH2>, 2> ComputeFeedDownMatrices(const AnalysisStructures::LoadedMC& data)
+  {
+    const AnalysisStructures::FeedDownInputs& in = *data.feedDown;
+    const std::vector<double> lambdaBinning = AnalysisPtBinning(data);
+    const std::vector<double> xiBinning = BinningUtils::AxisEdges(in.generatedXi->GetXaxis()); // that of the numerators, checked when read
+
+    auto matrixOf = [&](const TH2* lambdaFromXi, const std::string& name) {
+      const std::vector<BinningUtils::BinRange> sourceBins = BinningUtils::MapToSourceBins(
+        BinningUtils::AxisEdges(lambdaFromXi->GetXaxis()), lambdaBinning, std::format("{} feed-down: an edge of 'rebinning_pt' in '{}'", data.name, lambdaFromXi->GetName()));
+
+      std::unique_ptr<TH2> matrix = HistogramUtils::MakeHistogram<TH2D>(
+        name, ";#Lambda p_{T} (GeV/#it{c});#Xi p_{T} (GeV/#it{c});reconstructed #Lambda per generated #Xi^{#pm}", lambdaBinning, xiBinning);
+      int emptyBins = 0;
+      for (int xiPtBin : BinningUtils::BinIndices(xiBinning)) {
+        const auto [xi, xiError] = HistogramUtils::GetBinValueAndError(in.generatedXi.get(), xiPtBin);
+        for (int lambdaPtBin : BinningUtils::BinIndices(lambdaBinning)) {
+          const auto [sum, sumError] = HistogramUtils::IntegralAndErrorInBins(lambdaFromXi, sourceBins[lambdaPtBin], BinningUtils::BinRange::Single(xiPtBin));
+          if (xi > 0.0)
+            HistogramUtils::SetBinValueAndError(matrix.get(), lambdaPtBin, xiPtBin, {sum / xi, std::hypot(sumError, sum * xiError / xi) / xi});
+          else if (sum > 0.0)
+            ++emptyBins;
+        }
+      }
+      if (emptyBins > 0)
+        Logger::Warn("EfficiencyCalculator: {} feed-down: {} bins of '{}' have {} and no generated Xi: they are left at 0.", data.name, emptyBins,
+                     lambdaFromXi->GetName(), data.name);
+      return matrix;
+    };
+    return {matrixOf(in.fromCharged.get(), IONames::kFeedDownFromCharged), matrixOf(in.fromNeutral.get(), IONames::kFeedDownFromNeutral)};
   }
 };

@@ -102,9 +102,11 @@ inline const std::string kPhiWeightedOnline{"PhiWeightedOnline"};
 // fact per correction (RootIO::WriteFacts), written by CorrelationTaskBase from what it applied, not from what the
 // configuration asked. PlotSeries::Compare compares every fact the two directories hold, by key, and warns a difference
 // without stopping: a ratio of spectra with and without a correction, or with two of its methods, measures it.
-// The purity: the purity key the spectra were multiplied by, or kNotApplied (the key, not which Purity.root).
+// The purity: the purity key the spectra were multiplied by, or kNotApplied (the key, not which Purity.root). The
+// feed-down: the two choices it was made with, or kNotApplied.
 inline const std::string kAppliedDir{"Applied"};
 inline const std::string kAppliedPurity{"purity"};
+inline const std::string kAppliedFeedDown{"feed_down"};
 inline const std::string kNotApplied{"none"};
 // MCCorrectionTask -> the correlation tasks: whether the MC of a corrections file counted only the events with a phi
 // (TrainConfig::PhiTriggered), a TParameter<bool> in {binningName}, next to the binning stamp; absent when its inputs had
@@ -277,6 +279,40 @@ inline std::vector<std::string> CorrectionStampPath(const std::string& binningNa
 }
 inline const std::string kEventLoss{"hEventLoss"};
 inline std::vector<std::string> EventLossPath(const std::string& binningName) { return {binningName, "EvLoss"}; }
+// MCCorrectionTask -> the correlation tasks: the feed-down of the Lambda or the anti-Lambda ('species'), one directory
+// each: reconstructed Lambda per generated charged Xi, by kind of mother, and the generated Xi.
+inline const std::string kFeedDownDir{"FeedDown"};
+inline std::vector<std::string> FeedDownPath(const std::string& binningName, const std::string& species) { return {binningName, kFeedDownDir, species}; }
+inline const std::string kFeedDownFromCharged{"h2FromChargedXi"};
+inline const std::string kFeedDownFromNeutral{"h2FromNeutralXi"};
+inline const std::string kFeedDownGeneratedXi{"h1GeneratedXi"};
+// Where the correlation tasks write what they subtracted, next to the Spectra of the species, one set per spectrum: the
+// spectrum before, what was subtracted, the part of it from the Xi outside the measured pT, the Xi it was made from
+inline std::vector<std::string> FeedDownRecordsPath(const std::string& scheme, const std::string& section, const std::string& species)
+{
+  return {scheme, section, species, kFeedDownDir};
+}
+enum class FeedDownRecord { Inclusive,
+                            Subtracted,
+                            Outside,
+                            XiYields };
+inline std::string FeedDownRecordName(std::string_view spectrum, FeedDownRecord record)
+{
+  switch (record) {
+    case FeedDownRecord::Inclusive:
+      return std::format("{}_Inclusive", spectrum);
+    case FeedDownRecord::Subtracted:
+      return std::format("{}_FeedDown", spectrum);
+    case FeedDownRecord::Outside:
+      return std::format("{}_FeedDownOutside", spectrum);
+    case FeedDownRecord::XiYields:
+      return std::format("{}_XiYields", spectrum);
+  }
+  throw std::runtime_error(std::format("[FATAL] IONames: FeedDownRecord {} has no name.", static_cast<int>(record)));
+}
+// The species that have a feed-down, and the Xi, whose corrected spectrum it is made from
+inline const std::vector<std::string> kFeedDownSpecies{"Lambda", "AntiLambda"};
+inline const std::string kXiParticle{"Xi"};
 // PhiFitTask -> CorrelationTask: the trigger matrices that CorrelationTask reads, of the four PhiFitTask writes.
 inline const std::string kTriggerSignal{"h2TriggerSignal"};
 inline const std::string kTriggerBkgRatio{"h2TriggerBkgRatio"};

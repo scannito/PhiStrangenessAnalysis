@@ -8,6 +8,7 @@
 #include "rapidjson/writer.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <format>
 #include <fstream>
@@ -337,6 +338,22 @@ inline E RequireEnum(const rapidjson::Value& node, const char* key,
                      std::initializer_list<std::pair<std::string_view, E>> options, std::string_view errCtx)
 {
   return ResolveEnum(RequireString(node, key, errCtx), options, key, errCtx);
+}
+
+// A choice read from a table of its spellings, which the caller keeps to name the choice back (EnumName)
+template <typename E, std::size_t N>
+inline E RequireEnum(const rapidjson::Value& node, const char* key, const std::array<std::pair<std::string_view, E>, N>& options,
+                     std::string_view errCtx)
+{
+  return ResolveEnum(RequireString(node, key, errCtx), options, key, errCtx);
+}
+template <typename E, std::size_t N>
+inline std::string_view EnumName(const std::array<std::pair<std::string_view, E>, N>& options, E value)
+{
+  const auto option = std::ranges::find(options, value, &std::pair<std::string_view, E>::second);
+  if (option == options.end())
+    throw std::runtime_error("[FATAL] JsonConfig::EnumName: a value that is not in its table.");
+  return option->first;
 }
 
 // ---------------------------------------------------------------------------

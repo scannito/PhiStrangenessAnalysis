@@ -190,6 +190,9 @@ struct BinRange {
   static BinRange Single(int index) { return {RootBin(index), RootBin(index)}; }
 };
 
+// The bins of a range by their 0-based index, as BinIndices of a binning: for the helpers that take an index.
+inline auto BinIndices(const BinRange& range) { return std::views::iota(range.first - 1, range.last); }
+
 // The bins of an axis's range, its under- and overflow out.
 inline BinRange AxisBins(const TAxis* axis) { return {1, axis->GetNbins()}; }
 

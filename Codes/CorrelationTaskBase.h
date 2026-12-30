@@ -6,6 +6,7 @@
 #include "CorrelationCalculator.h"
 #include "ExtrapConfigManager.h"
 #include "ExtrapolationModelFactory.h"
+#include "FeedDown.h"
 #include "HistogramUtils.h"
 #include "IAnalysisTask.h"
 #include "IONames.h"
@@ -23,6 +24,7 @@
 #include "THnSparse.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -30,6 +32,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -81,7 +84,8 @@ class CorrelationTaskBase : public IAnalysisTask
       RootIO::WriteBinningStamp(particleDir, RootIO::kStampPtAssoc, assocParticles[pIdx].binning);
       // What was applied to these spectra (IONames::kAppliedDir).
       RootIO::WriteFacts(RootIO::MakePath(particleDir, {IONames::kAppliedDir}),
-                         {{IONames::kAppliedPurity, AppliedPurityKey(assocParticles[pIdx]).value_or(IONames::kNotApplied)}});
+                         {{IONames::kAppliedPurity, AppliedPurityKey(assocParticles[pIdx]).value_or(IONames::kNotApplied)},
+                          {IONames::kAppliedFeedDown, AppliedFeedDown(pName)}});
       trendsDir->cd();
 
       // --- Save measured trends ---
@@ -335,6 +339,7 @@ class CorrelationTaskBase : public IAnalysisTask
   }
   static MapFileKind FileOf(const AnalysisStructures::WindowEfficiencyCorrection& correction) { return FileOfSource(correction.source); }
   static MapFileKind FileOf(const AnalysisStructures::PrimaryFractionCorrection& correction) { return FileOfSource(correction.source); }
+  static MapFileKind FileOf(const AnalysisStructures::FeedDownCorrection&) { return MapFileKind::Corrections; }
   // The files a configuration's corrections read maps from, so that the key of each is required where read, and only
   // there (InitCorrections)
   static std::set<MapFileKind> MapFilesRead(const AnalysisStructures::CorrectionsConfig& cfg)
@@ -351,6 +356,7 @@ class CorrelationTaskBase : public IAnalysisTask
       add(pc.signalLoss);
       add(pc.windowEfficiency);
       add(pc.primaryFraction);
+      add(pc.feedDown);
     }
     return files;
   }
@@ -815,7 +821,29 @@ class CorrelationTaskBase : public IAnalysisTask
         }
       }
     }
+    if (corrections && corrections->AppliesFeedDownToAny())
+      RequireXiForFeedDown();
     ResolveRatios();
+  }
+
+  // The feed-down is made from the Xi spectrum of this block and its fit: the Xi must be there, extrapolated, by one
+  // function over its whole range.
+  void RequireXiForFeedDown() const
+  {
+    const std::string ctx = std::format("[FATAL] {}: 'feed_down' is made from the Xi spectrum of the block and its fit, and", GetName());
+    if (!AssocIndex(IONames::kXiParticle))
+      throw std::runtime_error(std::format("{} {} is not among 'associated_particles'.", ctx, IONames::kXiParticle));
+    if (!extrapolatedParticles.contains(IONames::kXiParticle))
+      throw std::runtime_error(std::format("{} {} is not extrapolated ('apply_extrapolation', and its section in 'extrapolation_config_file').",
+                                           ctx, IONames::kXiParticle));
+    if (PurityFilePath() && !AppliedPurityKey(assocParticles[*AssocIndex(IONames::kXiParticle)]))
+      Logger::Warn("{}: 'feed_down' is made from the Xi spectrum, which is not multiplied by its purity: the background under the Xi peak counts as Xi.", GetName());
+    for (int multBin : BinningUtils::BinIndices(multBinning)) {
+      const std::string multTag = IONames::MultTag(multBinning, multBin);
+      if (extrapConfigManager->GetConfig(IONames::kXiParticle, multTag).high)
+        throw std::runtime_error(std::format("{} {} has a second fit for the high side ('high') in {}, which the feed-down does not handle.",
+                                             ctx, IONames::kXiParticle, multTag));
+    }
   }
 
   // Every ratio resolved once, here and not where it is written, so that a ratio the block cannot make is said at the
@@ -887,14 +915,11 @@ class CorrelationTaskBase : public IAnalysisTask
       const rapidjson::Value& entry = member.value;
       JsonConfig::RequireKnownKeys(entry, {"acceptance_efficiency", "signal_loss", "window_efficiency", "feed_down", "primary_fraction"}, pctx);
 
-      // Species-specific corrections, checked against the species before anything is parsed. Those that do not exist
-      // yet are refused, not ignored: a configuration that asks for them must not produce numbers without them.
+      // Species-specific corrections, checked against the species before anything is parsed.
       for (const auto& [key, species] : kSpeciesSpecificCorrections) {
         if (JsonConfig::OptionalMember(entry, key.c_str()) && std::ranges::find(species, particle) == species.end())
           throw std::runtime_error(std::format("[FATAL] {}: '{}' does not apply to {}.", pctx, key, particle));
       }
-      if (JsonConfig::OptionalMember(entry, "feed_down"))
-        throw std::runtime_error(std::format("[FATAL] {}: 'feed_down' is not implemented yet (DESIGN_NOTES.md section 13).", pctx));
 
       AnalysisStructures::ParticleCorrections pc;
       if (const rapidjson::Value* efficiencyNode = JsonConfig::TryObject(entry, "acceptance_efficiency", pctx)) {
@@ -917,7 +942,10 @@ class CorrelationTaskBase : public IAnalysisTask
       if (const rapidjson::Value* primaryNode = JsonConfig::TryObject(entry, "primary_fraction", pctx))
         pc.primaryFraction = ParsePrimaryFraction(*primaryNode, std::format("{}.primary_fraction", pctx));
 
-      if (!pc.efficiency && !pc.signalLoss && !pc.windowEfficiency && !pc.primaryFraction)
+      if (const rapidjson::Value* feedDownNode = JsonConfig::TryObject(entry, "feed_down", pctx))
+        pc.feedDown = ParseFeedDown(*feedDownNode, std::format("{}.feed_down", pctx));
+
+      if (!pc.efficiency && !pc.signalLoss && !pc.windowEfficiency && !pc.primaryFraction && !pc.feedDown)
         throw std::runtime_error(std::format("[FATAL] {}: no correction is applied. To leave {} uncorrected, do not list it.", pctx, particle));
       if (!cfg.perParticle.emplace(particle, pc).second)
         throw std::runtime_error(std::format("[FATAL] {}: listed twice.", pctx));
@@ -952,6 +980,8 @@ class CorrelationTaskBase : public IAnalysisTask
       if (pc.primaryFraction)
         what.push_back(std::format("primary fraction from the {} ({})", DescribeSource(pc.primaryFraction->source),
                                    DescribeMultDependence(pc.primaryFraction->mult)));
+      if (pc.feedDown)
+        what.push_back(std::format("feed-down from Xi ({})", DescribeFeedDown(*pc.feedDown)));
       Logger::Info("{}: {} corrected for {}.", GetName(), particle, Logger::Join(what, " + "));
     }
     Logger::Info("{}: Event loss {}.", GetName(), cfg.eventLoss ? "applied" : "not applied");
@@ -1068,6 +1098,12 @@ class CorrelationTaskBase : public IAnalysisTask
       if (known == weightedOnline.end()) {
         Logger::Info("{}: Efficiency of {}: {} offline; online: not known (no train configuration).", GetName(), name,
                      offline ? "applied" : "not applied");
+        if (!offline && TakesPartInFeedDown(name))
+          Logger::Warn(
+            "{}: 'feed_down' needs the corrected yields of {}. Its efficiency is not applied here, and whether it is online is not "
+            "known: the input has no train configuration. Check applyEfficiency in the wagon, or download the train again with its "
+            "record (Macros/downloadHYOutput.py); if it is applied nowhere, the feed-down is wrong.",
+            GetName(), name);
         continue;
       }
       const auto& [online, source] = known->second;
@@ -1086,6 +1122,11 @@ class CorrelationTaskBase : public IAnalysisTask
         Logger::Info("{}: Efficiency of {}: applied offline (here).", GetName(), name);
       } else if (online) {
         Logger::Info("{}: Efficiency of {}: applied online ({}).", GetName(), name, source);
+      } else if (TakesPartInFeedDown(name)) {
+        throw std::runtime_error(std::format(
+          "[FATAL] {}: 'feed_down' needs the corrected yields of {}, whose efficiency is applied neither online ({}) nor "
+          "offline.",
+          GetName(), name, source));
       } else if (name == "Phi") {
         Logger::Info("{}: Efficiency of {}: applied neither online nor offline.", GetName(), name);
       } else {
@@ -1303,7 +1344,7 @@ class CorrelationTaskBase : public IAnalysisTask
                        Phi,
                        Associated };
 
-    // LAMBDA HELPER 1: one map of 'from', 'name' in the directory 'path' (IONames, where MCCorrectionTask or
+    // One map of 'from', 'name' in the directory 'path' (IONames, where MCCorrectionTask or
     // DataCorrectionTask writes it). It returns the map with the analysis binning, or throws; a bin that is not
     // positive is on_invalid_correction_bin's.
     auto fetchHist = [&](MapOf of, const MapFile& from, const std::vector<std::string>& path, const std::string& name,
@@ -1362,18 +1403,6 @@ class CorrelationTaskBase : public IAnalysisTask
     hEventLoss = cfg.eventLoss ? fetchHist(MapOf::EventLoss, MapFileOf(kEventLossFile), IONames::EventLossPath(globalCfgs.binningName), IONames::kEventLoss, multBinning)
                                : nullptr;
 
-    // LAMBDA HELPER 2: Clone and multiply (if both are needed) safely
-    auto combineHists = [](const TH1* hEfficiency, const TH1* hSignalLoss, const std::string& name) -> std::unique_ptr<TH1> {
-      if (!hEfficiency && !hSignalLoss)
-        return nullptr;
-
-      std::unique_ptr<TH1> hRes = HistogramUtils::CloneDetached(hEfficiency ? hEfficiency : hSignalLoss, name);
-      if (hEfficiency && hSignalLoss)
-        hRes->Multiply(hSignalLoss);
-
-      return hRes;
-    };
-
     correctionCollection.clear();
 
     // Whose cuts each file read depends on, by the key they are stamped with, here the name of the particle: an efficiency
@@ -1387,6 +1416,8 @@ class CorrelationTaskBase : public IAnalysisTask
         cutsOfFiles[FileOf(*pc.efficiency)].emplace(particle, particle);
       if (pc.signalLoss)
         cutsOfFiles[FileOf(*pc.signalLoss)].emplace("Phi", "Phi");
+      if (pc.feedDown) // counts the particle's reconstructed candidates, as its efficiency
+        cutsOfFiles[FileOf(*pc.feedDown)].emplace(particle, particle);
     }
     for (const auto& [kind, speciesOfKeys] : cutsOfFiles)
       RequirePairsCuts(kind, speciesOfKeys);
@@ -1425,18 +1456,21 @@ class CorrelationTaskBase : public IAnalysisTask
         }
         return maps;
       };
-      const auto efficiency = perClass(IONames::CorrectionMap::Efficiency, pc.efficiency);
-      const auto signalLoss = perClass(IONames::CorrectionMap::SignalLoss, pc.signalLoss);
-
       AnalysisStructures::LoadedCorrections corr;
       corr.name = particle;
-      corr.h1Corrections.resize(BinningUtils::NBins(multBinning));
-      for (int multBin : BinningUtils::BinIndices(multBinning)) {
-        corr.h1Corrections[multBin] = combineHists(efficiency[multBin].get(), signalLoss[multBin].get(),
-                                                   std::format("h1Corrected_{}_{}", particle, IONames::MultTag(multBinning, multBin)));
-      }
+      corr.h1Efficiency = perClass(IONames::CorrectionMap::Efficiency, pc.efficiency);
+      corr.h1SignalLoss = perClass(IONames::CorrectionMap::SignalLoss, pc.signalLoss);
       corr.h1WindowEfficiency = perClass(IONames::CorrectionMap::WindowEfficiency, pc.windowEfficiency);
       corr.h1PrimaryFraction = perClass(IONames::CorrectionMap::PrimaryFraction, pc.primaryFraction);
+      if (pc.feedDown) {
+        // The efficiency the matrix is divided by is that of the same MC, whoever applied the pairs' own: read here also
+        // where it is applied online
+        const MapFile& from = MapFileOf(FileOf(*pc.feedDown));
+        corr.feedDown = LoadFeedDown(from, particle, *pc.feedDown,
+                                     fetchHist(of, from, IONames::CorrectionMapPath(globalCfgs.binningName, IONames::CorrectionMap::Efficiency),
+                                               IONames::CorrectionMapName(particle, IONames::CorrectionMap::Efficiency, IONames::MultUnionTag(multBinning)),
+                                               targetBinning));
+      }
 
       correctionCollection[particle] = std::move(corr);
     }
@@ -1657,11 +1691,86 @@ class CorrelationTaskBase : public IAnalysisTask
     }
   }
 
+  // What mc_correction_task wrote for the feed-down of 'particle', the matrix with the neutral Xi as asked. 'efficiency': of
+  // the same file, already checked against the analysis binning, which the matrix must have too.
+  AnalysisStructures::FeedDownMaps LoadFeedDown(const MapFile& from, const std::string& particle, const AnalysisStructures::FeedDownCorrection& correction,
+                                                std::unique_ptr<TH1> efficiency) const
+  {
+    const std::vector<std::string> path = IONames::FeedDownPath(globalCfgs.binningName, particle);
+    std::unique_ptr<TH2> matrix = RootIO::TryGetUnique<TH2>(from.file.get(), RootIO::ObjectPath(path, IONames::kFeedDownFromCharged), GetName());
+    if (!matrix)
+      throw std::runtime_error(std::format("[FATAL] {}: the {} has no feed-down of {}. Re-run mc_correction_task with 'feed_down' in the entry of {}.",
+                                           GetName(), from.where, particle, particle));
+    BinningUtils::RequireSameAxis(matrix->GetXaxis(), efficiency->GetXaxis(), std::format("feed-down matrix of {}", particle),
+                                  std::format("efficiency of {}", particle), GetName());
+    if (correction.neutralXi == AnalysisStructures::NeutralXi::TwiceCharged)
+      matrix->Scale(2.0);
+    else
+      matrix->Add(RootIO::GetUniqueOrThrow<TH2>(from.file.get(), RootIO::ObjectPath(path, IONames::kFeedDownFromNeutral), GetName()).get());
+    return {std::move(matrix), RootIO::GetUniqueOrThrow<TH1>(from.file.get(), RootIO::ObjectPath(path, IONames::kFeedDownGeneratedXi), GetName()),
+            std::move(efficiency), correction.xiShape};
+  }
+
+  // Whether the Xi spectrum of the cell of 'h1Spectrum' can give its feed-down: false without Xi, where nothing can be
+  // subtracted. That, and a fit that did not converge, which leaves the MC to spread the Xi, are a correction that cannot
+  // be computed as asked: on_invalid_correction_bin's, and written next to the results, whose Applied says what was asked.
+  bool XiGivesFeedDown(const TH1* h1Spectrum, const FeedDown::XiSpectrum& xi)
+  {
+    const bool lambdaEmpty = h1Spectrum->GetMaximum() == 0.0 && h1Spectrum->GetMinimum() == 0.0;
+    if (lambdaEmpty && xi.Empty())
+      return false; // a class with nothing in it
+    if (!xi.Empty() && xi.fit)
+      return true;
+    const char* what = xi.Empty() ? "its cell has no Xi: no feed-down is subtracted"
+                                  : "the fit of the Xi of its cell did not converge: they are spread as in the MC, and those outside the measured pT left out";
+    if (corrections->onInvalidBin == AnalysisStructures::InvalidBinPolicy::Stop)
+      throw std::runtime_error(std::format("[FATAL] {}: feed-down of '{}': {} (on_invalid_correction_bin: stop).", GetName(), h1Spectrum->GetName(), what));
+    Logger::Warn("{}: feed-down of '{}': {} (on_invalid_correction_bin: warn).", GetName(), h1Spectrum->GetName(), what);
+    provenance["invalid_feed_down"] += std::format("{}: {}\n", h1Spectrum->GetName(), what);
+    return !xi.Empty();
+  }
+
+  // The Lambda from Xi decays taken away from the corrected spectrum of a cell, before it is written and its yield taken.
+  // What it was made of is kept next to the Spectra (IONames::FeedDownRecord). 'xi': the corrected Xi spectrum of the same
+  // cell.
+  void SubtractFeedDown(TH1* h1Spectrum, const std::string& particle, const AnalysisStructures::LoadedCorrections& maps, const FeedDown::XiSpectrum& xi, int multBin)
+  {
+    if (!XiGivesFeedDown(h1Spectrum, xi))
+      return;
+    const auto corrected = correctionCollection.find(IONames::kXiParticle);
+    const TH1* signalLossXi = corrected == correctionCollection.end() ? nullptr : corrected->second.h1SignalLoss[multBin].get();
+    const FeedDown::LambdaFromXi fromXi = FeedDown::Compute(*maps.feedDown, xi, signalLossXi, maps.h1SignalLoss[multBin].get(), h1Spectrum->GetName());
+
+    RootIO::MakePath(outputFile.get(), IONames::FeedDownRecordsPath(globalCfgs.binningName, SectionDirName(), particle))->cd();
+    HistogramUtils::CloneDetached(h1Spectrum, IONames::FeedDownRecordName(h1Spectrum->GetName(), IONames::FeedDownRecord::Inclusive))->Write(nullptr, TObject::kOverwrite);
+    for (const TH1* h : {fromXi.total.get(), fromXi.outside.get(), fromXi.xiYields.get()})
+      h->Write(nullptr, TObject::kOverwrite);
+
+    const std::vector<double> ptBinning = BinningUtils::AxisEdges(h1Spectrum->GetXaxis());
+    for (int ptBin : BinningUtils::BinIndices(ptBinning)) {
+      const double inclusive = HistogramUtils::GetBinValueAndError(h1Spectrum, ptBin).first;
+      const double feedDown = HistogramUtils::GetBinValueAndError(fromXi.total.get(), ptBin).first;
+      if (inclusive > 0.0 && feedDown > inclusive) {
+        Logger::Warn("{}: '{}': the feed-down at pT {} is larger than the spectrum ({:g} of {:g}): the primary yield there is negative.", GetName(),
+                     h1Spectrum->GetName(), BinningUtils::BinLabel(ptBinning, ptBin), feedDown, inclusive);
+      } else if (inclusive <= 0.0 && feedDown > 0.0) {
+        Logger::Warn("{}: '{}': the spectrum at pT {} is not positive ({:g}) before the feed-down, and {:g} is subtracted from it: see why it is.",
+                     GetName(), h1Spectrum->GetName(), BinningUtils::BinLabel(ptBinning, ptBin), inclusive, feedDown);
+      }
+    }
+    h1Spectrum->Add(fromXi.total.get(), -1.0);
+  }
+
   // -------------------------------------------------------------------------
   // Extrapolation function
   // -------------------------------------------------------------------------
-  AnalysisStructures::ExtrapolationResult ExtrapolateSpectrum(TH1* hSpec, const AnalysisStructures::AssocParticleConfig& config, int multBin,
-                                                              double dyLimit, TDirectory* targetDir)
+  // The result, and the function fitted to the spectrum; null where its fit did not converge
+  struct Extrapolated {
+    AnalysisStructures::ExtrapolationResult result;
+    std::unique_ptr<TF1> fit;
+  };
+  Extrapolated ExtrapolateSpectrum(TH1* hSpec, const AnalysisStructures::AssocParticleConfig& config, int multBin,
+                                   double dyLimit, TDirectory* targetDir)
   {
     // 1. Fetch configuration for THIS particle and THIS multBin from JSON
     AnalysisStructures::ExtrapConfig eCfg = extrapConfigManager->GetConfig(config.name, IONames::MultTag(multBinning, multBin));
@@ -1796,7 +1905,7 @@ class CorrelationTaskBase : public IAnalysisTask
     targetDir->cd();
     hSpecExt->Write(nullptr, TObject::kOverwrite);
 
-    return res;
+    return {res, extrapolator.FitConverged() ? std::move(extrapModel) : nullptr};
   }
 
   // What the extrapolation of one spectrum has to say for itself. It computes nothing
@@ -1905,7 +2014,14 @@ class CorrelationTaskBase : public IAnalysisTask
                  BinningUtils::BinLabel(multBinning, multBin), totalTriggerSignalPerMult, triggerError,
                  100.0 * normalisationRelError);
 
-    for (size_t pIdx = 0; pIdx < assocParticles.size(); ++pIdx) {
+    // The Xi first, wherever the configuration lists it: the feed-down of the others is made from its spectra, one per
+    // Delta y limit
+    std::vector<size_t> order(assocParticles.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::ranges::stable_partition(order, [&](size_t pIdx) { return assocParticles[pIdx].name == IONames::kXiParticle; });
+    std::vector<FeedDown::XiSpectrum> xiSpectra(deltaYLimits.size());
+
+    for (size_t pIdx : order) {
       const auto& config = assocParticles[pIdx];
 
       // Per particle, alongside the Trends written in Terminate(). Resolved inside
@@ -1974,6 +2090,9 @@ class CorrelationTaskBase : public IAnalysisTask
         if (maps && maps->h1PrimaryFraction[multBin]) {
           h1Spectrum->Multiply(maps->h1PrimaryFraction[multBin].get());
         }
+        if (maps && maps->feedDown) {
+          SubtractFeedDown(h1Spectrum.get(), config.name, *maps, xiSpectra[yIdx], multBin);
+        }
 
         targetSpectraDir->cd();
         h1Spectrum->Write(nullptr, TObject::kOverwrite);
@@ -1982,8 +2101,10 @@ class CorrelationTaskBase : public IAnalysisTask
 
         // Extrapolate and Fill Trend
         if (doExtrapForThis) {
-          AnalysisStructures::ExtrapolationResult res = ExtrapolateSpectrum(h1Spectrum.get(), config, multBin, dyLimit, targetSpectraDir);
-          HistogramUtils::FillTrendFromExtrapolation(h1MultTrendsExtrap[pIdx][yIdx].get(), res, multBin);
+          Extrapolated extrapolated = ExtrapolateSpectrum(h1Spectrum.get(), config, multBin, dyLimit, targetSpectraDir);
+          HistogramUtils::FillTrendFromExtrapolation(h1MultTrendsExtrap[pIdx][yIdx].get(), extrapolated.result, multBin);
+          if (config.name == IONames::kXiParticle)
+            xiSpectra[yIdx] = {std::move(h1Spectrum), std::move(extrapolated.fit)};
         }
       }
     }
@@ -2048,14 +2169,20 @@ class CorrelationTaskBase : public IAnalysisTask
   }
 
   // The correction applied here to one particle in one (multiplicity class, pT bin) - the trigger pT for the phi -
-  // and 1 where none is: efficiency x signal loss, the factor the counts are DIVIDED by. The one reader of the loaded corrections: the phi's divides both the triggers
-  // (CountTriggers) and the pairs (totalCorrection), and the per-trigger yield is corrected only if the two use the same
-  // number.
+  // and 1 where none is: efficiency x signal loss, the factor the counts are DIVIDED by. Today a block applies one or the
+  // other to a particle (the efficiency offline, or the signal loss where the efficiency is online: DESIGN_NOTES.md
+  // section 13), but nothing excludes the two together, and then they multiply. In one place because the phi's divides both
+  // the triggers (CountTriggers) and the pairs (totalCorrection), and the per-trigger yield is corrected only if the two use
+  // the same number.
   double Correction(const std::string& particle, int multBin, int ptBin) const
   {
-    auto it = correctionCollection.find(particle);
-    const TH1* h = it == correctionCollection.end() ? nullptr : it->second.h1Corrections[multBin].get();
-    return h ? h->GetBinContent(BinningUtils::RootBin(ptBin)) : 1.0;
+    const auto it = correctionCollection.find(particle);
+    if (it == correctionCollection.end())
+      return 1.0;
+    auto factor = [&](const std::vector<std::shared_ptr<const TH1>>& maps) {
+      return maps[multBin] ? maps[multBin]->GetBinContent(BinningUtils::RootBin(ptBin)) : 1.0;
+    };
+    return factor(it->second.h1Efficiency) * factor(it->second.h1SignalLoss);
   }
 
   // The efficiency-corrected trigger count of one multiplicity class, the sum over the trigger pT bins, with its
@@ -2344,6 +2471,38 @@ class CorrelationTaskBase : public IAnalysisTask
     return primaryFraction;
   }
 
+  // The two choices of the feed-down, read from the configuration and written in Applied with the same spelling
+  inline static constexpr std::array<std::pair<std::string_view, AnalysisStructures::NeutralXi>, 2> kNeutralXi{
+    {{"mc", AnalysisStructures::NeutralXi::MC}, {"twice_charged", AnalysisStructures::NeutralXi::TwiceCharged}}};
+  inline static constexpr std::array<std::pair<std::string_view, AnalysisStructures::XiShape>, 2> kXiShapes{
+    {{"fit", AnalysisStructures::XiShape::Fit}, {"mc", AnalysisStructures::XiShape::MC}}};
+
+  // 'feed_down' of corrections.particles.Lambda and AntiLambda (DESIGN_NOTES.md section 13, "The Λ feed-down"), for pairs
+  // that can hold secondaries.
+  AnalysisStructures::FeedDownCorrection ParseFeedDown(const rapidjson::Value& node, const std::string& errCtx) const
+  {
+    if (!PairsHoldSecondaries())
+      throw std::runtime_error(std::format("[FATAL] {}: these pairs are of true primary Lambda: there is no feed-down to remove.", errCtx));
+    JsonConfig::RequireKnownKeys(node, {"neutral_xi", "xi_shape"}, errCtx);
+    return {JsonConfig::RequireEnum(node, "neutral_xi", kNeutralXi, errCtx), JsonConfig::RequireEnum(node, "xi_shape", kXiShapes, errCtx)};
+  }
+  // Whether 'particle' takes part in a feed-down, which is made from the corrected yields of the Xi and subtracted from
+  // those of the species that has it
+  bool TakesPartInFeedDown(const std::string& particle) const
+  {
+    return corrections && (corrections->FeedDownOf(particle) || (particle == IONames::kXiParticle && corrections->AppliesFeedDownToAny()));
+  }
+  // For the messages and the record of what was applied
+  static std::string DescribeFeedDown(const AnalysisStructures::FeedDownCorrection& correction)
+  {
+    return std::format("neutral_xi {}, xi_shape {}", JsonConfig::EnumName(kNeutralXi, correction.neutralXi), JsonConfig::EnumName(kXiShapes, correction.xiShape));
+  }
+  std::string AppliedFeedDown(const std::string& particle) const
+  {
+    const AnalysisStructures::FeedDownCorrection* feedDown = corrections ? corrections->FeedDownOf(particle) : nullptr;
+    return feedDown ? DescribeFeedDown(*feedDown) : IONames::kNotApplied;
+  }
+
   // Where a correction of the pion is measured, spelled the same in every key that says it
   static AnalysisStructures::CorrectionSource RequireCorrectionSource(const rapidjson::Value& node, std::string_view errCtx)
   {
@@ -2358,7 +2517,7 @@ class CorrelationTaskBase : public IAnalysisTask
 
   // The corrections of corrections.particles that apply to some species only, and those species
   inline static const std::map<std::string, std::vector<std::string>> kSpeciesSpecificCorrections{
-    {"feed_down", {"Lambda", "AntiLambda"}},
+    {"feed_down", IONames::kFeedDownSpecies},
     {"primary_fraction", {IONames::kPionParticle}},
     {"window_efficiency", {IONames::kPionParticle}}};
 

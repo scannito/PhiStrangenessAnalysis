@@ -289,9 +289,7 @@ and may be set in data. The border cuts are applied as before, reconstructed sid
 ## The Λ feed-down from Ξ decays
 
 **What it is about.** The Λ (and anti-Λ) associated with a φ include those from Ξ decays, which are not primary. The
-measurement wants the primary Λ, so the secondary ones must be removed. The data trains already record what is needed
-for it: `v0-reduced-cand-producer/k0sReducedCandidates/h2LambdaFromXi` and `h2AntiLambdaFromXi` (O2Physics #18061).
-Nothing in the framework reads them yet.
+measurement wants the primary Λ, so the secondary ones must be removed.
 
 **Options.**
 1. A scale factor per pT bin (fraction of primaries) applied to the Λ spectrum, as for a single-particle measurement.
@@ -302,11 +300,13 @@ Nothing in the framework reads them yet.
 on whether secondary Λ correlate with the φ like primary ones.
 
 **The question.**
-1. Which of the two is accepted for a φ–Λ correlation measurement, or is there a standard way in PWGLF?
-2. Is the fraction from `h2LambdaFromXi` (data, with the Ξ measured) preferred over the one from MC?
+1. Is the subtraction below accepted for a φ–Λ correlation measurement, or is there a standard way in PWGLF?
+2. The neutral Ξ is not measured: is the difference between the MC's Ξ0 and twice the charged one the accepted systematic?
 
-**Meanwhile.** The Λ is measured without the correction (the owner, 23 November 2026), and the configuration refuses
-`feed_down` for it until it is implemented (`DESIGN_NOTES.md` section 13).
+**Meanwhile.** Implemented on 23 December 2026 as the inclusive V0 analysis does, per multiplicity class and Δy window: the
+measured φ–Ξ spectrum folded in pT with the Λ per Ξ of the MC, subtracted from the φ–Λ one (`DESIGN_NOTES.md` section 13,
+*The Λ feed-down*). It follows the Δy window of the Ξ, not the Δφ. Not on yet in any configuration: it waits for the MC
+trains with its histograms.
 
 ---
 

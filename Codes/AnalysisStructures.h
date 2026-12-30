@@ -81,23 +81,42 @@ struct AssocParticleConfig {
   }
 };
 
-// One vector, already built with the multiplicity dependence the configuration chose for
-// this particle. There used to be two, binned and multiplicity-integrated, with every
-// consumer picking one through a flag that held for all particles at once.
+// The Lambda from Xi decays, subtracted from the spectrum of the Lambda (DESIGN_NOTES.md section 13, "The Λ feed-down").
+// Two choices, each measured by the difference between its two values: the Lambda from the neutral Xi, which is not
+// measured, as the MC makes them or as many as those from the charged one; how the Xi of a wide pT bin are spread inside
+// it, as the function fitted to their spectrum or as in the MC.
+enum class NeutralXi { MC,
+                       TwiceCharged };
+enum class XiShape { Fit,
+                     MC };
+// What mc_correction_task writes for the feed-down of one species, as FeedDown::Compute reads it
+struct FeedDownMaps {
+  std::unique_ptr<TH2> matrix;      // (Lambda pT, Xi pT): reconstructed Lambda per generated charged Xi, neutral mothers in
+  std::unique_ptr<TH1> generatedXi; // The generated charged Xi, in the matrix's Xi binning
+  std::unique_ptr<TH1> efficiency;  // Of the Lambda, integrated over multiplicity, as the matrix is
+  XiShape xiShape;                  // How the Xi of a wide bin are spread, as asked
+};
+
+// The maps applied to one particle, one vector per correction and one element per multiplicity class, null when not applied;
+// already with the multiplicity dependence the configuration chose for the particle.
+// Each on its own: the efficiency and the signal loss are multiplied where the counts are divided by them
+// (CorrelationTaskBase::Correction), and the feed-down needs the signal loss alone.
+// A shared_ptr not for shared ownership (the owner is this struct) but to hold one object in several places: with
+// 'mult' integrated every class has the map of the union, read once, where a unique_ptr would need a copy per class.
+// Per class, each pointer is the only one to its map. const: nobody changes them.
 //
 // TH1 and not TH1F: MCCorrectionTask writes TH1D, and asking for TH1F made LoadCorrections stop
 // on every Corrections file it produces. The values are read with GetBinContent, so the
 // class only decides the precision they are stored with.
 struct LoadedCorrections {
   std::string name;
-  std::vector<std::unique_ptr<TH1>> h1Corrections;
-  // Per multiplicity class, the window efficiency the spectrum is divided by (the pion's, with 'window_efficiency'); null
-  // otherwise, as h1Corrections. Apart from h1Corrections, whose bin contents alone are read (Correction): this one is divided with its error.
-  // A shared_ptr not for shared ownership (the owner is this struct) but to hold one object in several places: with
-  // 'mult' integrated every class has the map of the union, read once, where a unique_ptr would need a copy per class.
-  // Per class, each pointer is the only one to its map. const: a divisor, which nobody changes.
+  std::vector<std::shared_ptr<const TH1>> h1Efficiency;
+  std::vector<std::shared_ptr<const TH1>> h1SignalLoss;
+  std::optional<FeedDownMaps> feedDown; // The Lambda's and the anti-Lambda's, with 'feed_down'
+  // The window efficiency the spectrum is divided by (the pion's, with 'window_efficiency'), with its error, where of the
+  // two above the bin contents alone are read
   std::vector<std::shared_ptr<const TH1>> h1WindowEfficiency;
-  // Per multiplicity class, the primary fraction the spectrum is multiplied by (the pion's, with 'primary_fraction'):
+  // The primary fraction the spectrum is multiplied by (the pion's, with 'primary_fraction'):
   // today one map, of pT alone, the same in every class ('mult' integrated, the only form the producer's histograms
   // allow), shared as the window efficiency's is; per class for when 'binned' exists (a fit of the DCA templates in data
   // per class).
@@ -141,13 +160,18 @@ struct PrimaryFractionCorrection {
   CorrectionSource source;
 };
 
+// The feed-down of one species, as asked (NeutralXi, XiShape)
+struct FeedDownCorrection {
+  NeutralXi neutralXi; // No defaults: they change a number, so the JSON says them
+  XiShape xiShape;
+};
+
 struct ParticleCorrections {
   std::optional<EfficiencyCorrection> efficiency;
   std::optional<SignalLossCorrection> signalLoss;
   std::optional<WindowEfficiencyCorrection> windowEfficiency; // the pion only
   std::optional<PrimaryFractionCorrection> primaryFraction;   // the pion only
-  // The Λ feed-down belongs here as well, once implemented. Until then the parser refuses it instead of carrying a field
-  // nobody reads.
+  std::optional<FeedDownCorrection> feedDown;                 // the Lambda and the anti-Lambda only
 };
 
 // What a bin at or below zero, or not a number, in a map that is applied does ('on_invalid_correction_bin'). Warn: the
@@ -171,6 +195,16 @@ struct CorrectionsConfig {
   }
   bool AppliesWindowEfficiency() const { return Pion() && Pion()->windowEfficiency; }
   bool AppliesPrimaryFraction() const { return Pion() && Pion()->primaryFraction; }
+  // The feed-down of 'particle', null when it has none
+  const FeedDownCorrection* FeedDownOf(const std::string& particle) const
+  {
+    const auto entry = perParticle.find(particle);
+    return entry == perParticle.end() || !entry->second.feedDown ? nullptr : &*entry->second.feedDown;
+  }
+  bool AppliesFeedDownToAny() const
+  {
+    return std::ranges::any_of(perParticle, [](const auto& entry) { return entry.second.feedDown.has_value(); });
+  }
 
   // The particles whose efficiency is applied here, compared with those of the train (CheckOnlineCorrections).
   std::set<std::string> ParticlesWithEfficiency() const
@@ -488,6 +522,12 @@ struct PrimaryFractionInputs {
   std::unique_ptr<TH1> primary, weakDecay, material;
 };
 
+// The histograms of the Lambda feed-down of one species (O2Physics phiStrangeSelectionModule.h, fillFeedDownXi)
+struct FeedDownInputs {
+  std::unique_ptr<TH2> fromCharged, fromNeutral; // (pT of the reconstructed Lambda, pT of its mother Xi)
+  std::unique_ptr<TH1> generatedXi;              // Xi- + anti-Xi+, as the data count them, of the reconstructed events, |y| < 0.5
+};
+
 // Structure to hold the loaded MC data in RAM
 struct LoadedMC {
   std::string name;
@@ -497,6 +537,7 @@ struct LoadedMC {
   std::optional<std::vector<double>> rebinningPt;
   std::optional<PionWindowInputs> window;               // the pion's, with 'nsigma_window'
   std::optional<PrimaryFractionInputs> primaryFraction; // the pion's, with 'primary_fraction'
+  std::optional<FeedDownInputs> feedDown;               // the Lambda's and the anti-Lambda's, with 'feed_down'
 };
 
 // ============================================================================

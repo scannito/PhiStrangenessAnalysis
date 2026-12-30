@@ -101,13 +101,20 @@ inline std::pair<double, double> IntegralAndErrorWholeBins(const TH1* h, double 
   return {integral, error};
 }
 
-// The integral and error of a TH3 over ranges of bins, as a pair, for a region already given in ROOT bins
+// The integral and error of a TH3 or a TH2 over ranges of bins, as a pair, for a region already given in ROOT bins
 // (BinRange::Single, an axis' 1..N).
 inline std::pair<double, double> IntegralAndErrorInBins(const TH3* h, BinningUtils::BinRange x, BinningUtils::BinRange y,
                                                         BinningUtils::BinRange z)
 {
   double error{0.0};
   const double integral = h->IntegralAndError(x.first, x.last, y.first, y.last, z.first, z.last, error);
+  return {integral, error};
+}
+
+inline std::pair<double, double> IntegralAndErrorInBins(const TH2* h, BinningUtils::BinRange x, BinningUtils::BinRange y)
+{
+  double error{0.0};
+  const double integral = h->IntegralAndError(x.first, x.last, y.first, y.last, error);
   return {integral, error};
 }
 
