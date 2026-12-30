@@ -49,7 +49,7 @@ class FitConfigManager : public BaseConfigManager
     const rapidjson::Value& sectionNode = Section(section);
 
     // Every block below has a closed set of keys, so a misspelled one is refused instead
-    // of skipped: a typo in n_sigma_integration would otherwise leave the previous window
+    // of skipped: a typo in n_width_integration would otherwise leave the previous window
     // in force and change the fit with no word (CLAUDE.md, Configuration).
     // One context for the section; every message below names the node under it.
     const std::string sectionCtx = SectionCtx(section);
@@ -83,18 +83,18 @@ class FitConfigManager : public BaseConfigManager
     // 'where' is the node read, "default" or "bins['mult10-15_pt1.2-1.6']", named under fit_setup in the messages.
     auto loadNodeIntoModel = [&](const rapidjson::Value& node, const std::string& where) {
       const std::string ctx = std::format("{}.{}", fitCtx, where);
-      JsonConfig::RequireKnownKeys(node, {"sig_model", "bkg_model", "integration_range", "n_sigma_integration", "calculate_purity", "sideband", "params"},
+      JsonConfig::RequireKnownKeys(node, {"sig_model", "bkg_model", "integration_range", "n_width_integration", "calculate_purity", "sideband", "params"},
                                    ctx);
       config.model.sigModel = JsonConfig::OptionalString(node, "sig_model", config.model.sigModel, ctx);
       config.model.bkgModel = JsonConfig::OptionalString(node, "bkg_model", config.model.bkgModel, ctx);
 
 
       // The two are alternatives, and an explicit range wins: reaching the second
-      // branch means no range was given, not that n_sigma has priority.
+      // branch means no range was given, not that n_width has priority.
       if (auto range = JsonConfig::TryRange<AnalysisStructures::Range>(node, "integration_range", ctx)) {
         config.integration.signalWindow = *range;
-      } else if (auto nSigma = JsonConfig::TryDouble(node, "n_sigma_integration", ctx)) {
-        config.integration.signalWindow = AnalysisStructures::NSigma{*nSigma};
+      } else if (auto nWidths = JsonConfig::TryDouble(node, "n_width_integration", ctx)) {
+        config.integration.signalWindow = AnalysisStructures::NWidths{*nWidths};
       }
 
       config.integration.calculatePurity = JsonConfig::OptionalBool(node, "calculate_purity", config.integration.calculatePurity, ctx);
@@ -144,7 +144,7 @@ class FitConfigManager : public BaseConfigManager
       if (sameSignal && sameSideband)
         continue;
       differing += std::format("  {} {}: integrated in {}{}\n", section, cell,
-                               integrated ? AnalysisStructures::DescribeRange(*integrated) : "a window of n sigma of the fit",
+                               integrated ? AnalysisStructures::DescribeRange(*integrated) : "a window of n widths of the fitted peak",
                                sideband ? std::format(", sideband {}", AnalysisStructures::DescribeFitSideband(fitSideband)) : "");
     }
     return differing;

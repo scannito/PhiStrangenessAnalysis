@@ -38,6 +38,7 @@
 #include <cmath>
 #include <format>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <regex>
@@ -155,6 +156,45 @@ class DynamicRooFitter
     return diagnostics;
   }
 
+  // The fitted signal peak: the middle and half the length of the shortest interval that holds 68.27% of the signal pdf.
+  // Computed from the pdf and not read from the parameters, so that both mean the same for every signal model: the
+  // mean of a sum of two is that of one component, up to 1.7 MeV from the peak of the K0S fitted with DSCB+Gaussian (pp
+  // 2026 LowIRae, 30 December 2026). The pdf is sampled on a histogram, which RooFit fills from a clone (the observable
+  // of the fit stays where it is), and the interval is searched from every bin edge, its other end interpolated inside a
+  // bin. The fraction is over the observable's range, as the signal fraction of ExtractYieldsAndPurity.
+  AnalysisStructures::SignalPeak Peak() const
+  {
+    RequireFit();
+    constexpr int kSamples = 10000;
+    const double oneSigma = std::erf(1.0 / std::sqrt(2.0)); // 68.27%, what a Gaussian holds within one sigma
+
+    const std::unique_ptr<TH1> shape(sigPdf->createHistogram("signalShape", *obs, RooFit::Binning(kSamples)));
+    shape->SetDirectory(0);
+    // RooFit writes 0 where the pdf cannot be evaluated
+    if (!(shape->GetSumOfWeights() > 0.0))
+      throw std::runtime_error(std::format("[FATAL] {}: the fitted signal is zero over the whole range: it has no peak.", Who()));
+    // cumulative[i]: the fraction of the pdf below the lower edge of bin i, 0-based; kSamples + 1 edges, from 0 to 1
+    const double* cumulative = shape->GetIntegral();
+    const double* cumulativeEnd = cumulative + kSamples + 1;
+    double shortest = kSamples; // the length of the interval and where it starts, in bins
+    int start = 0;
+    for (int low = 0; low < kSamples; ++low) {
+      const double target = cumulative[low] + oneSigma;
+      const double* high = std::lower_bound(cumulative + low, cumulativeEnd, target);
+      if (high == cumulativeEnd)
+        break; // less than the fraction is left above this edge
+      // the last bin counts for the part of it that is needed
+      const double length = std::distance(cumulative + low, high) - (*high - target) / (*high - *std::prev(high));
+      if (length < shortest) {
+        shortest = length;
+        start = low;
+      }
+    }
+
+    const double binWidth = shape->GetXaxis()->GetBinWidth(1);
+    return {shape->GetXaxis()->GetXmin() + (start + 0.5 * shortest) * binWidth, 0.5 * shortest * binWidth};
+  }
+
   // Structure to hold the results of the yield and purity calculations
   struct FitResults {
     // Where S and B were integrated, and the sideband window, [0, 0] when there is none: for the window stamps of
@@ -163,9 +203,9 @@ class DynamicRooFitter
     AnalysisStructures::Range sidebandWindow{0.0, 0.0};
     std::pair<double, double> signalAndError{0.0, 0.0};
     // The fraction of the signal pdf inside signalWindow, normalised over the observable's range, with its error from
-    // the fit's covariance: the efficiency of the window for the signal (DataCorrectionTask, the pion's window
-    // efficiency). The error holds the window fixed, so it means something for a fixed window only, not for one in n
-    // sigma of the fit.
+    // the fit's covariance: the efficiency of the window for the signal (DataCorrectionTask: the pion's window
+    // efficiency; written next to the purity of every species). The error holds the window fixed, so it means something
+    // for a fixed window only, not for one in widths of the fitted peak.
     std::pair<double, double> signalFractionAndError{0.0, 0.0};
     std::pair<double, double> bkgInSignalRegionAndError{0.0, 0.0};
     std::pair<double, double> purityAndError{0.0, 0.0};
@@ -183,7 +223,7 @@ class DynamicRooFitter
     results.signalWindow = CalculateIntegrationLimits();
     const auto [signalMin, signalMax] = results.signalWindow;
 
-    std::string modeLog = std::holds_alternative<AnalysisStructures::Range>(config.integration.signalWindow) ? "FIXED" : "N-SIGMA";
+    std::string modeLog = std::holds_alternative<AnalysisStructures::Range>(config.integration.signalWindow) ? "FIXED" : "N-WIDTHS";
     Logger::Debug("Integrating in {} range: [{:g} , {:g}]", modeLog, signalMin, signalMax);
 
     obs->setRange("signalRegion", signalMin, signalMax);
@@ -572,21 +612,6 @@ class DynamicRooFitter
     }
   }
 
-  // Finds a RooRealVar in a RooArgSet, checking the primary name and any optional fallback names.
-  RooRealVar* FindVar(const RooArgSet& vars, const char* name, std::initializer_list<const char*> fallbacks = {}) const
-  {
-    if (auto* v = dynamic_cast<RooRealVar*>(vars.find(name)))
-      return v;
-
-    for (const char* alt : fallbacks)
-      if (auto* v = dynamic_cast<RooRealVar*>(vars.find(alt)))
-        return v;
-
-    throw std::runtime_error(std::format(
-      "[FATAL] {}: variable '{}' not found in the model{}",
-      Who(), name, fallbacks.size() ? std::format(" (tried: [{}, {}])", name, Logger::Join(fallbacks)) : std::string{}));
-  }
-
   // The K+K- threshold, 2*m_K: the phase-space backgrounds are built on (M - 2*m_K)
   // and are real only above it. Derived rather than written out, so this file holds no
   // second copy of the kaon mass - it used to, as 0.987354, and it disagreed with
@@ -873,13 +898,21 @@ class DynamicRooFitter
   AnalysisStructures::Range CalculateIntegrationLimits() const
   {
     // The limits from the configured mode
-    if (const auto* fixed = std::get_if<AnalysisStructures::Range>(&config.integration.signalWindow))
-      return *fixed;
-
-    const auto& nSigma = std::get<AnalysisStructures::NSigma>(config.integration.signalWindow);
-    std::unique_ptr<RooArgSet> vars(model->getVariables());
-    double m = FindVar(*vars, "mean_sig", {"mean_sig_0", "mean"})->getVal();
-    double s = FindVar(*vars, "sigma_sig", {"sigma_sig_0", "sigma"})->getVal();
-    return {m - (nSigma.n * s), m + (nSigma.n * s)};
+    AnalysisStructures::Range window;
+    if (const auto* fixed = std::get_if<AnalysisStructures::Range>(&config.integration.signalWindow)) {
+      window = *fixed;
+    } else {
+      const double n = std::get<AnalysisStructures::NWidths>(config.integration.signalWindow).n;
+      const auto [centre, width] = Peak();
+      window = {centre - n * width, centre + n * width};
+    }
+    // RooFit integrates beyond the observable's range with no word, the pdfs still normalised inside it: an exponential
+    // on [0, 10] integrated over [-10, 20] gave 4.1 (ROOT 6.40, 30 December 2026), a background the fit never saw.
+    if (window.min < obs->getMin() || window.max > obs->getMax()) {
+      throw std::runtime_error(std::format(
+        "[FATAL] {}: the signal window {} goes beyond the range of the fit, [{}, {}]: narrow the window or widen 'observable'.",
+        Who(), AnalysisStructures::DescribeRange(window), obs->getMin(), obs->getMax()));
+    }
+    return window;
   }
 };

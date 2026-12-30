@@ -221,6 +221,7 @@ struct CorrectionsConfig {
 // A purity that data_correction_task fits, per multiplicity class and pT bin, from the distribution of its observable (a mass, an n
 // sigma): the source histogram, its binnings and the CCDB map it fills.
 struct PurityFit {
+  std::string particle;                                 // e.g. "K0S", "Pi"
   std::string purityKey;                                // e.g. "k0s", "pi_tpc"
   std::unique_ptr<TH3> h3Source;                        // The 3D source histogram in RAM: read, or built in Init
   std::vector<double> sourceBinning;                    // The pT axis of h3Source
@@ -244,9 +245,10 @@ struct PurityFit {
   // name, so the caller cannot get it wrong or forget it, and the object is never
   // half-built. Note that member initialisers run in declaration order, which is why
   // it is declared after what it reads.
-  PurityFit(std::string purityKey_, std::unique_ptr<TH3> h3Source_, std::vector<double> sourceBinning_,
+  PurityFit(std::string particle_, std::string purityKey_, std::unique_ptr<TH3> h3Source_, std::vector<double> sourceBinning_,
             std::optional<std::vector<double>> rebinningPt_, std::unique_ptr<TH2F> h2PurityCCDB_)
-    : purityKey(std::move(purityKey_)),
+    : particle(std::move(particle_)),
+      purityKey(std::move(purityKey_)),
       h3Source(std::move(h3Source_)),
       sourceBinning(std::move(sourceBinning_)),
       rebinningPt(std::move(rebinningPt_)),
@@ -591,7 +593,16 @@ inline std::string DescribeFitSideband(const std::optional<Range>& sideband)
   return sideband ? DescribeRange(*sideband) : "none (the sideband pairs are not subtracted)";
 }
 
-struct NSigma {
+// The fitted signal peak: the middle of the shortest interval that holds 68.27% of the signal pdf, and its effective
+// width, half that interval. For a Gaussian they are its mean and its sigma; for any other peak the width counts the
+// tails too, which the sigma of a Crystal Ball, its core's, does not (DynamicRooFitter::Peak).
+struct SignalPeak {
+  double centre{0.0};
+  double width{0.0};
+};
+
+// A window of n effective widths around the centre of the fitted peak
+struct NWidths {
   double n{3.0};
 };
 
@@ -601,7 +612,7 @@ struct SidebandConfig {
 };
 
 struct IntegrationConfig {
-  std::variant<Range, NSigma> signalWindow{Range{0.0, 0.0}};
+  std::variant<Range, NWidths> signalWindow{Range{0.0, 0.0}};
   bool calculatePurity{false};
   std::optional<SidebandConfig> sideband{std::nullopt};
 };

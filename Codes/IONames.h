@@ -172,9 +172,10 @@ inline std::string DyTag(double dyLimit)
   // objects of 0.50), so it stops here, for every caller.
   std::string tag = BinningUtils::FormatDeltaY(dyLimit);
   if (std::abs(dyLimit - std::stod(tag)) > BinningUtils::kEdgeTolerance)
-    throw std::runtime_error(std::format("[FATAL] IONames: the |dy| limit {} has more than two decimals, which the object names "
-                                         "cannot hold; use a limit like {}.",
-                                         dyLimit, tag));
+    throw std::runtime_error(std::format(
+      "[FATAL] IONames: the |dy| limit {} has more than two decimals, which the object names "
+      "cannot hold; use a limit like {}.",
+      dyLimit, tag));
   std::replace(tag.begin(), tag.end(), '.', '_');
   return tag;
 }
@@ -336,6 +337,21 @@ inline std::string PurityWindow(std::string_view purityKey, std::string_view mul
                                 SpectrumBinning binning = SpectrumBinning::Analysis)
 {
   return std::format("h1{}PurityWindow{}_{}{}", purityKey, edge == WindowEdge::Low ? "Low" : "High", multTag, BinningSuffix(binning));
+}
+
+// Next to each purity, on the same axis: the fraction of the fitted signal inside the integrated window, and the fitted
+// peak (AnalysisStructures::SignalPeak), whose quantities are also the second axis of its CCDB map, in this order.
+inline std::string PuritySignalFraction(std::string_view purityKey, std::string_view multTag, SpectrumBinning binning = SpectrumBinning::Analysis)
+{
+  return std::format("h1{}SignalFraction_{}{}", purityKey, multTag, BinningSuffix(binning));
+}
+enum class PeakQuantity { Centre,
+                          Width };
+
+inline std::string Peak(std::string_view purityKey, std::string_view multTag, PeakQuantity quantity,
+                        SpectrumBinning binning = SpectrumBinning::Analysis)
+{
+  return std::format("h1{}Peak{}_{}{}", purityKey, quantity == PeakQuantity::Centre ? "Centre" : "Width", multTag, BinningSuffix(binning));
 }
 
 // PhiFitTask -> CorrelationTask, next to the trigger matrices: the edges of the phi mass windows each cell was integrated

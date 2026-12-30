@@ -296,7 +296,7 @@ skipped.
     "default": {
       "sig_model": "RelBWKK",
       "bkg_model": "BkgMattia",
-      "integration_range": [1.0, 1.05],           // or "n_sigma_integration": 3
+      "integration_range": [1.0, 1.05],           // or "n_width_integration": 3
       "calculate_purity": false,
       "sideband": { "range": [1.06, 1.08], "from_fit": false },
       "params": {
@@ -316,7 +316,8 @@ skipped.
   An override carries only what it changes; the rest comes from the default.
 - **The keys of a node**, all optional so that an override can carry one of them:
   - `sig_model`, `bkg_model`;
-  - `integration_range` `[low, high]` or `n_sigma_integration` (an explicit range wins);
+  - `integration_range` `[low, high]` or `n_width_integration`, a window of n effective widths around the fitted peak
+    (half the shortest interval holding 68.27% of the signal; an explicit range wins);
   - `calculate_purity`;
   - `sideband` `{range, from_fit}`, which needs its `range` once default and override are merged;
   - `params`.
@@ -380,7 +381,9 @@ efficiency ε_win of the pion as the pairs count it.
 | ↳ `rebinning_pt` | optional | Per particle. Fits the merged sample, not merged fits. |
 | `pion_window` | required, `null` for none | `{producer_path, rebinning_pt}`: the pion's purity `pi` and ε_win from the data, with the selection of the pairs read from the input's train record (`DESIGN_NOTES.md` section 13, "The ε_win design"). |
 
-It also writes one CCDB-ready purity map per particle under `output_dir/<binning_name>/`.
+It also writes, under `output_dir/<binning_name>/`, one CCDB-ready purity map per particle (`h2PurityMap<key>.root`) and, for
+each species cut in mass online, one of its fitted peak (`h2PeakMap<key>.root`: pT × {centre, effective width}, at the
+analysis binning, integrated over multiplicity).
 
 **`phi_fit_task`** — fits the φ peak per (multiplicity, pT) cell and writes the trigger matrices.
 

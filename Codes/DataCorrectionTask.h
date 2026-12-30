@@ -152,6 +152,8 @@ class DataCorrectionTask : public IAnalysisTask
       std::string ccdbPath = std::format("{}{}h2PurityMap{}.root", ccdbOutputDir, outputPrefix, purity.purityKey);
       RootIO::WriteCcdbFile(ccdbPath, purity.h2PurityCCDB.get(), provenance, GetName());
     }
+    for (const auto& [purityKey, h2Peak] : peakMaps)
+      RootIO::WriteCcdbFile(std::format("{}{}h2PeakMap{}.root", ccdbOutputDir, outputPrefix, purityKey), h2Peak.get(), provenance, GetName());
 
     // 3. Close the output file, then draw the summaries from it, as anyone else would read it (PlotSummaries)
     const std::string fileName = outputFile->GetName();
@@ -174,7 +176,8 @@ class DataCorrectionTask : public IAnalysisTask
 
   std::unique_ptr<TFile> outputFile;
   std::vector<AnalysisStructures::PurityFit> purityFits;
-  FitQualityRecorder fitQuality; // every fit of every particle, both binnings
+  std::map<std::string, std::unique_ptr<TH2D>> peakMaps; // by purity key, of the species cut in mass online
+  FitQualityRecorder fitQuality;                         // every fit of every particle, both binnings
 
   // Read from the input file in Init(), never from the configuration
   std::vector<double> multBinning;
@@ -206,14 +209,18 @@ class DataCorrectionTask : public IAnalysisTask
   // of a single choice: passed separately, nothing would stop them disagreeing.
   using SpectrumBinning = IONames::SpectrumBinning;
 
-  // A purity spectrum and, on its axis, the edges of the mass window each of its bins was integrated in.
+  // A purity spectrum and, on its axis, the edges of the mass window each of its bins was integrated in, the fraction of
+  // the signal inside it and the fitted peak.
   struct PuritySpectrum {
     std::unique_ptr<TH1> purity;
     std::unique_ptr<TH1> windowLow;
     std::unique_ptr<TH1> windowHigh;
     // The fraction of the signal pdf inside the window, over the observable's range: the efficiency of the window for
-    // the signal. Kept for the pion's window efficiency (WriteCountedPion), not written.
+    // the signal. Of the pion it makes the window efficiency (WriteCountedPion); of the other species it is applied to
+    // nothing.
     std::unique_ptr<TH1> signalFraction;
+    std::unique_ptr<TH1> peakCentre;
+    std::unique_ptr<TH1> peakWidth;
   };
 
   // The fits of one class: at the analysis binning, and at the source binning when 'rebinning_pt' asked for a coarser
@@ -234,6 +241,9 @@ class DataCorrectionTask : public IAnalysisTask
       ClassFit fit = FitClass(purity, multBin);
       if (multBin && purity.h2PurityCCDB)
         FillCCDBColumn(purity, *multBin, fit.CcdbColumn());
+      // The peak integrated over multiplicity: of the union, or of the only class when there is no union
+      if (TrainConfig::FindMassWindowOptions(purity.particle) && (!multBin || !BinningUtils::HasMultUnion(multBinning)))
+        peakMaps[purity.purityKey] = MakePeakMap(fit.analysis);
       spectra.emplace(purity.purityKey, std::move(fit.analysis));
     }
     // The pion as the pairs count it combines three of the keys fitted above, the pion_window ones
@@ -255,7 +265,8 @@ class DataCorrectionTask : public IAnalysisTask
       // The source-binning spectrum in a subdirectory of its own rather than next to the analysis one, created by the
       // write itself: it exists if and only if something was written into it.
       RootIO::MakePath(outputFile.get(), IONames::SummaryPath(globalCfgs.binningName, which))->cd();
-      for (const auto& h : {spectrum.purity.get(), spectrum.windowLow.get(), spectrum.windowHigh.get()}) {
+      for (const auto& h : {spectrum.purity.get(), spectrum.windowLow.get(), spectrum.windowHigh.get(), spectrum.signalFraction.get(),
+                            spectrum.peakCentre.get(), spectrum.peakWidth.get()}) {
         h->Write(nullptr, TObject::kOverwrite);
       }
       return spectrum;
@@ -294,12 +305,15 @@ class DataCorrectionTask : public IAnalysisTask
     PuritySpectrum spectrum;
     spectrum.purity = HistogramUtils::MakeHistogram<TH1F>(IONames::Purity(purity.purityKey, multTag, which), "; p_{T} (GeV/#it{c}); S/(S+B)", binning);
     // In double: the edges are compared with the online ones, which a float would round.
-    auto makeWindowEdge = [&](IONames::WindowEdge edge, const char* title) {
-      return HistogramUtils::MakeHistogram<TH1D>(IONames::PurityWindow(purity.purityKey, multTag, edge, which), title, binning);
+    auto make = [&](const std::string& name, std::string_view yTitle) {
+      return HistogramUtils::MakeHistogram<TH1D>(name, std::format("; p_{{T}} (GeV/#it{{c}}); {}", yTitle), binning);
     };
-    spectrum.windowLow = makeWindowEdge(IONames::WindowEdge::Low, "; p_{T} (GeV/#it{c}); lower edge of the integrated mass window");
-    spectrum.windowHigh = makeWindowEdge(IONames::WindowEdge::High, "; p_{T} (GeV/#it{c}); upper edge of the integrated mass window");
-    spectrum.signalFraction = HistogramUtils::MakeHistogram<TH1D>(std::format("h1{}SignalFraction_{}{}", purity.purityKey, multTag, nameSuffix), "", binning);
+    using IONames::PeakQuantity, IONames::WindowEdge;
+    spectrum.windowLow = make(IONames::PurityWindow(purity.purityKey, multTag, WindowEdge::Low, which), "lower edge of the integrated mass window");
+    spectrum.windowHigh = make(IONames::PurityWindow(purity.purityKey, multTag, WindowEdge::High, which), "upper edge of the integrated mass window");
+    spectrum.signalFraction = make(IONames::PuritySignalFraction(purity.purityKey, multTag, which), "fraction of the signal in the integrated window");
+    spectrum.peakCentre = make(IONames::Peak(purity.purityKey, multTag, PeakQuantity::Centre, which), "centre of the fitted peak");
+    spectrum.peakWidth = make(IONames::Peak(purity.purityKey, multTag, PeakQuantity::Width, which), "effective width of the fitted peak");
 
     const BinningUtils::BinRange mult = BinningUtils::MapToSourceBins(multBinning, classes)[classBin];
     for (int ptBin : BinningUtils::BinIndices(binning)) {
@@ -323,6 +337,10 @@ class DataCorrectionTask : public IAnalysisTask
       HistogramUtils::SetBinValueAndError(spectrum.windowLow.get(), ptBin, {res.signalWindow.min, 0.0});
       HistogramUtils::SetBinValueAndError(spectrum.windowHigh.get(), ptBin, {res.signalWindow.max, 0.0});
       HistogramUtils::SetBinValueAndError(spectrum.signalFraction.get(), ptBin, res.signalFractionAndError);
+      // Without an error, as the window edges: they are where a window is put, not a measurement to propagate.
+      const AnalysisStructures::SignalPeak peak = fitter.Peak();
+      HistogramUtils::SetBinValueAndError(spectrum.peakCentre.get(), ptBin, {peak.centre, 0.0});
+      HistogramUtils::SetBinValueAndError(spectrum.peakWidth.get(), ptBin, {peak.width, 0.0});
 
       // The fit's diagnostic canvas, written into the particle's directory and destroyed
       // per fit, as in PhiFitTask: holding them all for the WriteAll in Terminate would
@@ -341,7 +359,7 @@ class DataCorrectionTask : public IAnalysisTask
 
   // One purity to fit, from h3Source (mult, pT, observable), 'origin' naming it in the messages. A coarser analysis
   // binning ('rebinning_pt') is obtained by fitting the MERGED mass distribution of the source bins it covers, not by
-  // merging the purities afterwards: a purity is a ratio, and ratios do not add up. 'ccdbMap': whether its CCDB map is
+  // merging the purities afterwards: a purity is a ratio, and ratios do not add up. 'ccdbMap': whether its purity map is
   // written, for O2 to apply per candidate. Its cells are declared in the fit configuration, whose configuration of
   // each is returned.
   std::map<std::string, AnalysisStructures::FitConfig> AddPurityFit(const std::string& particle, const std::string& purityKey,
@@ -392,7 +410,7 @@ class DataCorrectionTask : public IAnalysisTask
     // The mapping between the two binnings is derived by the constructor, so it
     // is not passed here: an analysis edge that is not an edge of the source
     // makes this line throw, before any fit has run.
-    purityFits.emplace_back(purityKey, std::move(h3Source), std::move(sourceBinning), std::move(rebinningPt), std::move(h2CCDB));
+    purityFits.emplace_back(particle, purityKey, std::move(h3Source), std::move(sourceBinning), std::move(rebinningPt), std::move(h2CCDB));
     const AnalysisStructures::PurityFit& purity = purityFits.back();
     return fitConfigManager->DeclareCells(purityKey, BinningUtils::ClassesAndUnion(multBinning), {purity.sourceBinning, purity.AnalysisBinning()});
   }
@@ -595,6 +613,24 @@ class DataCorrectionTask : public IAnalysisTask
     purity->Write(nullptr, TObject::kOverwrite);
     RootIO::MakePath(outputFile.get(), IONames::CorrectionMapPath(globalCfgs.binningName, IONames::CorrectionMap::WindowEfficiency))->cd();
     efficiency->Write(nullptr, TObject::kOverwrite);
+  }
+
+  // The CCDB map of a fitted peak, (pT, IONames::PeakQuantity), for an online window in units of its width. At the analysis
+  // binning, unlike the purity's map: that is the binning of the pairs, whose bins the purity is integrated in, so one
+  // online window per bin leaves one window per fit.
+  static std::unique_ptr<TH2D> MakePeakMap(const PuritySpectrum& spectrum)
+  {
+    auto h2Peak = HistogramUtils::MakeHistogram<TH2D>("h2Peak", ";p_{T} (GeV/#it{c});", BinningUtils::AxisEdges(spectrum.peakCentre->GetXaxis()),
+                                                      std::vector<double>{0.0, 1.0, 2.0});
+    auto fill = [&](IONames::PeakQuantity quantity, const TH1* h, const char* label) {
+      const int quantityBin = static_cast<int>(quantity);
+      h2Peak->GetYaxis()->SetBinLabel(BinningUtils::RootBin(quantityBin), label);
+      for (int ptBin = 0; ptBin < h->GetNbinsX(); ++ptBin)
+        HistogramUtils::SetBinValueAndError(h2Peak.get(), ptBin, quantityBin, HistogramUtils::GetBinValueAndError(h, ptBin));
+    };
+    fill(IONames::PeakQuantity::Centre, spectrum.peakCentre.get(), "centre");
+    fill(IONames::PeakQuantity::Width, spectrum.peakWidth.get(), "effective width");
+    return h2Peak;
   }
 
   // Copies one multiplicity column into the CCDB map. The map must stay at the

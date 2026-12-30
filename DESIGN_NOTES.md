@@ -217,25 +217,34 @@ a comment in `DoFit` says why and points at the measurement):
   Not worth restructuring on its own, since the object has to stay alive for `DrawFit`
   anyway.
 
-### The n-sigma window is defined only for a Gaussian signal (23 October 2026)
+### The signal window in units of the peak's width (30 December 2026)
 
-`n_sigma_integration` sets the integration window to `mean_sig ± n·sigma_sig` (`CalculateIntegrationLimits`; with a
-composite signal, `"DSCB+Gaussian"`, it falls back to `mean_sig_0` and `sigma_sig_0`, the core). "±3σ" means a fraction
-of the signal, 99.73%, only for a Gaussian. With a DSCB, ±3σ of its core holds less than that, because the tails take
-more signal out than a Gaussian's would; with DSCB+Gaussian, the core's σ does not describe the whole, and the fraction
-inside ±3σ_core changes from cell to cell with the weight of the wide component. The window would then hold a
-different fraction of the signal in each cell, and nothing would say so.
+**The width.** $\sigma_{eff}$ is half the shortest interval that holds 68.27% of the fitted signal pdf, over the
+observable's range (`DynamicRooFitter::Peak`): the sigma for a Gaussian, and for any other peak a width that counts the
+tails. The `sigma_sig` of a DSCB is its core's, and of a DSCB+Gaussian that of one component. The window is
+centre ± n·$\sigma_{eff}$, the centre being the middle of that interval and not `mean_sig_0`, which in a DSCB+Gaussian is
+up to 1.7 MeV from the peak and jumps between neighbouring cells. "n widths" is not a Gaussian probability: the fraction inside
+is computed from the fit and written next to the purity (`h1<key>SignalFraction_<class>`, its error at fixed window), and applied to nothing: the
+efficiency stays the one without a mass window (the owner, 30 December 2026), the window being meant to hold about
+all the signal.
 
-The correct definitions both come from the fitted signal pdf: by coverage, the central interval holding the fraction
-±nσ holds for a Gaussian (equal tails, by inverting the signal's cumulative integral); or with an effective width,
-σ_eff = half the shortest interval holding 68.3%, and the window mean ± n·σ_eff (which does not fix the fraction at
-±3σ_eff when the tails are heavy). The coverage one is the one that keeps "n sigma" meaning the same fraction.
+**n.** 5 is the nominal and 4 the variation (the owner, 30 December 2026). Measured on pp 2026 LowIRae, 0-100%, over the pT
+bins: ±5 widths hold 98.3-99.8% of the fitted signal, ±4 97.7-99.3%, the fixed windows of today 98.2-100%.
 
-Nothing to correct today: every purity section uses a fixed `integration_range`, and it must, because the purity is
-the fraction of signal among the candidates the online selection kept, in its fixed mass window (O2Physics,
-`rangeM*Signal`). An n-sigma window would make sense only if the online selection used one too; then the coverage
-definition above is the one to implement, and the mode as it is should be refused for a signal that is not a single
-Gaussian.
+**What exists.** `data_correction_task` writes, next to every purity, the centre and the width of its fits, and for each
+species cut in mass online `h2PeakMap<key>.root`, for the CCDB: pT (the analysis binning, which is the pairs') ×
+{centre, width}, from the fits integrated over multiplicity. `n_width_integration` integrates a purity in such a
+window, of its own cell's fit: for studies, since the online window of today is fixed and the check against the train
+refuses any other.
+
+**What is missing**, in this order:
+1. The framework must know the option of the window in O2Physics **before the first train that uses it is read**: such a
+   train still records the fixed `rangeM<species>Signal`, unused, which `TrainConfig::OnlineMassWindow` would take for the
+   window of the pairs, and every check would pass.
+2. O2Physics: the map from the CCDB and n (0: the fixed window of today); the edges applied written in the output, as
+   profiles, because a merge adds the bins of a histogram. The efficiency MC keeps the window off, with a check.
+3. The framework reads those edges, as it reads a binning, and integrates the purity in them.
+4. `uploadToCCDB.py`: the second kind of map, refusing an empty bin.
 
 ### One range for everything: the observable's range is also the fit range and the plot range
 
@@ -412,7 +421,7 @@ blocks themselves, where `inherits` mixes keys that different tasks read.
 
 *The way to close it, and to stop maintaining the lists (idea, 18 October, agreed with the
 user, not designed).* `RequireKnownKeys` is not redundant: `Require*` and `Optional*` only see
-the keys the code asks for, so a misspelled **optional** key (`n_sigma_integation`,
+the keys the code asks for, so a misspelled **optional** key (`n_width_integation`,
 `dir_nme`, `signal_los`) reads as "not written" and the fallback applies in silence; only a
 check of every key present catches it. Where every key is required (`acceptance_efficiency`) it adds
 little. Its real cost is that the list of keys is a second copy of the reads, kept aligned by
@@ -1608,9 +1617,8 @@ in `rangeMPhiSignal`: right because the candidates are matched to a true phi by 
 there (`maxMPhi` 1.5) and a Breit-Wigner of the phi width would leave a few percent outside, so presumably the
 generator truncates the mass range (not checked); if that changes, the triggers would have to be counted in the
 online signal window (`onlinePhiMassWindows`, already read for this task). Points open:
-- `n_sigma_integration` (a window of n σ around the fitted peak, per cell) cannot match a fixed online window. It
-  was suggested to the owner; why, and how it could be done online (a window per pT bin, or n σ around a
-  parametrised mass and width), is still to be understood.
+- `n_width_integration` (a window of n effective widths around the fitted peak, per cell) cannot match a fixed online
+  window. How to do it online: *The signal window in units of the peak's width*.
 - The pions (`pidTPCMax`, `pidTOFMax`, `minPtTOFInPID`, formerly `tofPIDThreshold`): the online choices are now understood and partly changed
   (24 November 2026); what the framework has to read and check is in section 13, *The π*.
 - **The efficiency and the mass window** (the owner, 15 November 2026: to be thought through). *Since 1 December
