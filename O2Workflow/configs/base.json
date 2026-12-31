@@ -1353,6 +1353,8 @@
       "first": "1.65499997",
       "second": "1.68499994"
     },
+    "nMassWidths": "0",
+    "ccdbMassPeakPath": "",
     "selectPionInSigRegion": "true",
     "pidTPCMax": "3",
     "pidTOFMax": "3",

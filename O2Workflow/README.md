@@ -86,7 +86,8 @@ How they were made (27 November 2026, O2Physics `phistrange-ccdb-ownership` at 4
   as before; the groups of the task, equal to the producers'; new, at their defaults, `activeV0Types`,
   `activeCascadeTypes`, `pionSelectionOpts.etaMax` (0.8, a cut the pions did not have) and the task's binnings of the
   candidates (`binspT<species>CandidatesMass`, `binspTPiCandidates`); the options the build no longer has, removed.
-  The configurations need an O2Physics that contains it.
+- 31 December 2026, O2Physics #19494: `nMassWidths` and `ccdbMassPeakPath` of `phi-strange-correlation`, at their defaults
+  (0, empty: the fixed mass windows `rangeM<species>Signal`). The configurations need an O2Physics that contains it.
 
 When the script reports a mismatch after an O2Physics change: remove the options marked `<` from `configs/`, and
 add those marked `>` with the value in the run's `dpl-config.json` (the new default), to `base.json` unless it is a
