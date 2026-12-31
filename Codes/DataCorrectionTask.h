@@ -338,10 +338,14 @@ class DataCorrectionTask : public IAnalysisTask
       HistogramUtils::SetBinValueAndError(spectrum.windowLow.get(), ptBin, {res.signalWindow.min, 0.0});
       HistogramUtils::SetBinValueAndError(spectrum.windowHigh.get(), ptBin, {res.signalWindow.max, 0.0});
       HistogramUtils::SetBinValueAndError(spectrum.signalFraction.get(), ptBin, res.signalFractionAndError);
-      // Without an error, as the window edges: they are where a window is put, not a measurement to propagate.
-      const AnalysisStructures::SignalPeak peak = fitter.Peak();
-      HistogramUtils::SetBinValueAndError(spectrum.peakCentre.get(), ptBin, {peak.centre, 0.0});
-      HistogramUtils::SetBinValueAndError(spectrum.peakWidth.get(), ptBin, {peak.width, 0.0});
+      // Without an error, as the window edges: they are where a window is put, not a measurement to propagate. A cell
+      // without data stays at 0: its fit has a peak too, wherever the minimiser left the parameters, and on the CCDB it
+      // would be a window like any other. A 0 is refused by uploadToCCDB.py and by the task.
+      if (fitter.Diagnostics().counts > 0.0) {
+        const AnalysisStructures::SignalPeak peak = fitter.Peak();
+        HistogramUtils::SetBinValueAndError(spectrum.peakCentre.get(), ptBin, {peak.centre, 0.0});
+        HistogramUtils::SetBinValueAndError(spectrum.peakWidth.get(), ptBin, {peak.width, 0.0});
+      }
 
       // The fit's diagnostic canvas, written into the particle's directory and destroyed
       // per fit, as in PhiFitTask: holding them all for the WriteAll in Terminate would
