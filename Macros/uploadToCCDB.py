@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Uploads the efficiency maps made by mc_correction_task to the CCDB, as a YAML file declares, each with metadata
-saying where it comes from: the MC train it was made from, the framework commit, when and how it was made.
+"""Uploads to the CCDB the maps the phiStrangeCorrelation task reads, as a YAML file declares: the efficiencies made by
+mc_correction_task and the mass peaks made by data_correction_task. Each goes with metadata saying where it comes from:
+the train it was made from, the framework commit, when and how it was made.
 
 Dry run by default: it checks everything, then prints what it would upload and every object the CCDB holds at each
 path now. Nothing is sent without --upload.
 
 usage, in the O2 environment (enterO2P):
   export DYLD_LIBRARY_PATH=$ROOTSYS/lib     # PyROOT on macOS, see below
-  python3 Macros/uploadToCCDB.py HYConfigs/CCDB/h2EffMapsUpload.yaml [--upload]
+  python3 Macros/uploadToCCDB.py HYConfigs/CCDB/h2EffMapsUpload.yaml [--upload]    # h2PeakMapsUpload.yaml: the peaks
 
 Run it as `python3 script`, not as `./script`: on macOS PyROOT finds the ROOT libraries only through
 DYLD_LIBRARY_PATH (its Python libraries carry no rpath in ROOT 6.36), which macOS strips through /usr/bin/env.
@@ -26,17 +27,30 @@ The YAML file:
           validity: HighIR                  # the name of a run range, or full
         - source: 2026_LowIR_epswin_
           validity: LowIR
-A target is one ccdb_efficiency_path, the string set in the phiStrangeCorrelation wagon: the task reads the path plus
-the particle name. Its maps are either one with full validity, read with or without perPeriodEfficiency, or several
-with run ranges, read only with perPeriodEfficiency (getForRun). A target is uploaded whole: every map, every
-particle.
+    - ccdb_mass_peak_path: Users/s/scannito/MassPeaks/pp26_perIR/h2PeakMap    # or this key: the mass peaks
+      particles: [K0S, Xi]
+      pt_edges:                             # required for the peaks: binspT<X> of the wagon, per particle
+        K0S: [0.0, 0.3, 0.5]
+        Xi: [0.8, 1.2, 1.6]
+      maps:
+        - source: Data_2026_HighIR_epswin_  # data_correction_task's output_prefix: + h2PeakMap<purity key>.root
+          validity: HighIR
+A target is one path, the string set in the phiStrangeCorrelation wagon (ccdbEfficiencyPath or ccdbMassPeakPath): the
+task reads the path plus the particle name. The key says which maps the target holds. They are either one with full
+validity, or several with run ranges; the efficiencies by run range are read only with perPeriodEfficiency
+(getForRun), the mass peaks always by run. A target is uploaded whole: every map, every particle.
+
+A mass peak map gives the task the window of every pT bin, centre +- nMassWidths widths. The task stops on a bin without a
+peak (0, a cell without data) and on pT edges that are not its own: such maps are refused here. An efficiency map with
+empty bins is uploaded, and they are counted: the task drops the candidates that fall in them.
 
 The pion map uploaded must be without the n sigma window, which the correlation tasks then correct with the window
 efficiency (DESIGN_NOTES.md section 13, "The ε_win design"). The framework knows what an online map holds only from
-its CCDB path: a map under EFFICIENCY_ROOT is without the window, since only this script writes there. So every target
-must be under that root, and a pion map stamped with the window, or not stamped, is refused.
+its CCDB path: a map under EFFICIENCY_ROOT is without the window, since only this script writes there. So the efficiency
+targets, and only they, are under that root, and a pion map stamped with the window, or not stamped, is refused.
 """
 import argparse
+import dataclasses
 import datetime
 import hashlib
 import json
@@ -46,6 +60,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import typing
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -68,15 +83,10 @@ RCT_URL = "http://alice-ccdb.cern.ch/RCT/Info/RunInformation"
 MAX_METADATA_LENGTH = 200
 
 # Second copies of rules of the framework, each from where it is written. A rename there breaks this script:
-MAP_KIND = "h2EffMap"
-MAP_FILE = "{}" + MAP_KIND + "{}.root"      # outputDir/<binning_name>/<output_prefix>h2EffMap<Particle>.root,
-                                            # MCCorrectionTask
 CCDB_OBJECT = "ccdb_object"                 # RootIO::WriteCcdbFile (Codes/RootIOHelpers.h)
 PROVENANCE_DIR = "Provenance"               # RootIO::Detail::kProvenanceDir, written next to it by WriteCcdbFile
 PROVENANCE_KEYS = ("config_block", "git_commit", "produced_at", "sources_fingerprint")  # RootIO::StartProvenance,
                                                                                          # RunEnvironment::Facts
-CORRECTION_MODE_KEY = "particle_correction_mode"    # required by MCCorrectionTask::Init, in config_block
-TRAIN_CONFIG_KEY = "train_config_mc_{}"     # TrainConfig::ProvenanceKey("mc_<particle>") in MCCorrectionTask::Init
 NO_TRAIN_CONFIG = "none"                    # TrainConfig::Describe without a record; with one, a list of
                                             # {"hyperloop": {"dataset", "train_id", ...}, "wagon", ...}
 EFFICIENCY_ROOT = "Users/s/scannito/EffMaps/"   # TrainConfig::kCcdbRootOfMapsWithoutPionWindow
@@ -85,13 +95,40 @@ PION_SELECTION_DIR = "PionSelection"        # IONames::kCcdbPionSelectionDir, by
 PION_WINDOW_FACT = "NSigmaWindow"           # TrainConfig::kStampPionNSigmaWindow, a TParameter<bool>
 
 TOP_KEYS = {"ccdb_host", "maps_dir", "particles", "run_ranges", "targets"}
-TARGET_KEYS = {"ccdb_efficiency_path", "particles", "maps"}
 MAP_KEYS = {"source", "validity"}
+EDGE_TOLERANCE = 1e-6                       # as in the task (fetchPeakMassWindowsFromCCDB)
+
+
+@dataclasses.dataclass(frozen=True)
+class MapKind:
+    """What tells apart the maps of the two tasks."""
+    path_key: str           # the key of its targets in the YAML
+    name: str               # the file is outputDir/<binning_name>/<output_prefix><name><file key>.root
+    file_key: typing.Callable[[str], str]   # from the particle's name
+    task: str               # the block that makes it
+    train_key: str          # TrainConfig::ProvenanceKey(...), + the file key
+    sample: str             # what its train was run on, the prefix of its metadata
+    setting: tuple[str, str]    # the setting its numbers depend on: the metadata name, the key in config_block
+
+
+# MCCorrectionTask, Init and Terminate
+EFFICIENCY = MapKind("ccdb_efficiency_path", "h2EffMap", str, "mc_correction_task", "train_config_mc_", "mc",
+                     ("correctionMode", "particle_correction_mode"))
+# DataCorrectionTask, Init and Terminate; the file key is the purity key, by AssocParticleConfig::DefaultPurityKey
+MASS_PEAK = MapKind("ccdb_mass_peak_path", "h2PeakMap", str.lower, "data_correction_task", "train_config_purity_", "data",
+                    ("fitConfig", "fit_config_file"))
+KINDS = (EFFICIENCY, MASS_PEAK)
+
+
+def kind_of(target):
+    """The kind of maps a target holds, from its path key; None unless it has exactly one."""
+    kinds = [kind for kind in KINDS if kind.path_key in target]
+    return kinds[0] if len(kinds) == 1 else None
 
 
 def parse_arguments():
-    parser = argparse.ArgumentParser(description="Upload the efficiency maps of mc_correction_task to the CCDB, "
-                                                 "as a YAML file declares. Dry run unless --upload.")
+    parser = argparse.ArgumentParser(description="Upload the efficiency and mass peak maps to the CCDB, as a YAML file "
+                                                 "declares. Dry run unless --upload.")
     parser.add_argument("config", help="the YAML file of the uploads")
     parser.add_argument("--upload", action="store_true", help="upload, after every check has passed")
     return parser.parse_args()
@@ -103,6 +140,11 @@ def utc(ms):
 
 def particle_list(value):
     return isinstance(value, list) and value and all(isinstance(p, str) for p in value) and len(set(value)) == len(value)
+
+
+def edge_list(value):
+    return (isinstance(value, list) and len(value) > 1 and all(isinstance(e, (int, float)) for e in value)
+            and all(low < high for low, high in zip(value, value[1:])))
 
 
 # --- the YAML -------------------------------------------------------------------------------------------------------
@@ -142,17 +184,31 @@ def config_errors(cfg):
             errors.append(f"{where}: not a mapping")
             continue
         # particles is optional here, so a misspelled key would read as "not given": every key is checked
-        if set(target) - TARGET_KEYS:
-            errors.append(f"{where}: unknown keys {sorted(set(target) - TARGET_KEYS)}")
-        path = target.get("ccdb_efficiency_path")
+        path_keys = [kind.path_key for kind in KINDS]
+        unknown = set(target) - {"particles", "maps", "pt_edges", *path_keys}
+        if unknown:
+            errors.append(f"{where}: unknown keys {sorted(unknown)}")
+        kind = kind_of(target)
+        if not kind:
+            errors.append(f"{where}: exactly one of {path_keys} is required")
+            continue
+        path = target[kind.path_key]
         if not isinstance(path, str) or not path or path.startswith("/"):
-            errors.append(f"{where}: 'ccdb_efficiency_path' is required, a CCDB path without a leading '/'")
-        elif not path.startswith(EFFICIENCY_ROOT):
-            errors.append(f"{where}: '{path}' is not under '{EFFICIENCY_ROOT}', the root where the framework reads a pion "
-                          f"map as without the n sigma window, because only this script writes there")
+            errors.append(f"{where}: '{kind.path_key}' is a CCDB path without a leading '/'")
+        elif (kind is EFFICIENCY) != path.startswith(EFFICIENCY_ROOT):
+            errors.append(f"{where}: '{path}': the efficiencies, and only they, go under '{EFFICIENCY_ROOT}', where the "
+                          f"framework reads a pion map as without the n sigma window, because only this script writes there")
         paths.append(path)
         if "particles" in target and not particle_list(target["particles"]):
             errors.append(f"{where}: 'particles' is a list of distinct names")
+        elif kind is MASS_PEAK:
+            pt_edges = target.get("pt_edges")
+            missing = [p for p in target.get("particles", cfg.get("particles")) or []
+                       if not (isinstance(pt_edges, dict) and edge_list(pt_edges.get(p)))]
+            if missing:
+                errors.append(f"{where}: 'pt_edges' needs the increasing pT edges of {missing}, binspT<X> of the wagon")
+        elif "pt_edges" in target:
+            errors.append(f"{where}: 'pt_edges' is for the mass peaks only")
         maps = target.get("maps")
         if not isinstance(maps, list) or not maps:
             errors.append(f"{where}: 'maps' is required, a non-empty list")
@@ -207,7 +263,24 @@ def pion_window_problem(f):
     return None
 
 
-def read_map(ROOT, path, particle):
+def peak_problem(hist, pt_edges):
+    """Why a mass peak map cannot be uploaded, or None: the task stops on what is refused here."""
+    axis = hist.GetXaxis()
+    edges = [axis.GetBinLowEdge(x) for x in range(1, axis.GetNbins() + 2)]
+    if len(edges) != len(pt_edges):
+        return f"has {len(edges)} pT edges, 'pt_edges' {len(pt_edges)}"
+    for index, (edge, declared) in enumerate(zip(edges, pt_edges)):
+        if abs(edge - declared) > EDGE_TOLERANCE:
+            return f"its pT edge {index} is {edge:g}, in 'pt_edges' {declared:g}: the task would stop on it"
+    empty = [f"{edges[x - 1]:g}-{edges[x]:g}" for x in range(1, len(edges))
+             if hist.GetBinContent(x, 1) <= 0 or hist.GetBinContent(x, 2) <= 0]
+    if empty:
+        return (f"has no peak in the pT bins {', '.join(empty)}: the task has no window there and would stop. Look at "
+                f"their fits, or leave the particle out of the target and of the wagon")
+    return None
+
+
+def read_map(ROOT, path, particle, kind, pt_edges):
     """What the upload needs from one map file, or the reason it cannot be uploaded."""
     if not os.path.isfile(path):
         return None, "not on disk"
@@ -218,7 +291,7 @@ def read_map(ROOT, path, particle):
         names = {k.GetName() for k in f.GetListOfKeys()}
         if PROVENANCE_DIR not in names:
             return None, (f"has no '{PROVENANCE_DIR}': written before the provenance was stored with the maps, run its "
-                          f"mc_correction_task block again")
+                          f"{kind.task} block again")
         if particle == PION and (problem := pion_window_problem(f)):
             return None, problem
         expected = {CCDB_OBJECT, PROVENANCE_DIR} | ({PION_SELECTION_DIR} if particle == PION else set())
@@ -230,28 +303,34 @@ def read_map(ROOT, path, particle):
         nonfinite = sum(not math.isfinite(hist.GetBinContent(b)) for b in range(hist.GetNcells()))
         if nonfinite:
             return None, f"{nonfinite} bins are not finite"
+        if kind is MASS_PEAK and (problem := peak_problem(hist, pt_edges)):
+            return None, problem
         provenance_dir = f.Get(PROVENANCE_DIR)
         provenance = {k.GetName(): provenance_dir.Get(k.GetName()).GetTitle() for k in provenance_dir.GetListOfKeys()}
         nx, ny = hist.GetNbinsX(), hist.GetNbinsY()
         empty = sum(hist.GetBinContent(hist.GetBin(x, y)) == 0 for x in range(1, nx + 1) for y in range(1, ny + 1))
-        return {"class": hist.ClassName(), "bins": f"{nx} x {ny}", "empty": empty, "hash": content_hash(hist),
-                "provenance": provenance}, None
+        info = {"class": hist.ClassName(), "bins": f"{nx} x {ny}", "empty": empty, "hash": content_hash(hist),
+                "provenance": provenance}
+        if kind is MASS_PEAK:
+            info["peaks"] = [(hist.GetXaxis().GetBinLowEdge(x), hist.GetXaxis().GetBinUpEdge(x),
+                              hist.GetBinContent(x, 1), hist.GetBinContent(x, 2)) for x in range(1, nx + 1)]
+        return info, None
     finally:
         f.Close()
 
 
-def metadata_of(info, particle, source, validity, runs, upload_id):
+def metadata_of(info, kind, particle, source, validity, runs, upload_id):
     """The metadata of one object, or the reason there are none. Short values only: the full records stay in the map
     file, which these lead back to. A value that is missing or empty refuses the map: the upload exists to make it
     traceable."""
     provenance = info["provenance"]
-    train_key = TRAIN_CONFIG_KEY.format(particle)
+    train_key = kind.train_key + kind.file_key(particle)
     missing = [k for k in PROVENANCE_KEYS + (train_key,) if not provenance.get(k)]
     if missing:
         return None, f"its provenance has no {missing}"
     if provenance[train_key] == NO_TRAIN_CONFIG:
-        return None, ("its MC input had no train record when the map was made: download it "
-                      "(Macros/downloadHYOutput.py) and run the mc_correction_task block again")
+        return None, (f"its {kind.sample} input had no train record when the map was made: download it "
+                      f"(Macros/downloadHYOutput.py) and run the {kind.task} block again")
     block = json.loads(provenance["config_block"])
     devices = json.loads(provenance[train_key])
 
@@ -260,19 +339,20 @@ def metadata_of(info, particle, source, validity, runs, upload_id):
         return "" if any(v in (None, "") for v in values) else ",".join(dict.fromkeys(str(v) for v in values))
 
     binning_dir, prefix = os.path.split(source)
+    setting, setting_key = kind.setting
     meta = {
         "particle": particle,
-        "mapKind": MAP_KIND,
+        "mapKind": kind.name,
         "contentHash": info["hash"],
         "producedAt": provenance["produced_at"],
         "gitCommit": provenance["git_commit"],
         "sourcesFingerprint": provenance["sources_fingerprint"],
-        "correctionMode": str(block.get(CORRECTION_MODE_KEY, "")),
+        setting: os.path.basename(str(block.get(setting_key, ""))),
         "outputPrefix": prefix,
         "binningName": os.path.basename(binning_dir),
-        "mcDataset": joined(d.get("hyperloop", {}).get("dataset") for d in devices),
-        "mcTrainIds": joined(d.get("hyperloop", {}).get("train_id") for d in devices),
-        "mcWagonIds": joined(d.get("wagon") for d in devices),
+        f"{kind.sample}Dataset": joined(d.get("hyperloop", {}).get("dataset") for d in devices),
+        f"{kind.sample}TrainIds": joined(d.get("hyperloop", {}).get("train_id") for d in devices),
+        f"{kind.sample}WagonIds": joined(d.get("wagon") for d in devices),
         "validity": validity,
         "uploadId": upload_id,
     }
@@ -355,7 +435,8 @@ def plan(cfg, upload_id):
 
     objects = []
     for target in cfg["targets"]:
-        path = target["ccdb_efficiency_path"]
+        kind = kind_of(target)
+        path = target[kind.path_key]
         # Two maps of one target must not be valid at the same time: getForRun would return whichever was created
         # last, with no error. The full validity overlaps everything, a run range listed twice overlaps itself.
         spans = sorted(windows[e["validity"]] + (e["validity"],) for e in target["maps"] if e["validity"] in windows)
@@ -368,10 +449,10 @@ def plan(cfg, upload_id):
                 continue
             source = os.path.join(maps_dir, entry["source"])
             for particle in target.get("particles", cfg["particles"]):
-                local = MAP_FILE.format(source, particle)
-                info, problem = read_map(ROOT, local, particle)
+                local = f"{source}{kind.name}{kind.file_key(particle)}.root"
+                info, problem = read_map(ROOT, local, particle, kind, target.get("pt_edges", {}).get(particle))
                 if not problem:
-                    meta, problem = metadata_of(info, particle, source, validity, ranges.get(validity), upload_id)
+                    meta, problem = metadata_of(info, kind, particle, source, validity, ranges.get(validity), upload_id)
                 if problem:
                     errors.append(f"{local}: {problem}")
                     continue
@@ -392,6 +473,8 @@ def show(host, obj):
     print(f"\n{host}/{obj['path']}")
     print(f"  file      {obj['file']}  ({obj['info']['class']}, {obj['info']['bins']} bins, "
           f"{obj['info']['empty']} empty)")
+    for low, high, centre, width in obj["info"].get("peaks", []):
+        print(f"  peak      pT {low:g}-{high:g}: centre {centre:.5f}, width {width:.5f} GeV/c2")
     print(f"  validity  {obj['start']} .. {obj['end']}  ({utc(obj['start'])} .. {utc(obj['end'])} UTC{runs})")
     for key, value in obj["meta"].items():
         print(f"  meta      {key} = {value}")

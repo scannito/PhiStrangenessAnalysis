@@ -255,7 +255,12 @@ a merge adds the bins of a histogram and averages those of a profile.
 **What is missing**, in this order:
 1. O2Physics: `nMassWidths` (0: the fixed window of today) and `ccdbMassPeakPath`, the map; the two profiles, always. The efficiency
    MC keeps the window off, with a check.
-2. `uploadToCCDB.py`: the second kind of map, refusing an empty bin.
+2. The maps in the CCDB: `uploadToCCDB.py` uploads them as `HYConfigs/CCDB/h2PeakMapsUpload.yaml` declares, refusing a map
+   on which the task stops, as every job of its run range would: a pT bin without a peak, or pT edges other than the wagon's,
+   declared there (`pt_edges`). A bin without a peak is a cell without data, left at 0 by `data_correction_task`: until 31
+   December 2026 it held the peak of a fit to nothing (Ω with 0.8-1.2 emptied: centre 1.6725, width 2.6 MeV/$c^2$). The
+   efficiency maps are uploaded with their empty bins instead, the task dropping and counting the candidates in them. The
+   maps of the Ξ and the Ω end at 6.5 with the trains of 2 December 2026, at 6.4 in the task: they wait for new trains.
 3. n = 5 and n = 4 as subwagons that both read the producers' tables: they share one mass spectrum, and
    `data_correction_task` stops because their windows differ. It needs a way to say which device a purity is for, or the
    subwagons that select their own candidates (`...InTask`), which have a spectrum each.

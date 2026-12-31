@@ -1,0 +1,29 @@
+# The mass peak maps uploaded to the CCDB (Macros/uploadToCCDB.py, which describes the format): pT x {centre, effective
+# width} of the fitted peak of each strange species, from which phiStrangeCorrelation makes the window centre +-
+# nMassWidths widths (DESIGN_NOTES.md section 3, "The signal window in units of the peak's width"). Made by the
+# data_correction_task _epswin blocks, from the fits integrated over multiplicity. One path with a map per interaction-
+# rate class, by run range, as the efficiency maps (h2EffMapsUpload.yaml, whose header holds for these too: a path,
+# once uploaded, is never uploaded again).
+#
+# Not uploaded yet, and refused as it is: the maps of Xi and Omega end at 6.5 GeV/c and not at 6.4 until they are made
+# from new trains (DESIGN_NOTES.md, there).
+
+ccdb_host: https://alice-ccdb.cern.ch
+maps_dir: /Users/scannito/alice/Analysis/DataFile/pp/DeltaY/Purities/MoreFullDifferential
+particles: [K0S, Lambda, AntiLambda, Xi, Omega]
+
+run_ranges:
+  HighIR: [569945, 570608]
+  LowIR: [570609, 571787]
+
+targets:
+  - ccdb_mass_peak_path: Users/s/scannito/MassPeaks/pp26_perIR/h2PeakMap
+    pt_edges:   # binspT<X> of phiStrangeCorrelation, binspTLambda for both Lambda and AntiLambda
+      K0S: [0.0, 0.3, 0.5, 0.8, 1.2, 1.6, 2.0, 2.4, 3.0, 4.2, 6.4]
+      Lambda: [0.8, 1.2, 1.6, 2.0, 2.4, 3.0, 4.2, 6.4]
+      AntiLambda: [0.8, 1.2, 1.6, 2.0, 2.4, 3.0, 4.2, 6.4]
+      Xi: [0.8, 1.2, 1.6, 2.0, 2.4, 3.0, 4.2, 6.4]
+      Omega: [0.8, 1.2, 1.6, 2.0, 2.4, 3.0, 4.2, 6.4]
+    maps:
+      - {source: Data_2026_HighIR_epswin_, validity: HighIR}
+      - {source: Data_2026_LowIR_epswin_, validity: LowIR}
