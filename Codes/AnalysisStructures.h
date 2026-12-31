@@ -22,7 +22,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace AnalysisStructures
@@ -571,20 +570,31 @@ struct ModelConfig {
   std::map<std::string, MathParam> params; // Uses the unified MathParam
 };
 
-// Two windows from different sources (the purity fit's, from a fit configuration parsed by rapidjson with its default
-// flags; the online one, from the DPL text of a train record through std::stod), the same within the edge tolerance.
-// Not ==: rapidjson's default parsing is not guaranteed to round to the nearest double. For short decimals it does
-// (measured, 15 November 2026: every value of three decimals in [0, 2] parses to the same double as std::stod), so the
-// tolerance is there for the longer ones, as for every other edge (BinningUtils::kEdgeTolerance).
+// The same edge of a window (GeV, or n sigma) by two ways: typed in the text of a record or of a configuration, a float in
+// O2Physics (0.475 is 0.47499999404 there, 6e-9 away), averaged over the jobs in a profile (6e-7 for 100 000 jobs, measured
+// 30 December 2026). Wider than BinningUtils::kEdgeTolerance, which is for axis edges; the narrowest mass bin is 3.5e-4.
+inline constexpr double kWindowTolerance = 1e-6;
+
+// Two windows from different sources, the same within kWindowTolerance. Not ==, which the sources above would not pass
 inline bool SameWindow(const Range& a, const Range& b)
 {
-  return std::abs(a.min - b.min) <= BinningUtils::kEdgeTolerance && std::abs(a.max - b.max) <= BinningUtils::kEdgeTolerance;
+  return std::abs(a.min - b.min) <= kWindowTolerance && std::abs(a.max - b.max) <= kWindowTolerance;
 }
 
-// A window for the messages, "[0.475, 0.515]"
+// A window for the messages, "[0.475, 0.515]": digits enough to tell two that SameWindow tells
 inline std::string DescribeRange(const Range& range)
 {
-  return std::format("[{}, {}]", range.min, range.max);
+  return std::format("[{:.10g}, {:.10g}]", range.min, range.max);
+}
+
+// A window a fit is integrated in: an interval, inside the range of the fit. RooFit integrates beyond it with no word, the
+// pdfs still normalised inside it: an exponential on [0, 10] integrated over [-10, 20] gave 4.1 (ROOT 6.40, 30 December
+// 2026), a background the fit never saw.
+inline void RequireInFitRange(const Range& window, const ObservableConfig& obs, std::string_view errCtx)
+{
+  if (!(obs.min <= window.min && window.min < window.max && window.max <= obs.max))
+    throw std::runtime_error(std::format("[FATAL] {}: the signal window {} is not an interval inside the range of the fit, 'observable' [{}, {}].",
+                                         errCtx, DescribeRange(window), obs.min, obs.max));
 }
 
 // The sideband a phi fit integrated, none when it has none: its sideband pairs are then not subtracted at all.
@@ -601,18 +611,15 @@ struct SignalPeak {
   double width{0.0};
 };
 
-// A window of n effective widths around the centre of the fitted peak
-struct NWidths {
-  double n{3.0};
-};
-
 struct SidebandConfig {
   Range range;
   bool fromFit{true};
 };
 
 struct IntegrationConfig {
-  std::variant<Range, NWidths> signalWindow{Range{0.0, 0.0}};
+  // Where the signal is integrated: 'integration_range' of fitConfig.json, absent for a purity, whose window is
+  // the train's and is put here before the fit (DataCorrectionTask::AddPurityFit)
+  std::optional<Range> signalWindow{std::nullopt};
   bool calculatePurity{false};
   std::optional<SidebandConfig> sideband{std::nullopt};
 };

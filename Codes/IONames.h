@@ -332,11 +332,12 @@ inline std::string Purity(std::string_view purityKey, std::string_view multTag, 
 // axis: CorrelationTask compares them with the window the correlation device kept the species in online.
 enum class WindowEdge { Low,
                         High };
+inline std::string_view EdgeName(WindowEdge edge) { return edge == WindowEdge::Low ? "Low" : "High"; }
 
 inline std::string PurityWindow(std::string_view purityKey, std::string_view multTag, WindowEdge edge,
                                 SpectrumBinning binning = SpectrumBinning::Analysis)
 {
-  return std::format("h1{}PurityWindow{}_{}{}", purityKey, edge == WindowEdge::Low ? "Low" : "High", multTag, BinningSuffix(binning));
+  return std::format("h1{}PurityWindow{}_{}{}", purityKey, EdgeName(edge), multTag, BinningSuffix(binning));
 }
 
 // Next to each purity, on the same axis: the fraction of the fitted signal inside the integrated window, and the fitted
@@ -363,7 +364,7 @@ enum class PhiWindow { Signal,
 
 inline std::string PhiMassWindow(PhiWindow window, WindowEdge edge)
 {
-  return std::format("h2Phi{}Window{}", window == PhiWindow::Signal ? "Signal" : "Sideband", edge == WindowEdge::Low ? "Low" : "High");
+  return std::format("h2Phi{}Window{}", window == PhiWindow::Signal ? "Signal" : "Sideband", EdgeName(edge));
 }
 
 // Which spectrum of a species: as measured, or with the extrapolated bin down to pT = 0 in front of the measured ones.

@@ -259,11 +259,12 @@ class CorrelationTaskBase : public IAnalysisTask
   //  - a map without the species: the species has no mass window to have (the pion, cut online in n sigma).
   //  - at(name).value empty: known, no window. The device had select...InSigRegion off and counted the pairs at every
   //    mass of the species; a purity, integrated in a window, describes none of those outside it.
-  //  - at(name).value = {min, max}: known, the window of select...InSigRegion and rangeM...Signal; a purity applied
-  //    to these pairs must have been integrated in it (CorrelationTask::CheckPurityWindow).
+  //  - at(name).value filled: known, one window per pT, the fixed one of rangeM...Signal or the one of n widths of the
+  //    peak the train wrote; a purity applied to these pairs must have been integrated in it
+  //    (CorrelationTask::CheckPurityWindow).
   // at(name).source says where it was read (record, wagon, device), for the messages; the same on every device read,
   // or CheckOnlineMassWindows has stopped the run (TrainConfig::SameOnAllDevices).
-  std::optional<std::map<std::string, TrainConfig::Sourced<std::optional<AnalysisStructures::Range>>>> onlineMassWindows;
+  std::optional<std::map<std::string, TrainConfig::Sourced<std::optional<TrainConfig::PtWindows>>>> onlineMassWindows;
   // The phi mass windows the pairs were split into signal and sideband with (CheckOnlineMassWindows), the same on every
   // device read; empty when not known (no train configuration) or for generator-level containers, which have none.
   // Compared by CorrelationTask with the windows of its triggers.
@@ -1020,8 +1021,9 @@ class CorrelationTaskBase : public IAnalysisTask
 
   // -------------------------------------------------------------------------
   // How the trains of the inputs weighted the particles online, against what this block corrects offline (DESIGN_NOTES.md
-  // sections 12 and 13). Every device read (the same event's and the mixed event's, in every part of a sum) must have run
-  // in the DeltaY vs DeltaPhi mode, whose containers these are, and weighted the analysed particles alike. The triggers,
+  // sections 12 and 13). Every device read (the same event's and the mixed event's, in every part of a sum) must have
+  // weighted the analysed particles alike; that it ran in the mode that fills these containers, CheckOnlineMassWindows,
+  // before, has required (TrainConfig::RequireDeltaYvsDeltaPhi). The triggers,
   // when they come from a file of their own (triggerPhi), are one more source of phi entries: weighted otherwise than
   // the pairs, the per-trigger yield is off by the phi efficiency, and the run stops. Then, per particle, one line says
   // where its efficiency is applied: online and offline both stops the run; neither is a warning for an associated
@@ -1035,9 +1037,6 @@ class CorrelationTaskBase : public IAnalysisTask
     if (!ReadsOnlineWeightedContainers()) {
       Logger::Info("{}: Generator-level containers: not weighted online, whatever the train's options.", GetName());
       return;
-    }
-    for (const auto& device : devices) {
-      TrainConfig::RequireDeltaYvsDeltaPhi(device);
     }
     const std::vector<std::string> analysed = AnalysedParticles();
     const std::set<std::string> analysedSet(analysed.begin(), analysed.end());
@@ -1189,7 +1188,7 @@ class CorrelationTaskBase : public IAnalysisTask
       }
       const auto window = TrainConfig::OnlineMassWindow(devices, *options, GetName());
       if (window) {
-        Logger::Info("{}: Online mass window of {}: {} ({}).", GetName(), p.name, TrainConfig::DescribeMassWindow(window->value), window->source);
+        Logger::Info("{}: Online mass window of {}: {} ({}).", GetName(), p.name, TrainConfig::DescribeOnlineWindow(window->value), window->source);
         (*onlineMassWindows)[p.name] = *window;
       }
     }

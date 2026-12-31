@@ -6,10 +6,8 @@
 
 #include <format>
 #include <map>
-#include <optional>
 #include <set>
 #include <string_view>
-#include <variant>
 
 class FitConfigManager : public BaseConfigManager
 {
@@ -17,14 +15,18 @@ class FitConfigManager : public BaseConfigManager
   // Calls the Base constructor to handle file I/O
   FitConfigManager(const std::string& jsonPath = "fitConfig.json") : BaseConfigManager(jsonPath, "FitConfigManager") {}
 
+  // Where the signal window of a section comes from: its 'integration_range' (the phi), or the train (the purities)
+  enum class WindowFrom { Config, Train };
+
   // The cells a task fits in a section, each by IONames::CellTag: every multiplicity binning in 'multBinnings'
   // (DataCorrectionTask fits the classes and their union, BinningUtils::ClassesAndUnion) crossed with every pT binning in 'ptBinnings' (DataCorrectionTask fits the
   // source and the analysis one). Declared once per section, before the fits, every binning in the same call: the
   // overrides are checked against the cells of that call, and a call per binning would refuse a key valid for
   // another one. The overrides are fit_setup.bins, checked and read as BaseConfigManager::DeclareTags says.
-  // Returns the configuration of every cell, for what checks them (CellsNotIntegratedIn).
+  // Every cell has an 'integration_range', inside its observable, or, with the window from the train, none may.
+  // Returns the configuration of every cell, for what the task checks of them.
   std::map<std::string, AnalysisStructures::FitConfig> DeclareCells(const std::string& section, const std::vector<std::vector<double>>& multBinnings,
-                    const std::vector<std::vector<double>>& ptBinnings)
+                                                                    const std::vector<std::vector<double>>& ptBinnings, WindowFrom windowFrom)
   {
     std::set<std::string> cells;
     for (const std::vector<double>& multBinning : multBinnings)
@@ -36,8 +38,17 @@ class FitConfigManager : public BaseConfigManager
     DeclareTags(section, cells, JsonConfig::TryObject(Section(section), "fit_setup", SectionCtx(section)), fitCtx,
                 "the cells this task fits");
     std::map<std::string, AnalysisStructures::FitConfig> configs;
-    for (const std::string& cell : cells)
-      configs.emplace(cell, GetConfig(section, cell)); // every cell read once, at Init (BaseConfigManager::DeclareTags)
+    for (const std::string& cell : cells) {
+      AnalysisStructures::FitConfig config = GetConfig(section, cell); // every cell read once, at Init (BaseConfigManager::DeclareTags)
+      const bool written = config.integration.signalWindow.has_value();
+      if (written != (windowFrom == WindowFrom::Config))
+        throw std::runtime_error(std::format("[FATAL] {}, cell {}: {}", fitCtx, cell,
+                                             written ? "remove 'integration_range': this purity is integrated in the window its pairs were counted in, read from the train."
+                                                     : "no 'integration_range', the signal window [low, high]."));
+      if (written)
+        AnalysisStructures::RequireInFitRange(*config.integration.signalWindow, config.obs, std::format("{}, cell {}", fitCtx, cell));
+      configs.emplace(cell, std::move(config));
+    }
     return configs;
   }
 
@@ -49,7 +60,7 @@ class FitConfigManager : public BaseConfigManager
     const rapidjson::Value& sectionNode = Section(section);
 
     // Every block below has a closed set of keys, so a misspelled one is refused instead
-    // of skipped: a typo in n_width_integration would otherwise leave the previous window
+    // of skipped: a typo in integration_range would otherwise leave the previous window
     // in force and change the fit with no word (CLAUDE.md, Configuration).
     // One context for the section; every message below names the node under it.
     const std::string sectionCtx = SectionCtx(section);
@@ -83,19 +94,12 @@ class FitConfigManager : public BaseConfigManager
     // 'where' is the node read, "default" or "bins['mult10-15_pt1.2-1.6']", named under fit_setup in the messages.
     auto loadNodeIntoModel = [&](const rapidjson::Value& node, const std::string& where) {
       const std::string ctx = std::format("{}.{}", fitCtx, where);
-      JsonConfig::RequireKnownKeys(node, {"sig_model", "bkg_model", "integration_range", "n_width_integration", "calculate_purity", "sideband", "params"},
-                                   ctx);
+      JsonConfig::RequireKnownKeys(node, {"sig_model", "bkg_model", "integration_range", "calculate_purity", "sideband", "params"}, ctx);
       config.model.sigModel = JsonConfig::OptionalString(node, "sig_model", config.model.sigModel, ctx);
       config.model.bkgModel = JsonConfig::OptionalString(node, "bkg_model", config.model.bkgModel, ctx);
 
-
-      // The two are alternatives, and an explicit range wins: reaching the second
-      // branch means no range was given, not that n_width has priority.
-      if (auto range = JsonConfig::TryRange<AnalysisStructures::Range>(node, "integration_range", ctx)) {
-        config.integration.signalWindow = *range;
-      } else if (auto nWidths = JsonConfig::TryDouble(node, "n_width_integration", ctx)) {
-        config.integration.signalWindow = AnalysisStructures::NWidths{*nWidths};
-      }
+      if (auto range = JsonConfig::TryRange<AnalysisStructures::Range>(node, "integration_range", ctx))
+        config.integration.signalWindow = range;
 
       config.integration.calculatePurity = JsonConfig::OptionalBool(node, "calculate_purity", config.integration.calculatePurity, ctx);
 
@@ -123,31 +127,6 @@ class FitConfigManager : public BaseConfigManager
                                            sectionCtx, cell));
 
     return config;
-  }
-
-  // The cells of 'configs' (one section's, DeclareCells) not integrated in the windows a correlation device counted
-  // online, for the tasks that check their fits against it: the signal in 'signal' as a fixed range and, when
-  // 'sideband' is given (the phi), the sideband in it. One line per cell, under 'section', empty when none. A window of
-  // n sigma follows the fitted peak, so its edges are another window in general and it counts as one; a cell without a
-  // sideband differs from any.
-  static std::string CellsNotIntegratedIn(const std::map<std::string, AnalysisStructures::FitConfig>& configs,
-                                          const AnalysisStructures::Range& signal,
-                                          const std::optional<AnalysisStructures::Range>& sideband, std::string_view section)
-  {
-    std::string differing;
-    for (const auto& [cell, cfg] : configs) {
-      const auto* integrated = std::get_if<AnalysisStructures::Range>(&cfg.integration.signalWindow);
-      const std::optional<AnalysisStructures::Range> fitSideband =
-        cfg.integration.sideband ? std::optional(cfg.integration.sideband->range) : std::nullopt;
-      const bool sameSignal = integrated && AnalysisStructures::SameWindow(*integrated, signal);
-      const bool sameSideband = !sideband || (fitSideband && AnalysisStructures::SameWindow(*fitSideband, *sideband));
-      if (sameSignal && sameSideband)
-        continue;
-      differing += std::format("  {} {}: integrated in {}{}\n", section, cell,
-                               integrated ? AnalysisStructures::DescribeRange(*integrated) : "a window of n widths of the fitted peak",
-                               sideband ? std::format(", sideband {}", AnalysisStructures::DescribeFitSideband(fitSideband)) : "");
-    }
-    return differing;
   }
 
  private:

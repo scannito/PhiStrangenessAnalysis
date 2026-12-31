@@ -26,7 +26,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 class PhiFitTask : public IAnalysisTask
@@ -73,7 +72,7 @@ class PhiFitTask : public IAnalysisTask
     // 2. Fit Configuration
     std::string fitCfgPath = JsonConfig::RequireString(taskConfig, "fit_config_file", GetName());
     fitConfigManager = std::make_unique<FitConfigManager>(fitCfgPath);
-    CheckFitWindowsAgainstTrain(fitConfigManager->DeclareCells(kFitSection, {multBinning}, {ptPhiBinning}), devices);
+    CheckFitWindowsAgainstTrain(fitConfigManager->DeclareCells(kFitSection, {multBinning}, {ptPhiBinning}, FitConfigManager::WindowFrom::Config), devices);
 
     // A snapshot, not a path: this is the file being edited while the fits are
     // tuned, so knowing which one it was says nothing about what was in it.
@@ -213,7 +212,13 @@ class PhiFitTask : public IAnalysisTask
     const auto online = TrainConfig::OnlinePhiMassWindows(devices, GetName());
     if (!online)
       return;
-    const std::string differing = FitConfigManager::CellsNotIntegratedIn(configs, online->value.signal, online->value.sideband, kFitSection);
+    std::string differing; // one line per cell
+    for (const auto& [cell, cfg] : configs) {
+      const AnalysisStructures::Range& signal = cfg.integration.signalWindow.value(); // DeclareCells requires it
+      const std::optional<AnalysisStructures::Range> sideband = cfg.integration.sideband ? std::optional(cfg.integration.sideband->range) : std::nullopt;
+      if (!AnalysisStructures::SameWindow(signal, online->value.signal) || !sideband || !AnalysisStructures::SameWindow(*sideband, online->value.sideband))
+        differing += std::format("  {}: integrated in {}, sideband {}\n", cell, AnalysisStructures::DescribeRange(signal), AnalysisStructures::DescribeFitSideband(sideband));
+    }
     if (!differing.empty()) {
       throw std::runtime_error(std::format(
         "[FATAL] {}: the phi is integrated in windows other than those its correlation device split the pairs with, {} ({}):\n{}"

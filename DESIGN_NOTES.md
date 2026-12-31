@@ -233,18 +233,32 @@ bins: ±5 widths hold 98.3-99.8% of the fitted signal, ±4 97.7-99.3%, the fixed
 
 **What exists.** `data_correction_task` writes, next to every purity, the centre and the width of its fits, and for each
 species cut in mass online `h2PeakMap<key>.root`, for the CCDB: pT (the analysis binning, which is the pairs') ×
-{centre, width}, from the fits integrated over multiplicity. `n_width_integration` integrates a purity in such a
-window, of its own cell's fit: for studies, since the online window of today is fixed and the check against the train
-refuses any other.
+{centre, width}, from the fits integrated over multiplicity.
+
+**The framework does not choose the window** (the owner, 30 December 2026). Fixed or n widths is a choice of the wagon; the
+purity of a species is always integrated in the window its train applied, and `integration_range` is refused in its
+section of the fit configuration (left to the φ alone); the correlation compares the two per pT bin. The π too, in nσ:
+`pidTPCMax` or `pidTOFMax`, after the detector in the name of the histogram fitted. Before, the window was
+written in the fit configuration and compared with the train's, and `n_width_integration` integrated each cell in the widths
+of its own fit, a window no pairs were counted in. The price: a purity needs an input with its train configuration and
+the window on.
+
+**Where it reads it.** The new O2Physics task always writes the edges it applied, with the fixed window too, and
+`TrainConfig::OnlineMassWindow` reads them from there, per pT, stopping when they are not there; the fixed
+`rangeM<species>Signal` of the options serves only the trains before it. The two are told apart by the option `nMassWidths`
+being there, its value never read: a train with it still records the fixed range, perhaps unused, and taken for the window of
+the pairs it would pass every check. What O2Physics must write, whenever `select<species>InSigRegion` is on, per species and
+next to its pairs, in the species' pT binning:
+`<device>/phiStrangenessCorrelation/phi<species>/p<species>MassWindowLow` and `...High`, `TProfile`s filled once per job:
+a merge adds the bins of a histogram and averages those of a profile.
 
 **What is missing**, in this order:
-1. The framework must know the option of the window in O2Physics **before the first train that uses it is read**: such a
-   train still records the fixed `rangeM<species>Signal`, unused, which `TrainConfig::OnlineMassWindow` would take for the
-   window of the pairs, and every check would pass.
-2. O2Physics: the map from the CCDB and n (0: the fixed window of today); the edges applied written in the output, as
-   profiles, because a merge adds the bins of a histogram. The efficiency MC keeps the window off, with a check.
-3. The framework reads those edges, as it reads a binning, and integrates the purity in them.
-4. `uploadToCCDB.py`: the second kind of map, refusing an empty bin.
+1. O2Physics: `nMassWidths` (0: the fixed window of today) and `ccdbMassPeakPath`, the map; the two profiles, always. The efficiency
+   MC keeps the window off, with a check.
+2. `uploadToCCDB.py`: the second kind of map, refusing an empty bin.
+3. n = 5 and n = 4 as subwagons that both read the producers' tables: they share one mass spectrum, and
+   `data_correction_task` stops because their windows differ. It needs a way to say which device a purity is for, or the
+   subwagons that select their own candidates (`...InTask`), which have a spectrum each.
 
 ### One range for everything: the observable's range is also the fit range and the plot range
 
@@ -421,7 +435,7 @@ blocks themselves, where `inherits` mixes keys that different tasks read.
 
 *The way to close it, and to stop maintaining the lists (idea, 18 October, agreed with the
 user, not designed).* `RequireKnownKeys` is not redundant: `Require*` and `Optional*` only see
-the keys the code asks for, so a misspelled **optional** key (`n_width_integation`,
+the keys the code asks for, so a misspelled **optional** key (`calculate_purty`,
 `dir_nme`, `signal_los`) reads as "not written" and the fallback applies in silence; only a
 check of every key present catches it. Where every key is required (`acceptance_efficiency`) it adds
 little. Its real cost is that the list of keys is a second copy of the reads, kept aligned by
@@ -1585,7 +1599,7 @@ producers' own `rangeMK0sSignal` and `rangeMLambdaSignal` (`phiStrangeCorrelator
 used: not the window to compare. *Since 15 November 2026* this is checked: `data_correction_task` writes, next to each
 purity, the window each of its bins was integrated in (`h1<key>PurityWindow{Low,High}_<class>`, one `TH1D` per edge
 on the purity's axis, error 0; `FitResults::signalWindow`), and the correlation task compares it, cell by cell, with
-the online window of the species (`CheckPurityWindow`), equal within the edge tolerance or the run stops naming
+the online window of the species (`CheckPurityWindow`), equal within 1e-6 or the run stops naming
 every cell that differs (`AnalysisStructures::SameWindow`). Before the containers are loaded, `PurityWindowsToCompare`
 sorts each purity source by what is known online: no window at all stops the run, no train record or the pion are a
 warning, not compared. A purity file made before the stamp is a warning, not compared. The phi's windows too (*15 November 2026*):
@@ -1597,28 +1611,23 @@ these are the same on every device read is checked for both correlation tasks (`
 pairs' devices and not the one `phi_fit_task` read, because a block may take its triggers from the fit of another
 device or wagon when that fit is the same (the owner, 15 November 2026: the `no_phi` blocks read the pairs from
 `OnlineEfficiencyNoPhi` and the triggers from the offline fit, the `strange_injected` blocks the pairs from another
-wagon; the triggers are filled without online weights in both, so a second identical fit would add nothing). A window
-of n σ follows the fitted peak and differs in general; a cell without a sideband (R = 0, the sideband pairs not
+wagon; the triggers are filled without online weights in both, so a second identical fit would add nothing). A cell without a sideband (R = 0, the sideband pairs not
 subtracted) differs from any online sideband that is not empty. A trigger file made before the stamps is a warning,
-not compared. The windows are compared within the edge tolerance, which holds because the record is the wagon
-configuration, where they are written as typed ("1.05"); the runtime `dpl-config_<train>.json` has the float
-("1.04999995"), and records taken from it would stop every run, for the phi and the purity windows alike.
-*Since 8 December 2026* the fits are checked first, in `Init`, before any fit runs, as the binnings are: `data_correction_task`
-compares the integration window of every cell of each purity with the online window of its species on every
-correlation device of the train of its input (none online is a warning), and `phi_fit_task` the signal and sideband
-windows of every cell with those of the device it reads; both `CheckFitWindowsAgainstTrain`, through
-`FitConfigManager::CellsNotIntegratedIn`, which the pion's window check uses too. The correlation checks above stay:
-they compare with the device of the pairs, which may be another. The price: the devices of a train must agree on a
-species' window for its purity (a subwagon varying it for a systematic stops `data_correction_task`), and `phi_fit_task`
-fits in the windows of the device it reads.
+not compared. The windows are compared within 1e-6 (`AnalysisStructures::kWindowTolerance`): the record is the wagon
+configuration, where they are written as typed ("1.05"), while O2Physics holds and writes floats ("1.04999995").
+The fits are settled first, in `Init`, before any fit runs, as the binnings are: `data_correction_task` integrates each
+purity in the online window of its species (since 30 December 2026, *The signal window in units of the peak's width*),
+and `phi_fit_task` compares the signal and sideband windows of every cell with those of the device it reads
+(`CheckFitWindowsAgainstTrain`, 8 December 2026). The correlation checks above stay: they compare with the device of the
+pairs, which may be another. The price: the devices of a train must agree on a species' window for its purity (a
+subwagon varying it for a systematic stops `data_correction_task`), and `phi_fit_task` fits in the windows of the
+device it reads.
 `CorrelationWPDGTask`, reconstructed, counts its triggers over the whole mass axis of `h3PhiData` while its pairs are
 in `rangeMPhiSignal`: right because the candidates are matched to a true phi by PDG code and sit around the peak,
 99.99% of them in [0.999, 1.05] in every pT bin (2026 closure, measured 15 November 2026). The producer does not cut
 there (`maxMPhi` 1.5) and a Breit-Wigner of the phi width would leave a few percent outside, so presumably the
 generator truncates the mass range (not checked); if that changes, the triggers would have to be counted in the
 online signal window (`onlinePhiMassWindows`, already read for this task). Points open:
-- `n_width_integration` (a window of n effective widths around the fitted peak, per cell) cannot match a fixed online
-  window. How to do it online: *The signal window in units of the peak's width*.
 - The pions (`pidTPCMax`, `pidTOFMax`, `minPtTOFInPID`, formerly `tofPIDThreshold`): the online choices are now understood and partly changed
   (24 November 2026); what the framework has to read and check is in section 13, *The π*.
 - **The efficiency and the mass window** (the owner, 15 November 2026: to be thought through). *Since 1 December
@@ -1912,7 +1921,7 @@ idea 1, the train records of section 12 (12–16 November), with no O2Physics ch
 read is the part still open there. With that, the framework throws when `acceptance_efficiency` is applied to a particle already
 corrected online, compares the windows with `integration_range`, and records the online settings in the
 provenance. A file without the information (every production made so far) gets a `Warn`, not an error, or the
-existing productions become unusable.
+existing productions become unusable. (Since 30 December 2026 a purity stops without it: its window comes from there.)
 
 **Phase 4 — propagate the map uncertainty properly.** O2Physics: a way to shift the map by nσ, either a
 configurable used in separate wagons or extra histograms filled in the same pass with the shifted weights.
@@ -2489,8 +2498,8 @@ item 3 of *The order of the switch*.
   and in the PID from one threshold (`minPtTOFInPID`): those are the two samples the fits describe. Three purities are
   fitted from the producer's `h4PionTPCTOFnSigma` and `h3PionTPCnSigmaNoTOF`, each at every pT bin, so that one
   fitConfig section holds for all of them: `pi_tpc` (nσ_TPC of every pion), `pi_tof_in_tpc` (nσ_TOF of those with TOF in
-  the TPC window), `pi_tpc_in_tof` (nσ_TPC of those in the TOF window). Each must fit the producer's whole nσ axis and
-  integrate the pairs' window as a fixed range, checked in Init on every cell. What is written is the π as counted, bin
+  the TPC window), `pi_tpc_in_tof` (nσ_TPC of those in the TOF window). Each must fit the producer's whole nσ axis, checked
+  in Init, and is integrated in the pairs' window, read from the train. What is written is the π as counted, bin
   by bin on its side of the threshold: purity `pi` next to the others, ε_win where `mc_correction_task` writes
   $\varepsilon^{MC}_{win}$ and under its names, and the selection as the `PionSelection` stamp; no window edges for `pi`
   (the window is 2D above the threshold, and the stamp records it) and no CCDB map for the three fits. Required in every

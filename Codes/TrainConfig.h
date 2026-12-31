@@ -27,6 +27,7 @@
 
 #include <TFile.h>
 #include <TKey.h>
+#include <TProfile.h>
 
 #include "rapidjson/document.h"
 
@@ -35,9 +36,11 @@
 #include <filesystem>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <stdexcept>
@@ -51,14 +54,15 @@ namespace TrainConfig
 {
 // One train's record, as read from its file.
 struct Record {
-  std::string path;
+  std::string jsonPath;
+  std::string dataFile; // what the task reads: for the parts of a sum, the sum
   rapidjson::Document doc;
 };
 
 // The wagons of a record, {wagon id: {device: options}}. Load requires them once, so that here it cannot fail.
 inline const rapidjson::Value& Wagons(const Record& record)
 {
-  return JsonConfig::RequireObject(record.doc, "wagons", record.path);
+  return JsonConfig::RequireObject(record.doc, "wagons", record.jsonPath);
 }
 
 // The device that wrote a directory of the data file, in one record: which wagon of the train it belongs to, and its
@@ -79,7 +83,7 @@ inline const auto kAssocSpecies = std::to_array<std::string>({"K0S", "Lambda", "
 // "<record>: wagon <id>, device '<name>'", for the messages.
 inline std::string Source(const Device& device)
 {
-  return std::format("{}: wagon {}, device '{}'", device.record->path, device.wagonId, device.name);
+  return std::format("{}: wagon {}, device '{}'", device.record->jsonPath, device.wagonId, device.name);
 }
 
 // "Phi, Pi", or "none", for the messages.
@@ -104,6 +108,14 @@ inline std::pair<std::string, std::optional<std::string>> SplitWagonId(const std
   if (std::regex_match(directory, match, withWagonId))
     return {match[1].str(), match[2].str()};
   return {directory, std::nullopt};
+}
+
+// The directory of a device in its data file, the inverse of SplitWagonId: with the wagon when the train has the device in
+// several.
+inline std::string DirectoryIn(TFile& file, const Device& device)
+{
+  const std::string withWagon = std::format("{}_id{}", device.name, device.wagonId);
+  return file.GetKey(withWagon.c_str()) ? withWagon : device.name;
 }
 
 // The block of one wagon in a record, or nullptr.
@@ -134,7 +146,7 @@ inline void RequireWagonsKnown(const std::string& dataFile, const std::vector<Re
         throw std::runtime_error(std::format(
           "[FATAL] {}: '{}' has the directory '{}', of wagon {}, which the train configuration '{}' does not list: the "
           "record is not of this file's train{}.",
-          errCtx, dataFile, object->GetName(), *wagonId, record.path,
+          errCtx, dataFile, object->GetName(), *wagonId, record.jsonPath,
           records.size() > 1 ? ", or the parts of the sum did not run the same wagons" : ""));
       }
     }
@@ -144,19 +156,19 @@ inline void RequireWagonsKnown(const std::string& dataFile, const std::vector<Re
 // What a record says of its data file ({name, ...}), which every record has
 inline const rapidjson::Value& DataFileBlock(const Record& record)
 {
-  return JsonConfig::RequireObject(record.doc, "data_file", record.path);
+  return JsonConfig::RequireObject(record.doc, "data_file", record.jsonPath);
 }
 
 // A record names the data file it belongs to, a sum's and each part's alike: one copied or renamed next to another file
 // would stand for a file it does not describe.
 inline void RequireNamesItsFile(const Record& record, std::string_view errCtx)
 {
-  const std::string name = JsonConfig::RequireString(DataFileBlock(record), "name", record.path);
-  if (RecordPath(name) != std::filesystem::path(record.path).filename().string()) {
+  const std::string name = JsonConfig::RequireString(DataFileBlock(record), "name", record.jsonPath);
+  if (RecordPath(name) != std::filesystem::path(record.jsonPath).filename().string()) {
     throw std::runtime_error(std::format(
       "[FATAL] {}: '{}' is the train configuration of '{}', not of the file next to it. Download that file's again "
       "(Macros/downloadHYOutput.py, overwrite), or for a sum make it again from its batch entry.",
-      errCtx, record.path, name));
+      errCtx, record.jsonPath, name));
   }
 }
 
@@ -164,13 +176,13 @@ inline void RequireNamesItsFile(const Record& record, std::string_view errCtx)
 // has runs null (downloadHYOutput.py).
 inline std::optional<std::set<int>> RecordedRuns(const Record& record)
 {
-  const rapidjson::Value& runs = JsonConfig::RequireMember(DataFileBlock(record), "runs", record.path);
+  const rapidjson::Value& runs = JsonConfig::RequireMember(DataFileBlock(record), "runs", record.jsonPath);
   if (runs.IsNull())
     return std::nullopt;
   std::set<int> recorded;
   int index = 0;
-  for (const auto& run : JsonConfig::ToArray(runs, "data_file.runs", record.path))
-    recorded.insert(static_cast<int>(JsonConfig::ToNumber(run, std::format("data_file.runs[{}]", index++), record.path)));
+  for (const auto& run : JsonConfig::ToArray(runs, "data_file.runs", record.jsonPath))
+    recorded.insert(static_cast<int>(JsonConfig::ToNumber(run, std::format("data_file.runs[{}]", index++), record.jsonPath)));
   return recorded;
 }
 
@@ -178,10 +190,10 @@ inline std::optional<std::set<int>> RecordedRuns(const Record& record)
 inline std::optional<std::string> RecordedDataset(const Record& record)
 {
   const rapidjson::Value& dataset =
-    JsonConfig::RequireMember(JsonConfig::RequireObject(record.doc, "hyperloop", record.path), "dataset", record.path);
+    JsonConfig::RequireMember(JsonConfig::RequireObject(record.doc, "hyperloop", record.jsonPath), "dataset", record.jsonPath);
   if (dataset.IsNull())
     return std::nullopt;
-  return JsonConfig::ToString(dataset, "hyperloop.dataset", record.path);
+  return JsonConfig::ToString(dataset, "hyperloop.dataset", record.jsonPath);
 }
 
 // The parts of a sum must not hold the same events: hadd adds them, and a run in two parts is counted twice with no
@@ -198,7 +210,7 @@ inline void RequireDisjointParts(const std::vector<Record>& parts, const std::st
   for (const auto& part : parts) {
     const std::optional<std::set<int>> runs = RecordedRuns(part);
     if (!runs) {
-      notListed.push_back(part.path);
+      notListed.push_back(part.jsonPath);
       continue;
     }
     const std::optional<std::string> dataset = RecordedDataset(part);
@@ -209,7 +221,7 @@ inline void RequireDisjointParts(const std::vector<Record>& parts, const std::st
           throw std::runtime_error(std::format(
             "[FATAL] {}: run {} of {} is in two parts of the sum '{}', '{}' and '{}': hadd counted its events twice. "
             "Make the sum again from parts that do not share runs.",
-            errCtx, run, *dataset, sumRecord, other->path, part.path));
+            errCtx, run, *dataset, sumRecord, other->jsonPath, part.jsonPath));
         }
         acrossDatasets.insert(run);
       }
@@ -248,7 +260,7 @@ inline std::vector<Record> Load(const std::string& dataFile, std::string_view er
   }
 
   std::vector<Record> records(1);
-  records.front().path = path;
+  records.front().jsonPath = path;
   rapidjson::Document& own = records.front().doc;
   JsonConfig::LoadDocument(path, own, errCtx);
 
@@ -266,11 +278,11 @@ inline std::vector<Record> Load(const std::string& dataFile, std::string_view er
     int index = 0;
     for (const auto& entry : JsonConfig::ToArray(*merged, "merged_from", path)) {
       Record& part = parts.emplace_back();
-      part.path = (directory / JsonConfig::ToString(entry, std::format("merged_from[{}]", index++), path)).string();
-      JsonConfig::LoadDocument(part.path, part.doc, errCtx);
+      part.jsonPath = (directory / JsonConfig::ToString(entry, std::format("merged_from[{}]", index++), path)).string();
+      JsonConfig::LoadDocument(part.jsonPath, part.doc, errCtx);
       if (JsonConfig::OptionalMember(part.doc, "merged_from")) {
         throw std::runtime_error(std::format("[FATAL] {}: '{}' is itself a sum: list its parts in '{}' directly.",
-                                             errCtx, part.path, path));
+                                             errCtx, part.jsonPath, path));
       }
       Detail::RequireNamesItsFile(part, errCtx);
     }
@@ -280,8 +292,10 @@ inline std::vector<Record> Load(const std::string& dataFile, std::string_view er
     records = std::move(parts);
   }
 
-  for (const auto& record : records)
+  for (Record& record : records) {
+    record.dataFile = dataFile;
     Wagons(record); // required once here, so that the later calls cannot fail
+  }
   Detail::RequireWagonsKnown(dataFile, records, errCtx);
   return records;
 }
@@ -302,7 +316,7 @@ inline std::optional<Device> TryFindInAnyWagon(const Record& record, const std::
         "[FATAL] {}: '{}' has the device '{}' in wagons {} and {} with different options, while one train runs it once "
         "(a device in several wagons is a producer, and a task run twice is named with _id<wagon id>): the record is "
         "inconsistent. Download it again (Macros/downloadHYOutput.py, overwrite).",
-        errCtx, record.path, name, found->wagonId, entry.name.GetString()));
+        errCtx, record.jsonPath, name, found->wagonId, entry.name.GetString()));
     }
     if (!found) {
       found = Device{&record, entry.name.GetString(), name, options};
@@ -317,7 +331,7 @@ inline Device FindInAnyWagon(const Record& record, const std::string& name, std:
   const std::optional<Device> found = TryFindInAnyWagon(record, name, errCtx);
   if (!found) {
     throw std::runtime_error(std::format("[FATAL] {}: '{}' has no device '{}' in any wagon (from '{}').",
-                                         errCtx, record.path, name, from));
+                                         errCtx, record.jsonPath, name, from));
   }
   return *found;
 }
@@ -340,7 +354,7 @@ inline std::vector<Device> Devices(const std::vector<Record>& records, std::stri
       const rapidjson::Value* options = wagonBlock ? JsonConfig::OptionalMember(*wagonBlock, name.c_str()) : nullptr;
       if (!options || !options->IsObject()) {
         throw std::runtime_error(std::format("[FATAL] {}: '{}' has no device '{}' in wagon {} (from '{}').",
-                                             errCtx, record.path, name, *wagonId, basePath));
+                                             errCtx, record.jsonPath, name, *wagonId, basePath));
       }
       devices.push_back({&record, *wagonId, name, options});
       continue;
@@ -404,7 +418,7 @@ auto SameOnAllDevices(const std::vector<Device>& devices, ValueOf valueOf, Descr
     return std::nullopt;
   }
   const auto common = valueOf(devices.front());
-  for (const auto& device : devices) {
+  for (const auto& device : devices | std::views::drop(1)) {
     if (const auto value = valueOf(device); value != common) {
       throw std::runtime_error(std::format(
         "[FATAL] {}: the inputs differ in {}: {} by {}, {} by {}. The same event and the mixed event, and every train "
@@ -459,14 +473,14 @@ inline std::optional<Sourced<bool>> PhiTriggered(const std::vector<Device>& corr
 inline constexpr int kDeltaYvsDeltaPhiMode = 2;
 
 // The device ran in the DeltaY vs DeltaPhi mode, or the run stops: in the other modes phiStrangeCorrelation books the
-// containers the correlation tasks read but leaves them empty.
+// containers the correlation tasks read but leaves them empty, and applies no window to the associated species.
 inline void RequireDeltaYvsDeltaPhi(const Device& device)
 {
   const std::string where = Source(device);
   const double mode = JsonConfig::Dpl::RequireNumber(*device.options, "analysisMode", where);
   if (mode != kDeltaYvsDeltaPhiMode) {
     throw std::runtime_error(std::format(
-      "[FATAL] {}: analysisMode is {}, not {} (DeltaY vs DeltaPhi): the containers read are filled only in that mode.",
+      "[FATAL] {}: analysisMode is {}, not {} (DeltaY vs DeltaPhi): the containers of the pairs are filled, and the windows of the species applied, only in that mode.",
       where, mode, kDeltaYvsDeltaPhiMode));
   }
 }
@@ -502,20 +516,126 @@ inline AnalysisStructures::Range RequireWindow(const Device& device, std::string
   return {low, high};
 }
 
-// The mass window this device kept a species in, in the DeltaY vs DeltaPhi mode (RequireDeltaYvsDeltaPhi): empty when
-// its select switch is off, and every mass the producer passed was then counted.
-inline std::optional<AnalysisStructures::Range> OnlineMassWindow(const Device& device, const MassWindowOptions& options)
-{
-  if (!JsonConfig::Dpl::RequireBool(*device.options, options.select, Source(device))) {
-    return std::nullopt;
+// The window the pairs of a species were counted in, in mass or in the pion's n sigma, per pT interval: one window for
+// every pT where it is a fixed one, one per bin of the species' pT binning where it follows the width of the peak.
+struct PtWindows {
+  std::vector<double> ptEdges;
+  std::vector<AnalysisStructures::Range> windows; // one per interval of ptEdges
+
+  // One bin that holds every pT, so that a fixed window needs no case of its own
+  static PtWindows Fixed(const AnalysisStructures::Range& window) { return {{0.0, std::numeric_limits<double>::max()}, {window}}; }
+  static PtWindows Symmetric(double max) { return Fixed({-max, max}); } // |n sigma| < max
+
+  // The window of the pairs of [ptLow, ptHigh], a bin of this binning or a part of one. Any other stops the run: its
+  // pairs were counted in two windows, or in one these do not say.
+  AnalysisStructures::Range At(double ptLow, double ptHigh, std::string_view errCtx) const
+  {
+    for (int ptBin : BinningUtils::BinIndices(ptEdges)) {
+      if (ptEdges[ptBin] <= ptLow + BinningUtils::kEdgeTolerance && ptHigh <= ptEdges[ptBin + 1] + BinningUtils::kEdgeTolerance)
+        return windows[ptBin];
+    }
+    throw std::runtime_error(std::format("[FATAL] {}: pT {:g}-{:g} is not inside one bin of the online mass windows, {}.", errCtx, ptLow, ptHigh,
+                                         BinningUtils::BinLabels(ptEdges)));
   }
-  return RequireWindow(device, options.range);
+
+  // For the fits of the mass spectra, which go on where there are no pairs (above 6.4 GeV/c): there, the nearest window.
+  AnalysisStructures::Range AtOrNearest(double ptLow, double ptHigh, std::string_view errCtx) const
+  {
+    if (Overlaps(ptLow, ptHigh))
+      return At(ptLow, ptHigh, errCtx);
+    return ptLow < ptEdges.front() ? windows.front() : windows.back();
+  }
+
+  // Whether [ptLow, ptHigh] is not wholly below or above the pT of these windows
+  bool Overlaps(double ptLow, double ptHigh) const
+  {
+    return ptHigh > ptEdges.front() + BinningUtils::kEdgeTolerance && ptLow < ptEdges.back() - BinningUtils::kEdgeTolerance;
+  }
+
+  // Within kWindowTolerance (SameWindow): the edges O2Physics writes are averaged over the jobs (TProfile), so the same
+  // edge may differ in the last digits between two files. A window from the options (one bin) and one written by
+  // O2Physics (one per pT bin) are always different: trains of the two kinds cannot be summed.
+  bool operator==(const PtWindows& other) const
+  {
+    return BinningUtils::Compare(ptEdges, other.ptEdges, "", "").empty() && std::ranges::equal(windows, other.windows, AnalysisStructures::SameWindow);
+  }
+};
+
+// phiStrangeCorrelation's option of a mass window of n effective widths around the peak (DESIGN_NOTES.md section 3), 0 for
+// the fixed range. A task that has it writes the edges it applied, fixed or not: they are read from its output, and the
+// option's value never is.
+inline constexpr const char* kNMassWidths = "nMassWidths";
+
+// The profile (species' pT binning) of an edge of the window the device applied to a species, next to its pairs:
+// 'directory' is the device's in the data file, phiStrangenessCorrelation the registry of the task. A profile and not a
+// histogram: the merge of the jobs adds the contents of a histogram and averages those of a profile.
+inline std::string MassWindowEdgePath(std::string_view directory, const std::string& species, IONames::WindowEdge edge)
+{
+  return std::format("{}/phiStrangenessCorrelation/{}/p{}MassWindow{}", directory, AnalysisStructures::AssocParticleConfig::DefaultDirName(species), species, IONames::EdgeName(edge));
 }
 
-// "[0.475, 0.515]", or that no window was applied, for the messages.
-inline std::string DescribeMassWindow(const std::optional<AnalysisStructures::Range>& window)
+// The edges the device applied to a species, from the output of its train: the map they come from is in the CCDB, and
+// the options say only its path. Empty when the output holds none, or is not here (the projection cache allows it); a bin
+// never filled stops the run.
+inline std::optional<PtWindows> TryReadMassWindows(const Device& device, const std::string& species)
 {
-  return window ? AnalysisStructures::DescribeRange(*window) : "none (every mass counted)";
+  const std::string& dataFile = device.record->dataFile;
+  if (!std::filesystem::exists(dataFile))
+    return std::nullopt;
+  const std::string ctx = std::format("the edges of the mass window of {}, {}", species, Source(device));
+  const std::unique_ptr<TFile> file = RootIO::OpenOrThrow(dataFile, "READ", ctx);
+  const std::string directory = Detail::DirectoryIn(*file, device);
+  if (!file->Get(MassWindowEdgePath(directory, species, IONames::WindowEdge::Low).c_str()))
+    return std::nullopt;
+
+  auto edges = [&](IONames::WindowEdge edge) {
+    const std::string path = MassWindowEdgePath(directory, species, edge);
+    auto profile = RootIO::GetUniqueOrThrow<TProfile>(file.get(), path, ctx);
+    for (int bin = 1; bin <= profile->GetNbinsX(); ++bin) {
+      if (!(profile->GetBinEntries(bin) > 0.0))
+        throw std::runtime_error(std::format("[FATAL] {}: '{}' in '{}', no edge in pT bin {}: the window the pairs were counted in is not known.", ctx, path,
+                                             dataFile, bin));
+    }
+    return profile;
+  };
+  const auto low = edges(IONames::WindowEdge::Low);
+  const auto high = edges(IONames::WindowEdge::High);
+  BinningUtils::RequireSameAxis(low->GetXaxis(), high->GetXaxis(), "lower edges", "upper edges", ctx);
+
+  PtWindows online{BinningUtils::AxisEdges(low->GetXaxis()), {}};
+  for (int ptBin : BinningUtils::BinIndices(online.ptEdges))
+    online.windows.push_back({low->GetBinContent(BinningUtils::RootBin(ptBin)), high->GetBinContent(BinningUtils::RootBin(ptBin))});
+  return online;
+}
+
+// The mass window this device kept a species in: empty when its select switch is off, and every mass the producer passed
+// was then counted. The edges in its output, or the fixed range of the options for the trains before kNMassWidths. With
+// that option the fixed range is still there and may not have been applied, so without edges the run stops: any option
+// with that text in its name counts, under the prefix of a group or one per species.
+inline std::optional<PtWindows> OnlineMassWindow(const Device& device, const MassWindowOptions& options)
+{
+  RequireDeltaYvsDeltaPhi(device); // the only mode that applies it
+  if (!JsonConfig::Dpl::RequireBool(*device.options, options.select, Source(device)))
+    return std::nullopt;
+  if (std::optional<PtWindows> written = TryReadMassWindows(device, options.species))
+    return written;
+  if (std::ranges::any_of(device.options->GetObject(), [](const auto& option) { return std::string_view(option.name.GetString()).find(kNMassWidths) != std::string_view::npos; }))
+    throw std::runtime_error(std::format("[FATAL] {}: it has {}, so it wrote the edges of the mass window of {}, and '{}' is not here or does not hold them.", Source(device),
+                                         kNMassWidths, options.species, device.record->dataFile));
+  return PtWindows::Fixed(RequireWindow(device, options.range));
+}
+
+// "[0.475, 0.515]", the windows per pT, or that none was applied, for the messages.
+inline std::string DescribeOnlineWindow(const std::optional<PtWindows>& online)
+{
+  if (!online)
+    return "none (every candidate counted)";
+  if (online->windows.size() == 1)
+    return AnalysisStructures::DescribeRange(online->windows.front());
+  std::vector<std::string> perPt;
+  for (int ptBin : BinningUtils::BinIndices(online->ptEdges))
+    perPt.push_back(std::format("pT {} {}", BinningUtils::BinLabel(online->ptEdges, ptBin), AnalysisStructures::DescribeRange(online->windows[ptBin])));
+  return Logger::Join(perPt);
 }
 
 // The phi mass windows of the correlation device: rangeMPhiSignal puts a pair into the signal containers, rangeMPhiSideband
@@ -532,15 +652,15 @@ inline PhiMassWindows OnlinePhiMassWindows(const Device& device)
 }
 inline std::string DescribePhiMassWindows(const PhiMassWindows& windows)
 {
-  return std::format("signal {}, sideband {}", DescribeMassWindow(windows.signal), DescribeMassWindow(windows.sideband));
+  return std::format("signal {}, sideband {}", AnalysisStructures::DescribeRange(windows.signal), AnalysisStructures::DescribeRange(windows.sideband));
 }
 
 // The mass window of a species, and the phi mass windows, the same on every device (SameOnAllDevices); empty without
 // devices. For the fits that integrate in them and the correlation tasks that read the pairs counted in them.
-inline std::optional<Sourced<std::optional<AnalysisStructures::Range>>> OnlineMassWindow(const std::vector<Device>& devices,
-                                                                                         const MassWindowOptions& options, std::string_view errCtx)
+inline std::optional<Sourced<std::optional<PtWindows>>> OnlineMassWindow(const std::vector<Device>& devices,
+                                                                         const MassWindowOptions& options, std::string_view errCtx)
 {
-  return SameOnAllDevices(devices, [&](const Device& device) { return OnlineMassWindow(device, options); }, DescribeMassWindow, std::format("the mass window of {}", options.species), errCtx);
+  return SameOnAllDevices(devices, [&](const Device& device) { return OnlineMassWindow(device, options); }, DescribeOnlineWindow, std::format("the mass window of {}", options.species), errCtx);
 }
 inline std::optional<Sourced<PhiMassWindows>> OnlinePhiMassWindows(const std::vector<Device>& devices, std::string_view errCtx)
 {
@@ -548,6 +668,37 @@ inline std::optional<Sourced<PhiMassWindows>> OnlinePhiMassWindows(const std::ve
 }
 
 using AnalysisStructures::PionNSigmaWindow;
+
+// The n sigma window this device kept the pions in, empty with its switch off: every pion the producer passed was counted
+inline std::optional<PionNSigmaWindow> OnlinePionWindow(const Device& correlation)
+{
+  RequireDeltaYvsDeltaPhi(correlation); // the only mode that applies it
+  const std::string where = Source(correlation);
+  if (!JsonConfig::Dpl::RequireBool(*correlation.options, "selectPionInSigRegion", where))
+    return std::nullopt;
+  return PionNSigmaWindow{JsonConfig::Dpl::RequireNumber(*correlation.options, "pidTPCMax", where),
+                          JsonConfig::Dpl::RequireNumber(*correlation.options, "pidTOFMax", where)};
+}
+
+// The window the pairs of a species were counted in, on the variable of the histogram 'histName' its purity is fitted on:
+// the mass, or the n sigma of the pion in the detector that O2Physics names in it (h3PionTPCnSigma, h3PionTOFnSigma)
+inline std::optional<Sourced<std::optional<PtWindows>>> OnlineWindow(const std::vector<Device>& devices, std::string_view species,
+                                                                     std::string_view histName, std::string_view errCtx)
+{
+  if (const MassWindowOptions* options = FindMassWindowOptions(species))
+    return OnlineMassWindow(devices, *options, errCtx);
+
+  histName.remove_prefix(histName.rfind('/') + 1); // npos + 1 is 0
+  const bool tpc = histName.find("TPC") != std::string_view::npos;
+  if (tpc == (histName.find("TOF") != std::string_view::npos))
+    throw std::runtime_error(std::format("[FATAL] {}: the name of '{}' must say TPC or TOF, the detector whose n sigma window of the pairs it is integrated in.", errCtx, histName));
+  const auto windowOf = [tpc](const Device& device) -> std::optional<PtWindows> {
+    const std::optional<PionNSigmaWindow> window = OnlinePionWindow(device);
+    return window ? std::optional(PtWindows::Symmetric(tpc ? window->tpcMax : window->tofMax)) : std::nullopt;
+  };
+  return SameOnAllDevices(devices, windowOf, DescribeOnlineWindow, "the n sigma window of the pion", errCtx);
+}
+
 using AnalysisStructures::PionProducerSelection;
 using AnalysisStructures::PionRejection;
 using AnalysisStructures::PionSelection;
@@ -866,16 +1017,7 @@ inline CutsComparison CompareCuts(const CandidateCuts& stamped, const CandidateC
 // another, a window switched on would be absent from what it counted, and the facts would say it is there.
 inline PionSelection OnlinePionSelection(const Device& correlation, std::string_view errCtx)
 {
-  RequireDeltaYvsDeltaPhi(correlation);
-  const rapidjson::Value& options = *correlation.options;
-  const std::string where = Source(correlation);
-  PionSelection selection{std::nullopt, ProducerSelection(PairsPionProducer(correlation, errCtx), errCtx)};
-  if (JsonConfig::Dpl::RequireBool(options, "selectPionInSigRegion", where)) {
-    selection.window = PionNSigmaWindow{
-      JsonConfig::Dpl::RequireNumber(options, "pidTPCMax", where),
-      JsonConfig::Dpl::RequireNumber(options, "pidTOFMax", where)};
-  }
-  return selection;
+  return {OnlinePionWindow(correlation), ProducerSelection(PairsPionProducer(correlation, errCtx), errCtx)};
 }
 
 // What a pion map read online holds, told by its CCDB path: a train record gives the path a map was read from, not what
@@ -994,7 +1136,7 @@ inline std::vector<Device> PairsWithCandidatesFrom(const std::vector<Record>& re
           selectedBy.insert(SelectsInTask(correlation) ? std::format("'{}' of wagon {}", correlation.name, correlation.wagonId) : "the producers");
       }
       if (selectedBy.empty())
-        throw std::runtime_error(std::format("[FATAL] {}: '{}' has no {} device, and other parts of the sum do.", errCtx, filler.record->path, kCorrelationTask));
+        throw std::runtime_error(std::format("[FATAL] {}: '{}' has no {} device, and other parts of the sum do.", errCtx, filler.record->jsonPath, kCorrelationTask));
       throw std::runtime_error(std::format(
         "[FATAL] {}: '{}' is filled by {}, whose candidates are not those of the pairs. These were selected by: {}.",
         errCtx, histPath, Source(filler), Names(selectedBy)));
@@ -1154,7 +1296,7 @@ inline std::string Describe(const std::vector<Device>& devices)
   auto& allocator = out.GetAllocator();
   for (const auto& device : devices) {
     rapidjson::Value entry(rapidjson::kObjectType);
-    entry.AddMember("record", rapidjson::Value(device.record->path.c_str(), allocator), allocator);
+    entry.AddMember("record", rapidjson::Value(device.record->jsonPath.c_str(), allocator), allocator);
     for (const char* key : {"hyperloop", "data_file"}) {
       if (const rapidjson::Value* member = JsonConfig::OptionalMember(device.record->doc, key))
         entry.AddMember(rapidjson::StringRef(key), rapidjson::Value(*member, allocator), allocator);

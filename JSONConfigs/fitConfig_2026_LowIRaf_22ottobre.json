@@ -112,10 +112,6 @@
             "default": {
                 "sig_model": "DSCB+Gaussian",
                 "bkg_model": "Chebychev3",
-                "integration_range": [
-                    0.475,
-                    0.515
-                ],
                 "calculate_purity": true,
                 "params": {
                     "mean_sig": [
@@ -808,10 +804,6 @@
             "default": {
                 "sig_model": "DSCB",
                 "bkg_model": "Chebychev2",
-                "integration_range": [
-                    1.305,
-                    1.335
-                ],
                 "calculate_purity": true,
                 "params": {
                     "mean_sig": [
@@ -1538,10 +1530,6 @@
             "default": {
                 "sig_model": "DSCB",
                 "bkg_model": "Chebychev1",
-                "integration_range": [
-                    1.655,
-                    1.685
-                ],
                 "calculate_purity": true,
                 "params": {
                     "mean_sig": [
@@ -2512,10 +2500,6 @@
             "default": {
                 "sig_model": "DSCB",
                 "bkg_model": "Gaussian",
-                "integration_range": [
-                    -3.0,
-                    3.0
-                ],
                 "calculate_purity": true,
                 "params": {
                     "mean_sig": [
@@ -2949,10 +2933,6 @@
             "default": {
                 "sig_model": "DSCB",
                 "bkg_model": "Gaussian+Exponential",
-                "integration_range": [
-                    -3.0,
-                    3.0
-                ],
                 "calculate_purity": true,
                 "params": {
                     "mean_sig": [

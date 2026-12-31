@@ -232,7 +232,7 @@ class CorrelationTask : public CorrelationTaskBase
           continue;
         }
         differing += std::format("  {}: signal {}, sideband {}\n", IONames::CellTag(mult, multBin, ptPhi, ptPhiBin),
-                                 TrainConfig::DescribeMassWindow(signal),
+                                 AnalysisStructures::DescribeRange(signal),
                                  AnalysisStructures::DescribeFitSideband(sideband == AnalysisStructures::Range{} ? std::nullopt
                                                                                                                  : std::optional(sideband)));
       }
@@ -252,7 +252,7 @@ class CorrelationTask : public CorrelationTaskBase
   std::map<std::string, std::vector<std::unique_ptr<TH1>>> purityCollection;
 
   // The species whose purity is compared with the online selection, with the window each was kept in online.
-  using PurityWindows = std::map<std::string, TrainConfig::Sourced<AnalysisStructures::Range>>;
+  using PurityWindows = std::map<std::string, TrainConfig::Sourced<TrainConfig::PtWindows>>;
 
   // One purity per associated species, by its purity_key (AssocParticleConfig): with apply_purity every species gets
   // one, so none can be left out, and the key is written in the configuration only where it is not the default.
@@ -360,7 +360,7 @@ class CorrelationTask : public CorrelationTaskBase
           "device kept {} in its signal region.",
           GetName(), particle, online.source, particle));
       }
-      windows.emplace(particle, TrainConfig::Sourced<AnalysisStructures::Range>{*online.value, online.source});
+      windows.emplace(particle, TrainConfig::Sourced<TrainConfig::PtWindows>{*online.value, online.source});
     }
     return windows;
   }
@@ -370,7 +370,7 @@ class CorrelationTask : public CorrelationTaskBase
   // that differ. A purity file without the stamp, produced before it existed, is warned about and not compared.
   void CheckPurityWindow(const MapFile& purityMapFile, const std::vector<std::string>& summaryPath,
                          const std::string& purityKey, const std::vector<double>& ptBinning, const std::string& particle,
-                         const TrainConfig::Sourced<AnalysisStructures::Range>& online) const
+                         const TrainConfig::Sourced<TrainConfig::PtWindows>& online) const
   {
     auto edgeName = [&](int multBin, IONames::WindowEdge edge) {
       return IONames::PurityWindow(purityKey, IONames::MultTag(multBinning, multBin), edge);
@@ -389,6 +389,7 @@ class CorrelationTask : public CorrelationTaskBase
       return;
     }
 
+    const std::string ctx = std::format("{}: the pairs of {} ({})", GetName(), particle, online.source);
     std::string differing;
     for (int multBin : BinningUtils::BinIndices(multBinning)) {
       const std::unique_ptr<TH1D> low = readEdge(multBin, IONames::WindowEdge::Low);
@@ -396,9 +397,9 @@ class CorrelationTask : public CorrelationTaskBase
       for (int ptBin : BinningUtils::BinIndices(ptBinning)) {
         const AnalysisStructures::Range integrated{HistogramUtils::GetBinValueAndError(low.get(), ptBin).first,
                                                    HistogramUtils::GetBinValueAndError(high.get(), ptBin).first};
-        if (!AnalysisStructures::SameWindow(integrated, online.value)) {
+        if (!AnalysisStructures::SameWindow(integrated, online.value.At(ptBinning[ptBin], ptBinning[ptBin + 1], ctx))) {
           differing += std::format("  {}: {}\n", IONames::CellTag(multBinning, multBin, ptBinning, ptBin),
-                                   TrainConfig::DescribeMassWindow(integrated));
+                                   AnalysisStructures::DescribeRange(integrated));
         }
       }
     }
@@ -406,10 +407,9 @@ class CorrelationTask : public CorrelationTaskBase
       throw std::runtime_error(std::format(
         "[FATAL] {}: the purity of {} ('{}') was integrated in mass windows other than "
         "the one {} was kept in online, {} ({}):\n{}"
-        "Set the signal window of '{}' in the fit configuration of the purity production "
-        "to the online one and re-run it, or use an input selected in the window of the purity.",
-        GetName(), particle, purityMapFile.path, particle, TrainConfig::DescribeMassWindow(online.value),
-        online.source, differing, purityKey));
+        "Run data_correction_task on the train of these pairs, or use an input selected in the window of the purity.",
+        GetName(), particle, purityMapFile.path, particle, TrainConfig::DescribeOnlineWindow(online.value),
+        online.source, differing));
     }
   }
 

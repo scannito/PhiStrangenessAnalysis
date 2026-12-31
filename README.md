@@ -296,7 +296,7 @@ skipped.
     "default": {
       "sig_model": "RelBWKK",
       "bkg_model": "BkgMattia",
-      "integration_range": [1.0, 1.05],           // or "n_width_integration": 3
+      "integration_range": [1.0, 1.05],           // the phi only
       "calculate_purity": false,
       "sideband": { "range": [1.06, 1.08], "from_fit": false },
       "params": {
@@ -316,8 +316,10 @@ skipped.
   An override carries only what it changes; the rest comes from the default.
 - **The keys of a node**, all optional so that an override can carry one of them:
   - `sig_model`, `bkg_model`;
-  - `integration_range` `[low, high]` or `n_width_integration`, a window of n effective widths around the fitted peak
-    (half the shortest interval holding 68.27% of the signal; an explicit range wins);
+  - `integration_range` `[low, high]`, the signal window of the φ, where it is required. A purity is always integrated in
+    the window its pairs were counted in, read from the train: in mass (fixed, or n widths of the peak: chosen in the
+    wagon, not here), or in nσ for the π (`pidTPCMax`, `pidTOFMax`). There the key stops the run, and so does a train that
+    does not say its window;
   - `calculate_purity`;
   - `sideband` `{range, from_fit}`, which needs its `range` once default and override are merged;
   - `params`.
@@ -567,10 +569,11 @@ share no runs. When an input has one, the framework checks it against what the b
 - a particle whose efficiency is applied online is not corrected here as well;
 - the φ of the triggers was weighted online as the pairs were (`PhiWeightedOnline`, written by `phi_fit_task`);
 - the φ fit integrated in the windows the pairs were split with;
-- each purity was integrated in the window its species was kept in;
+- each purity was integrated in the window its species was kept in (`data_correction_task` takes the window from the record);
 - the pion map was counted with the selection of the pion pairs.
 
-A mismatch stops the run. An input with no record is a warning, and none of this is checked for it. Each
+A mismatch stops the run. An input with no record is a warning, and none of this is checked for it, except for
+`data_correction_task`, which stops: without the record the window of the pairs is not known. Each
 record goes into the provenance of the results.
 
 ### Fit quality

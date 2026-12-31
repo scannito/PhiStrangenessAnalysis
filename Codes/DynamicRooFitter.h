@@ -48,7 +48,6 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
-#include <variant>
 #include <vector>
 
 class DynamicRooFitter
@@ -204,8 +203,7 @@ class DynamicRooFitter
     std::pair<double, double> signalAndError{0.0, 0.0};
     // The fraction of the signal pdf inside signalWindow, normalised over the observable's range, with its error from
     // the fit's covariance: the efficiency of the window for the signal (DataCorrectionTask: the pion's window
-    // efficiency; written next to the purity of every species). The error holds the window fixed, so it means something
-    // for a fixed window only, not for one in widths of the fitted peak.
+    // efficiency; written next to the purity of every species). The error holds the window fixed.
     std::pair<double, double> signalFractionAndError{0.0, 0.0};
     std::pair<double, double> bkgInSignalRegionAndError{0.0, 0.0};
     std::pair<double, double> purityAndError{0.0, 0.0};
@@ -219,12 +217,10 @@ class DynamicRooFitter
 
     FitResults results;
 
-    // Retrieve integration limits dynamically based on the configuration logic
-    results.signalWindow = CalculateIntegrationLimits();
+    results.signalWindow = config.integration.signalWindow.value(); // set and inside the observable, checked before any fit
     const auto [signalMin, signalMax] = results.signalWindow;
 
-    std::string modeLog = std::holds_alternative<AnalysisStructures::Range>(config.integration.signalWindow) ? "FIXED" : "N-WIDTHS";
-    Logger::Debug("Integrating in {} range: [{:g} , {:g}]", modeLog, signalMin, signalMax);
+    Logger::Debug("Integrating in [{:g} , {:g}]", signalMin, signalMax);
 
     obs->setRange("signalRegion", signalMin, signalMax);
 
@@ -457,7 +453,7 @@ class DynamicRooFitter
       throw std::runtime_error(std::format("[FATAL] {}: DrawFit has no pad to draw on.", Who()));
     }
 
-    auto [signalMin, signalMax] = CalculateIntegrationLimits();
+    const auto [signalMin, signalMax] = config.integration.signalWindow.value();
 
     mainPad->cd();
     mainPad->SetLogy(logY);
@@ -892,27 +888,5 @@ class DynamicRooFitter
     else {
       return CreatePdfComponent(cleanStr, std::format("_{}", roleName));
     }
-  }
-
-  // Helper method to centralize the logic for integration limits
-  AnalysisStructures::Range CalculateIntegrationLimits() const
-  {
-    // The limits from the configured mode
-    AnalysisStructures::Range window;
-    if (const auto* fixed = std::get_if<AnalysisStructures::Range>(&config.integration.signalWindow)) {
-      window = *fixed;
-    } else {
-      const double n = std::get<AnalysisStructures::NWidths>(config.integration.signalWindow).n;
-      const auto [centre, width] = Peak();
-      window = {centre - n * width, centre + n * width};
-    }
-    // RooFit integrates beyond the observable's range with no word, the pdfs still normalised inside it: an exponential
-    // on [0, 10] integrated over [-10, 20] gave 4.1 (ROOT 6.40, 30 December 2026), a background the fit never saw.
-    if (window.min < obs->getMin() || window.max > obs->getMax()) {
-      throw std::runtime_error(std::format(
-        "[FATAL] {}: the signal window {} goes beyond the range of the fit, [{}, {}]: narrow the window or widen 'observable'.",
-        Who(), AnalysisStructures::DescribeRange(window), obs->getMin(), obs->getMax()));
-    }
-    return window;
   }
 };

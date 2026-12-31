@@ -73,7 +73,7 @@ class DataCorrectionTask : public IAnalysisTask
     fitConfigManager = std::make_unique<FitConfigManager>(fitCfgPath);
 
     // 4. The train record of the input and its correlation devices: each purity below, and the pion's window, is of the
-    // candidates of some of them, and is compared with those (PairsWithCandidatesFrom).
+    // candidates of some of them, whose window it takes (PairsWithCandidatesFrom).
     const std::vector<TrainConfig::Record> records = TrainConfig::Load(inputPath, GetName());
     const std::vector<TrainConfig::Device> correlations = TrainConfig::CorrelationDevices(records);
 
@@ -89,10 +89,8 @@ class DataCorrectionTask : public IAnalysisTask
       std::string histName = JsonConfig::RequireString(entry, "hist_name", ctx);
       const std::vector<TrainConfig::Device> pairDevices = TrainConfig::PairsWithCandidatesFrom(records, histName, correlations, ctx);
       provenance[TrainConfig::ProvenanceKey(std::format("purity_{}", purityKey))] = TrainConfig::Describe(pairDevices);
-      const auto configs = AddPurityFit(particle, purityKey, RootIO::GetUniqueOrThrow<TH3F>(inputFile.get(), histName, GetName()),
-                                        std::format("{} in '{}'", histName, inputPath), JsonConfig::TryEdges(entry, "rebinning_pt", ctx),
-                                        /*ccdbMap=*/true);
-      CheckFitWindowsAgainstTrain(particle, purityKey, configs, pairDevices);
+      AddPurityFit(particle, purityKey, RootIO::GetUniqueOrThrow<TH3F>(inputFile.get(), histName, GetName()), std::format("{} in '{}'", histName, inputPath),
+                   JsonConfig::TryEdges(entry, "rebinning_pt", ctx), /*ccdbMap=*/true, RequireOnlineWindow(pairDevices, particle, histName, ctx));
       candidateCuts[purityKey] = TrainConfig::OnlineCuts(pairDevices, particle, ctx);
     }
 
@@ -176,6 +174,8 @@ class DataCorrectionTask : public IAnalysisTask
 
   std::unique_ptr<TFile> outputFile;
   std::vector<AnalysisStructures::PurityFit> purityFits;
+  // By purity key, the windows of the pairs its fits are integrated in (AddPurityFit)
+  std::map<std::string, TrainConfig::PtWindows> onlineWindows;
   std::map<std::string, std::unique_ptr<TH2D>> peakMaps; // by purity key, of the species cut in mass online
   FitQualityRecorder fitQuality;                         // every fit of every particle, both binnings
 
@@ -326,6 +326,7 @@ class DataCorrectionTask : public IAnalysisTask
 
       // Run Fitter using JSON-based configuration
       AnalysisStructures::FitConfig cfg = fitConfigManager->GetConfig(purity.purityKey, cell);
+      cfg.integration.signalWindow = onlineWindows.at(purity.purityKey).AtOrNearest(binning[ptBin], binning[ptBin + 1], GetName());
       DynamicRooFitter fitter(h1Data.get(), cfg);
 
       fitter.DoFit();
@@ -360,11 +361,11 @@ class DataCorrectionTask : public IAnalysisTask
   // One purity to fit, from h3Source (mult, pT, observable), 'origin' naming it in the messages. A coarser analysis
   // binning ('rebinning_pt') is obtained by fitting the MERGED mass distribution of the source bins it covers, not by
   // merging the purities afterwards: a purity is a ratio, and ratios do not add up. 'ccdbMap': whether its purity map is
-  // written, for O2 to apply per candidate. Its cells are declared in the fit configuration, whose configuration of
-  // each is returned.
-  std::map<std::string, AnalysisStructures::FitConfig> AddPurityFit(const std::string& particle, const std::string& purityKey,
-                                                                    std::unique_ptr<TH3> h3Source, const std::string& origin,
-                                                                    std::optional<std::vector<double>> rebinningPt, bool ccdbMap)
+  // written, for O2 to apply per candidate. 'online': the window its fits are integrated in, the pairs'. Its cells are
+  // declared in the fit configuration, whose observable is returned.
+  AnalysisStructures::ObservableConfig AddPurityFit(const std::string& particle, const std::string& purityKey, std::unique_ptr<TH3> h3Source,
+                                                    const std::string& origin, std::optional<std::vector<double>> rebinningPt, bool ccdbMap,
+                                                    const TrainConfig::Sourced<TrainConfig::PtWindows>& online)
   {
     // Two sources fill this file with purities: purity_particles, one fit of one histogram per entry, written under its
     // purity_key (k0s, xi, ..., and pi_tpc or pi_tof where the pion is still fitted that way); and pion_window, which
@@ -412,50 +413,51 @@ class DataCorrectionTask : public IAnalysisTask
     // makes this line throw, before any fit has run.
     purityFits.emplace_back(particle, purityKey, std::move(h3Source), std::move(sourceBinning), std::move(rebinningPt), std::move(h2CCDB));
     const AnalysisStructures::PurityFit& purity = purityFits.back();
-    return fitConfigManager->DeclareCells(purityKey, BinningUtils::ClassesAndUnion(multBinning), {purity.sourceBinning, purity.AnalysisBinning()});
+    const auto configs = fitConfigManager->DeclareCells(purityKey, BinningUtils::ClassesAndUnion(multBinning), {purity.sourceBinning, purity.AnalysisBinning()},
+                                                        FitConfigManager::WindowFrom::Train);
+    const AnalysisStructures::ObservableConfig& obs = configs.begin()->second.obs; // one per section
+
+    // Every window now: one that cannot be integrated stops before the previous output is cleared
+    const std::string ctx = std::format("{}: '{}'", GetName(), purityKey);
+    const TrainConfig::PtWindows& windows = online.value;
+    std::vector<std::string> outside;
+    for (const std::vector<double>& binning : {purity.sourceBinning, purity.AnalysisBinning()}) {
+      for (int ptBin : BinningUtils::BinIndices(binning)) {
+        const std::string pt = BinningUtils::BinLabel(binning, ptBin);
+        AnalysisStructures::RequireInFitRange(windows.AtOrNearest(binning[ptBin], binning[ptBin + 1], ctx), obs, std::format("{}, pT {}", ctx, pt));
+        if (!windows.Overlaps(binning[ptBin], binning[ptBin + 1]) && std::ranges::find(outside, pt) == outside.end()) // the binnings share bins
+          outside.push_back(pt);
+      }
+    }
+    if (!outside.empty())
+      Logger::Warn("{}: no pairs of {}, and no online window, at pT {}: integrated in the nearest one.", ctx, particle, Logger::Join(outside));
+    onlineWindows.emplace(purityKey, windows);
+    Logger::Info("{}: integrated in the online window of {}, {} ({}).", ctx, particle, TrainConfig::DescribeOnlineWindow(windows), online.source);
+    return obs;
   }
 
-  // A purity is that of the pairs of its species only if every cell was integrated in the mass window the correlation
-  // device kept the species in (TrainConfig::OnlineMassWindow): 'configs', AddPurityFit's, against the window of
-  // 'devices', the correlation devices whose pairs hold these candidates (PairsWithCandidatesFrom). Here, before any
-  // fit, as the binnings are checked; the correlation tasks compare the stamped windows again with the device whose
-  // pairs they read, which may be of another train (CorrelationTask::CheckPurityWindow). A species not cut in mass
-  // online (the pion) has nothing to compare.
+  // A purity is that of the pairs of its species only if it is integrated in the window the correlation device kept the
+  // species in, in mass or in the pion's n sigma. So the window is always the train's, whichever way O2Physics made it
+  // (TrainConfig::OnlineWindow), and never the fit configuration's (FitConfigManager::WindowFrom). 'histName' is the
+  // histogram fitted, 'devices' the correlation devices whose pairs hold these candidates (PairsWithCandidatesFrom). Here,
+  // before any fit, as the binnings are checked; the correlation tasks compare the stamped windows with the device whose
+  // pairs they read, which may be of another train (CorrelationTask::CheckPurityWindow).
   // The devices must agree, as for pion_window. One that selects its own candidates has its own purity, so a subwagon may
   // vary the window; devices that read the producers' tables share one histogram, and with different windows they stop
   // here: that case has no purity per window yet, and would need the block to say which device it is for.
-  void CheckFitWindowsAgainstTrain(const std::string& particle, const std::string& purityKey,
-                                   const std::map<std::string, AnalysisStructures::FitConfig>& configs,
-                                   const std::vector<TrainConfig::Device>& devices) const
+  TrainConfig::Sourced<TrainConfig::PtWindows> RequireOnlineWindow(const std::vector<TrainConfig::Device>& devices, const std::string& particle,
+                                                                   const std::string& histName, const std::string& ctx) const
   {
-    const TrainConfig::MassWindowOptions* options = TrainConfig::FindMassWindowOptions(particle);
-    if (!options)
-      return;
-    const auto online = TrainConfig::OnlineMassWindow(devices, *options, GetName());
-    if (!online) {
-      Logger::Warn(
-        "{}: the integration window of '{}' is not compared here with the online mass window of {}: not known (no train "
-        "configuration, or no {} device in it). The correlation tasks compare it.",
-        GetName(), purityKey, particle, TrainConfig::kCorrelationTask);
-      return;
-    }
-    // A warning and not a stop, unlike in the correlation: this purity may never be applied to those pairs, and the
-    // correlation stops the run if it is (CorrelationTask::PurityWindowsToCompare).
-    if (!online->value) {
-      Logger::Warn(
-        "{}: the correlation devices counted every mass of {} ({}): the purity '{}', integrated in a window, "
-        "describes none of their pairs outside it, and cannot be applied to them.",
-        GetName(), particle, online->source, purityKey);
-      return;
-    }
-    if (const std::string differing = FitConfigManager::CellsNotIntegratedIn(configs, *online->value, std::nullopt, purityKey); !differing.empty()) {
+    const auto online = TrainConfig::OnlineWindow(devices, particle, histName, ctx);
+    if (!online)
       throw std::runtime_error(std::format(
-        "[FATAL] {}: the purity '{}' is integrated in windows other than the mass window the correlation devices kept {} "
-        "in, {} ({}):\n{}Set 'integration_range' of '{}' in the fit configuration to it.",
-        GetName(), purityKey, particle, TrainConfig::DescribeMassWindow(online->value), online->source, differing, purityKey));
-    }
-    Logger::Info("{}: Integration window of '{}': the same as the online mass window of {}, {} ({}).", GetName(), purityKey,
-                 particle, TrainConfig::DescribeMassWindow(online->value), online->source);
+        "[FATAL] {}: the window the pairs of {} were counted in is not known: the input has no train configuration "
+        "(Macros/downloadHYOutput.py writes it), or no {} device in it.",
+        ctx, particle, TrainConfig::kCorrelationTask));
+    if (!online->value)
+      throw std::runtime_error(std::format("[FATAL] {}: every candidate of {} was counted, its select...InSigRegion is off ({}): no purity describes these pairs.",
+                                           ctx, particle, online->source));
+    return {*online->value, online->source};
   }
 
   // 'pion_window': the pion as the pairs count it, its purity and its window efficiency ε_win from fits of the data
@@ -517,28 +519,25 @@ class DataCorrectionTask : public IAnalysisTask
     const std::optional<std::vector<double>> rebinningPt = JsonConfig::TryEdges(node, "rebinning_pt", ctx);
 
     // One fit: the pions with TOF projected on the 'observable' nσ axis, 'cuts' on the others, plus those without TOF
-    // when given; added, and checked against the window on that axis.
+    // when given; added with the pairs' window on that axis. The observable is that axis as fitted: ε_win is the fraction
+    // of the pion inside the window over its range, its under- and overflow out, in data as in MC (DESIGN_NOTES.md section 13).
     auto add = [&](const std::string& key, std::vector<HistogramUtils::AxisToCut> cuts, Inputs::Axis observable, const TH3* withoutTOF) {
       std::unique_ptr<TH3> h3 = HistogramUtils::ProjectTHnSparse<TH3>(in.h4WithTOF.get(), cuts, {Inputs::kAxisMult, Inputs::kAxisPt, observable},
                                                                       std::format("h3{}", key));
       h3->SetDirectory(0);
       if (withoutTOF)
         h3->Add(withoutTOF);
-      const TAxis* axis = h3->GetZaxis();
-      const auto configs = AddPurityFit(IONames::kPionParticle, key, std::move(h3), origin, rebinningPt, /*ccdbMap=*/false);
-      return CheckPionWindowFit(key, axis, configs, Inputs::kAxisNames[observable], in.WindowMax(observable));
+      const AnalysisStructures::Range axis{h3->GetZaxis()->GetXmin(), h3->GetZaxis()->GetXmax()};
+      const AnalysisStructures::ObservableConfig obs = AddPurityFit(IONames::kPionParticle, key, std::move(h3), origin, rebinningPt, /*ccdbMap=*/false,
+                                                                    {TrainConfig::PtWindows::Symmetric(in.WindowMax(observable)), selection->source});
+      if (!AnalysisStructures::SameWindow({obs.min, obs.max}, axis))
+        throw std::runtime_error(std::format("[FATAL] {}: 'observable' of '{}' in the fit configuration is [{}, {}]: set it to the producer's {} axis, {}.",
+                                             ctx, key, obs.min, obs.max, Inputs::kAxisNames[observable], AnalysisStructures::DescribeRange(axis)));
     };
     // pi_tpc with no range on the TOF axis: THnBase::IsInRange skips an axis without one, so its under- and overflow are in.
-    std::string differing = add(kPiTPC, {}, Inputs::kAxisNSigmaTPC, in.h3NoTOF.get());
-    differing += add(kPiTOFInTPC, {{Inputs::kAxisNSigmaTPC, in.WindowBins(Inputs::kAxisNSigmaTPC, ctx)}}, Inputs::kAxisNSigmaTOF, nullptr);
-    differing += add(kPiTPCInTOF, {{Inputs::kAxisNSigmaTOF, in.WindowBins(Inputs::kAxisNSigmaTOF, ctx)}}, Inputs::kAxisNSigmaTPC, nullptr);
-    if (!differing.empty()) {
-      throw std::runtime_error(std::format(
-        "[FATAL] {}: fits other than what the stamp says, each section's observable over the "
-        "producer's nσ axis and every cell integrated in the pairs' window ({}):\n{}"
-        "Set 'observable' and 'integration_range' of these sections in the fit configuration.",
-        ctx, TrainConfig::DescribeWindow(*selection->value.window), differing));
-    }
+    add(kPiTPC, {}, Inputs::kAxisNSigmaTPC, in.h3NoTOF.get());
+    add(kPiTOFInTPC, {{Inputs::kAxisNSigmaTPC, in.WindowBins(Inputs::kAxisNSigmaTPC, ctx)}}, Inputs::kAxisNSigmaTOF, nullptr);
+    add(kPiTPCInTOF, {{Inputs::kAxisNSigmaTOF, in.WindowBins(Inputs::kAxisNSigmaTOF, ctx)}}, Inputs::kAxisNSigmaTPC, nullptr);
 
     // On the binning of the spectra WriteCountedPion fills, pi_tpc's; the other two keys share it: one rebinning_pt, one
     // pT axis of the producer
@@ -550,25 +549,6 @@ class DataCorrectionTask : public IAnalysisTask
         firstBinWithTOF = ptBin;
     }
     countedPion = CountedPion{std::move(selection->value), firstBinWithTOF};
-  }
-
-  // A fit of pion_window measures the window the stamp says: its observable, one per section (FitConfigManager::GetConfig),
-  // is the producer's nσ axis as fitted, 'axis': ε_win is the fraction of the pion inside the window over that range, its
-  // under- and overflow out, in data as in MC (DESIGN_NOTES.md section 13); and every cell integrates the pairs' window
-  // on that axis, |nσ| < max, as a fixed range. Otherwise ε_win and the purity would be those of another window, and the
-  // stamp would not say it. One line per difference, empty when none.
-  static std::string CheckPionWindowFit(const std::string& key, const TAxis* axis,
-                                        const std::map<std::string, AnalysisStructures::FitConfig>& configs, std::string_view axisName, double max)
-  {
-    std::string differing;
-    const AnalysisStructures::ObservableConfig& obs = configs.begin()->second.obs; // the section's
-    if (!AnalysisStructures::SameWindow({obs.min, obs.max}, {axis->GetXmin(), axis->GetXmax()})) {
-      differing += std::format("  {}: observable [{}, {}], the producer's {} axis [{}, {}]\n", key, obs.min, obs.max, axisName,
-                               axis->GetXmin(), axis->GetXmax());
-    }
-    if (const std::string cells = FitConfigManager::CellsNotIntegratedIn(configs, {-max, max}, std::nullopt, key); !cells.empty())
-      differing += std::format("  {}, the window |{}| < {}:\n{}", key, axisName, max, cells);
-    return differing;
   }
 
   // The pion as the pairs count it, in one class (none: the union), from the fits of the pion_window keys, bin by bin on

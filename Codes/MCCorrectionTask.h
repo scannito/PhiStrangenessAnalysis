@@ -544,7 +544,7 @@ class MCCorrectionTask : public IAnalysisTask
       throw std::runtime_error(std::format(
         "[FATAL] {}: 'feed_down': the efficiency of {} is counted in the mass window {} ({}), and the {} from Xi decays "
         "without one. Use the MC wagon without the window.",
-        ctx, name, TrainConfig::DescribeMassWindow(window->value), window->source, name));
+        ctx, name, TrainConfig::DescribeOnlineWindow(window->value), window->source, name));
     }
 
     AnalysisStructures::FeedDownInputs in;
