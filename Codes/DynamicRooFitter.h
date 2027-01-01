@@ -235,11 +235,9 @@ class DynamicRooFitter
     RooProduct bkgYield("bkgYield", "Background Yield", RooArgList(*nbkg, *bkgInt));
     results.bkgInSignalRegionAndError = {bkgYield.getVal(), bkgYield.getPropagatedError(*fitResult, RooArgSet(*obs))};
 
-    // --- 3. OPTIONAL PURITY & ERROR (S / S+B) ---
-    if (config.integration.calculatePurity) {
-      RooFormulaVar purity("purity", "Signal Purity", "@0 / (@0 + @1)", RooArgList(signalYield, bkgYield));
-      results.purityAndError = {purity.getVal(), purity.getPropagatedError(*fitResult, RooArgSet(*obs))};
-    }
+    // --- 3. PURITY & ERROR (S / S+B) ---
+    RooFormulaVar purity("purity", "Signal Purity", "@0 / (@0 + @1)", RooArgList(signalYield, bkgYield));
+    results.purityAndError = {purity.getVal(), purity.getPropagatedError(*fitResult, RooArgSet(*obs))};
 
     // --- 4. OPTIONAL BACKGROUND IN SIDEBAND YIELD & ERROR ---
     if (config.integration.sideband) {

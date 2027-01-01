@@ -297,7 +297,6 @@ skipped.
       "sig_model": "RelBWKK",
       "bkg_model": "BkgMattia",
       "integration_range": [1.0, 1.05],           // the phi only
-      "calculate_purity": false,
       "sideband": { "range": [1.06, 1.08], "from_fit": false },
       "params": {
         "mean_sig": [1.019, 1.01, 1.03],           // [value, min, max]: free
@@ -320,7 +319,6 @@ skipped.
     the window its pairs were counted in, read from the train: in mass (fixed, or n widths of the peak: chosen in the
     wagon, not here), or in nσ for the π (`pidTPCMax`, `pidTOFMax`). There the key stops the run, and so does a train that
     does not say its window;
-  - `calculate_purity`;
   - `sideband` `{range, from_fit}`, which needs its `range` once default and override are merged;
   - `params`.
 - **A parameter** is `[value, min, max]` to float, with min < max and the value between them, or one number to

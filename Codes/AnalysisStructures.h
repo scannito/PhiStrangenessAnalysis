@@ -620,7 +620,6 @@ struct IntegrationConfig {
   // Where the signal is integrated: 'integration_range' of fitConfig.json, absent for a purity, whose window is
   // the train's and is put here before the fit (DataCorrectionTask::AddPurityFit)
   std::optional<Range> signalWindow{std::nullopt};
-  bool calculatePurity{false};
   std::optional<SidebandConfig> sideband{std::nullopt};
 };
 

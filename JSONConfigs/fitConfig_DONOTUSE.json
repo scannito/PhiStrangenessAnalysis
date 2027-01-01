@@ -11,7 +11,6 @@
                 "sig_model": "Voigtian",
                 "bkg_model": "BkgSourav2",
                 "snap_to_bin": false,
-                "calculate_purity": false,
                 "integration_range": [
                     1.0095,
                     1.029
@@ -80,7 +79,6 @@
                     0.475,
                     0.515
                 ],
-                "calculate_purity": true,
                 "params": {
                     "mean": [
                         0.497,
@@ -449,7 +447,6 @@
                     -2.0,
                     2.0
                 ],
-                "calculate_purity": true,
                 "params": {
                     "mean": [
                         0.0,
@@ -496,7 +493,6 @@
                     -2.0,
                     2.0
                 ],
-                "calculate_purity": true,
                 "params": {
                     "mean": [
                         0.0,

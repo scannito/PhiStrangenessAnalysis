@@ -94,14 +94,12 @@ class FitConfigManager : public BaseConfigManager
     // 'where' is the node read, "default" or "bins['mult10-15_pt1.2-1.6']", named under fit_setup in the messages.
     auto loadNodeIntoModel = [&](const rapidjson::Value& node, const std::string& where) {
       const std::string ctx = std::format("{}.{}", fitCtx, where);
-      JsonConfig::RequireKnownKeys(node, {"sig_model", "bkg_model", "integration_range", "calculate_purity", "sideband", "params"}, ctx);
+      JsonConfig::RequireKnownKeys(node, {"sig_model", "bkg_model", "integration_range", "sideband", "params"}, ctx);
       config.model.sigModel = JsonConfig::OptionalString(node, "sig_model", config.model.sigModel, ctx);
       config.model.bkgModel = JsonConfig::OptionalString(node, "bkg_model", config.model.bkgModel, ctx);
 
       if (auto range = JsonConfig::TryRange<AnalysisStructures::Range>(node, "integration_range", ctx))
         config.integration.signalWindow = range;
-
-      config.integration.calculatePurity = JsonConfig::OptionalBool(node, "calculate_purity", config.integration.calculatePurity, ctx);
 
       if (const rapidjson::Value* sbNode = JsonConfig::TryObject(node, "sideband", ctx)) {
         const std::string sbCtx = std::format("{}.sideband", ctx);
