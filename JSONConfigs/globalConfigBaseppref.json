@@ -285,7 +285,7 @@
                 }
             }
         },
-        "apply_purity": false,
+        "apply_purity": true,
         "apply_extrapolation": true,
         "projection_cache": "projections",
         "use_2d_engine": false,

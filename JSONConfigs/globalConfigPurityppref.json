@@ -154,8 +154,6 @@
             "all": [
                 "data_correction_task_Bneg",
                 "data_correction_task_Bpos",
-                "data_correction_task_Bneg_strinj",
-                "data_correction_task_Bpos_strinj",
                 "data_correction_task_strinj"
             ]
         },
@@ -170,16 +168,6 @@
         "inherits": "data_correction_base_settings",
         "input_data_file": "../DataFile/pp_ref/DeltaY/Data/AnalysisResults_536_PtMod_Bpos_5agosto.root",
         "output_prefix": "Data_Bpos_"
-    },
-    "data_correction_task_Bneg_strinj": {
-        "inherits": "data_correction_base_settings",
-        "input_data_file": "../DataFile/pp_ref/DeltaY/Data/AnalysisResults_536_PtMod_Bneg_strinj_5agosto.root",
-        "output_prefix": "Data_Bneg_strinj_"
-    },
-    "data_correction_task_Bpos_strinj": {
-        "inherits": "data_correction_base_settings",
-        "input_data_file": "../DataFile/pp_ref/DeltaY/Data/AnalysisResults_536_PtMod_Bpos_strinj_5agosto.root",
-        "output_prefix": "Data_Bpos_strinj_"
     },
     "data_correction_task_strinj": {
         "inherits": "data_correction_base_settings",
