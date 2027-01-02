@@ -257,7 +257,7 @@ the value is matched against, so it cannot go stale.
 | `particle_correction_mode` | `mc_correction_task` | `efficiency_only`, `signal_loss_only`, `combined` | none: required |
 | `run_mode` | `correlation_task` | `legacy`, `optimized` | none: required |
 | `projection_cache` | correlation | `rebuild`, `projections`, `signals` | none: required |
-| `me_normalization` | correlation | `bins_at_zero`, `fit` | none: required |
+| `me_normalization` | correlation | `bins_at_zero_corrected`, `bins_at_zero`, `fit`, `area` | none: required |
 | `on_invalid_correction_bin` | correlation | `warn`, `stop` | none: required when `corrections` is not null |
 | `me_mult` | correlation, per associated particle | `binned`, `integrated` | none: required |
 | `mult` | correlation, `corrections.particles.<X>.acceptance_efficiency`, `corrections.particles.Pi.window_efficiency` | `binned`, `integrated` | none: required |
@@ -401,7 +401,7 @@ analysis binning, integrated over multiplicity).
 | `apply_mixed_events`, `apply_extrapolation`, `apply_purity` | required | |
 | `projection_cache` | required | `rebuild`, `projections` or `signals`: what the projection files give the run. See *Cache and provenance* below. It replaced `use_projection_cache` and `use_signal_cache` on 27 November 2026. |
 | `use_2d_engine` | required | The engine: `true` builds the 2D one (SE/ME projected on (Δφ, Δy), divided bin by bin), but only in `correlation_task` with `run_mode: "optimized"`; with `legacy` or in `correlation_wpdg_task`, which always build the 1D engine, `true` is refused at `Init`. The engine also chooses the output section, `Extract2D` or `Extract1D`. |
-| `me_normalization` | required | `bins_at_zero` or `fit`: how the mixed event is scaled to 1 at zero separation, in either engine. See `DESIGN_NOTES.md` section 6. The base configurations say `bins_at_zero`, which is what the 1D engine always did; the 2D engine always used `fit`, so a block that switches the 2D engine on must say `fit` to reproduce its past numbers. |
+| `me_normalization` | required | How the mixed event is normalised, in either engine: `bins_at_zero_corrected`, its value at Δy = 0, from the mean of the bins there divided by what that mean is of it (0.95 with two bins of 0.1 and \|y\| < 0.5, computed from the bins); `fit`, the value at zero of a fit; `area`, its integral, that of the acceptance of two particles flat in \|y\|; `bins_at_zero`, the mean of the bins as it is, which makes every yield 5% low: only to repeat the results made before 2 January 2027, with a warning. `bins_at_zero_corrected` and `area` need the rapidity cut, read from the train record: where it is not known the run stops. The base configurations say `bins_at_zero_corrected`. See `DESIGN_NOTES.md` section 6. The 2D engine always used `fit` before 18 October 2026. |
 | `projections_dir` | required | Where the trigger file of `phi_fit_task` is read and the projection caches are written. |
 | `output_dir_final` | required | |
 | `input_dir_purity` | required | When `apply_purity` is true. |
@@ -555,7 +555,8 @@ starts, the high one dashed.
   and nothing yet records which settings produced them: a run that changes `me_normalization`, `me_mult`,
   `apply_mixed_events` or `corrections` and reads them gets the previous run's numbers, with no error. Run once with
   `rebuild` and `run_mode: "optimized"` after changing any of them (`DESIGN_NOTES.md` section 5): `projections` opens
-  the files read-only and does not write the signals.
+  the files read-only and does not write the signals. The same for signals cached before 2 January 2027, all made with
+  `bins_at_zero` or `fit`.
 
 ### Train records
 
@@ -568,10 +569,13 @@ share no runs. When an input has one, the framework checks it against what the b
 - the φ of the triggers was weighted online as the pairs were (`PhiWeightedOnline`, written by `phi_fit_task`);
 - the φ fit integrated in the windows the pairs were split with;
 - each purity was integrated in the window its species was kept in (`data_correction_task` takes the window from the record);
-- the pion map was counted with the selection of the pion pairs.
+- the pion map was counted with the selection of the pion pairs;
+- the φ and the associated particles were selected with one rapidity cut, which the correlation tasks take from the record
+  to normalise the mixed event.
 
-A mismatch stops the run. An input with no record is a warning, and none of this is checked for it, except for
-`data_correction_task`, which stops: without the record the window of the pairs is not known. Each
+A mismatch stops the run. An input with no record is a warning, and none of this is checked for it. Two cases stop:
+`data_correction_task`, since without the record the window of the pairs is not known, and the correlation tasks with
+mixed events and `me_normalization` `bins_at_zero_corrected` or `area`, since the rapidity cut is not known. Each
 record goes into the provenance of the results.
 
 ### Fit quality

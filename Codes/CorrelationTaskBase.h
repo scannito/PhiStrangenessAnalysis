@@ -289,6 +289,7 @@ class CorrelationTaskBase : public IAnalysisTask
   // Always set from their required keys at Init: initialised only so that they are never indeterminate, not defaults.
   CorrelationCalculator::AxisTarget projectionAxis{CorrelationCalculator::AxisTarget::DeltaY_Y};
   CorrelationCalculator::MENormalization meNormalization{CorrelationCalculator::MENormalization::BinsAtZero};
+  std::optional<double> rapidityCut; // of the phi and of the associated particles, from the train (ReadRapidityCut)
 
   // The particles extrapolated: those with a section in extrapConfig.json, and none when applyExtrapolation is off.
   std::set<std::string> extrapolatedParticles;
@@ -604,9 +605,16 @@ class CorrelationTaskBase : public IAnalysisTask
     // Required, with no default: it changes the numbers (CLAUDE.md, Configuration).
     meNormalization = JsonConfig::RequireEnum<CorrelationCalculator::MENormalization>(
       taskConfig, "me_normalization",
-      {{"bins_at_zero", CorrelationCalculator::MENormalization::BinsAtZero},
+      {{"area", CorrelationCalculator::MENormalization::Area},
+       {"bins_at_zero", CorrelationCalculator::MENormalization::BinsAtZero},
+       {"bins_at_zero_corrected", CorrelationCalculator::MENormalization::BinsAtZeroCorrected},
        {"fit", CorrelationCalculator::MENormalization::Fit}},
       GetName());
+    if (applyME && meNormalization == CorrelationCalculator::MENormalization::BinsAtZero)
+      Logger::Warn(
+        "{}: me_normalization 'bins_at_zero' takes the mean of the bins at zero as the value at zero, and every "
+        "yield comes out low (5% with bins of 0.1): it is there to repeat the results made before 2 January 2027.",
+        GetName());
 
     // Required, with no default: it changes the numbers (CLAUDE.md, Configuration).
     using AxisTarget = CorrelationCalculator::AxisTarget;
@@ -712,7 +720,7 @@ class CorrelationTaskBase : public IAnalysisTask
   // Options and set in one place only would stay off in the other. doMoreQA is CorrelationTask's alone.
   CorrelationCalculator::Options CalculatorOptions(bool doMoreQA = false) const
   {
-    return {.applyME = applyME, .readProjectionCache = !RebuildsProjections(), .engine2D = Engine2D(), .doMoreQA = doMoreQA, .meNormalization = meNormalization, .projectionAxis = projectionAxis};
+    return {.applyME = applyME, .readProjectionCache = !RebuildsProjections(), .engine2D = Engine2D(), .doMoreQA = doMoreQA, .meNormalization = meNormalization, .rapidityCut = rapidityCut, .projectionAxis = projectionAxis};
   }
 
   // The settings that need what this run will not do: projection_cache "signals", whose final signals only RunOptimized
@@ -796,6 +804,7 @@ class CorrelationTaskBase : public IAnalysisTask
     // The mass windows first: they read the selection of the pion pairs, which CheckOnlineCorrections compares with
     // the online pion map
     CheckOnlineMassWindows(inputs.devices);
+    ReadRapidityCut(inputs.devices);
     CheckOnlineCorrections(inputs.devices, triggerPhi);
   }
 
@@ -1192,10 +1201,7 @@ class CorrelationTaskBase : public IAnalysisTask
         (*onlineMassWindows)[p.name] = *window;
       }
     }
-    std::vector<std::string> species{"Phi"};
-    for (const auto& p : assocParticles)
-      species.push_back(p.name);
-    for (const std::string& name : species) {
+    for (const std::string& name : AnalysedParticles()) {
       if (auto cuts = TrainConfig::OnlineCuts(devices, name, GetName()); !cuts.empty())
         onlineCuts.emplace(name, std::move(cuts));
     }
@@ -1206,6 +1212,33 @@ class CorrelationTaskBase : public IAnalysisTask
                      TrainConfig::DescribePionSelection(onlinePionSelection->value), onlinePionSelection->source);
       }
     }
+  }
+
+  // The |y| the phi and every associated species were selected with, from the train, where the normalisation of the mixed
+  // event depends on it. One for all of them, as the acceptance in Delta y is a triangle only then; it stops where they
+  // differ or the train does not say it.
+  void ReadRapidityCut(const std::vector<TrainConfig::Device>& devices)
+  {
+    rapidityCut.reset();
+    if (!applyME || !CorrelationCalculator::NeedsRapidityCut(meNormalization))
+      return;
+
+    const bool generated = !ReadsOnlineWeightedContainers();
+    for (const std::string& name : AnalysedParticles()) {
+      const auto cut = TrainConfig::RapidityCut(devices, name, generated, GetName());
+      if (!cut)
+        throw std::runtime_error(std::format(
+          "[FATAL] {}: the rapidity cut of {} is not known, and the normalisation of the mixed event needs it. It is read "
+          "from the train configuration next to the input file (.train.json; README.md, Train records): {}.",
+          GetName(), name, devices.empty() ? "there is none" : "the one there has no option for it"));
+      if (rapidityCut && cut->value != *rapidityCut)
+        throw std::runtime_error(std::format(
+          "[FATAL] {}: {} was selected with |y| < {:g} and {} with |y| < {:g} ({}): the normalisation of the mixed event "
+          "is known for one cut only.",
+          GetName(), AnalysedParticles().front(), *rapidityCut, name, cut->value, cut->source));
+      rapidityCut = cut->value;
+    }
+    Logger::Info("{}: Rapidity cut of the phi and of the associated particles: {:g}, from the train.", GetName(), *rapidityCut);
   }
 
   // The window of the pion pairs corrected exactly once (DESIGN_NOTES.md section 13, "The ε_win design"): with the pairs

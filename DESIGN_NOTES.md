@@ -765,7 +765,7 @@ normalisation:
 |---|---|---|
 | projection | SE and ME projected **at once on Δy**, integrated over Δφ | SE and ME projected on **(Δφ, Δy)** |
 | mixed-event correction | **1D** division, (∫SE dΔφ)/(∫ME dΔφ) | **bin-by-bin 2D** division SE/ME, then the projection |
-| ME normalisation | chosen by `me_normalization` (since 18 October; before, fixed per engine): `bins_at_zero` takes the bins at Δy = 0, `fit` the a0 of a0 + a1·\|x\| + a2·x² near Δy = 0 | `fit`: a0 of that fit on the Δy projection, divided by the number of Δφ bins (the value **averaged over Δφ**); `bins_at_zero`: the bins at (Δφ, Δy) = (0, 0) (the value **at Δφ = 0**) |
+| ME normalisation | chosen by `me_normalization` (since 18 October; before, fixed per engine; the choices are below): on the Δy projection | `fit` and `area`: on the Δy projection, divided by the number of Δφ bins (the value **averaged over Δφ**); `bins_at_zero` and `bins_at_zero_corrected`: the bins at (Δφ, Δy) = (0, 0) (the value **at Δφ = 0**) |
 | final axis | Δy only | Δy or Δφ, with the orthogonal cut and the QA |
 
 The second row is the one of substance: ∫SE/∫ME ≠ ∫(SE/ME) in general. The pair acceptance
@@ -782,11 +782,44 @@ about flat in Δφ, so "the value at Δφ = 0" has no special role. Candidates: 
 convention (the value at (0, 0)), the mean over the whole Δφ range, or the value around Δφ = 0
 by symmetry with Δy. They give different spectra; the user's call.
 
-The normalisation itself is now declared, `me_normalization`, for both engines: every configuration
-says `bins_at_zero`, what the 1D engine always did. On `data pp`, `fit` instead moves the spectra by up to
-about 10% (K0S, one bin of 0-1% multiplicity); which one is right is open. The fit has two parameters
-fixed in the code, the range (±0.5 in Δy) and the shape (a0 + a1·|x| + a2·x²): with the fit available to
-both engines they may need to become configurable.
+**The normalisation of the mixed event (2 January 2027).** `me_normalization`, for both engines; every configuration says
+`bins_at_zero_corrected`.
+
+- **`bins_at_zero_corrected`**: the value at Δy = 0, from the mean of the two bins that meet there. The mixed event falls from its
+  peak as 1 − |Δy|/(2 y_cut) for two particles flat in |y| < y_cut, so that mean is 1 − w/(4 y_cut) of the peak, 0.95 with
+  w = 0.1 and y_cut = 0.5, and is divided by it. The narrower the bins the closer to 1. PWGCF has the same factor
+  (`CorrelationContainer::getSumOfRatios`).
+- **`bins_at_zero`**: that mean taken as the peak, as until 2 January 2027: every yield 5% low, of every species alike, so
+  spectra and trends go up by 1/0.95 with the correction and the ratios between species do not move. Kept to repeat the
+  earlier results, under its old name so that a file says which of the two it was made with (the owner); never a variation
+  for the systematics, being a known bias.
+- **`fit`**: a0 of a0 + a1·|x| + a2·x² in |Δy| < 0.5, the value at zero, which needs no such factor. Most of the up to 10%
+  it differed from `bins_at_zero` by was that factor.
+- **`area`**: the integral of the mixed event, times the bin width, over 2 y_cut. What divides the pairs is
+  A(Δy) = ∫ ε_φ(y) ε_a(y + Δy) dy / (2 y_cut ε̄_φ ε̄_a), with ε̄ the efficiency averaged over y, which is what is applied
+  here. Its integral over Δy is 2 y_cut whatever the shape of ε(y); its value at zero is 1 only for a flat ε(y). With the
+  efficiency applied online, candidate by candidate in y, the weights flatten ε(y) and both hold. It assumes
+  the particles produced flat in |y| < y_cut, as the efficiency averaged over y does.
+
+Toys of known yield, |Δy| < 0.5, yield over the true one:
+
+| efficiency against y | `bins_at_zero_corrected` | `fit` | `area` |
+|---|---|---|---|
+| flat | 1.001 | 1.001 | 1.001 |
+| 40% lower at the edges, both particles | 1.042 | 1.028 | 1.002 |
+| 60% lower at the edges, the associated one | 1.023 | 1.008 | 1.002 |
+
+On the data (2026 HighIR, offline efficiency, classes and φ pT summed), `area` over `bins_at_zero_corrected`: K0S 0.999-1.004, Λ
+0.997-1.004, π 1.004 below 0.5 GeV/c and 0.992-0.997 above, where the TOF is asked for. `fit` over `bins_at_zero_corrected`: K0S and Ξ
+1.00-1.01, Λ 1.01-1.02, π 1.03-1.04, which does not cancel in K0S/π; it describes the π badly (χ²/ndf in the thousands). The
+statistical error of the norm with `area` is 2.3 times smaller than with two bins, and a cell empty at zero is still
+normalised.
+
+Open: which one is the nominal. `area` is the one the offline procedure asks for; the owner keeps `bins_at_zero_corrected` for now. The
+range (±0.5) and the shape of the fit are fixed in the code. The error of the norm is not propagated by any of them.
+
+The rapidity cut comes from the train record alone, as the mass windows do, and is not in the configuration: an input
+without a record stops, where the normalisation needs the cut.
 
 **Primaries in the efficiency numerator.** The efficiency is
 `MCReco / MCGenAssocReco`. If the numerator is not restricted to primary

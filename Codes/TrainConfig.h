@@ -830,8 +830,7 @@ inline Device PairsPionProducer(const Device& correlation, std::string_view errC
 
 // The cuts the candidates of a species were selected with: the options of O2Physics by name, without the prefix of their
 // group, the values as text (all are numbers). They are compared and not interpreted, so no cut is named in the code
-// unless it is an exception to the rules of OnlineCuts; the pion's, which are interpreted, have their own types
-// (PionSelection).
+// unless it is an exception to the rules of OnlineCuts; the pion's, which are interpreted, have their own types (PionSelection).
 using CandidateCuts = std::map<std::string, std::string>;
 
 // Where the cuts of a species are: the producer that selects it, when the correlation task does not, and the group of
@@ -944,6 +943,35 @@ inline CandidateCuts OnlineCuts(const Device& correlation, const CutGroup& group
       std::erase_if(cuts, [&](const auto& cut) { return cut.first.starts_with(cutSwitch.cuts); });
   }
   return cuts;
+}
+
+// The |y| 'species' was selected in, the same on all the devices (SameOnAllDevices); 'generated': that of the generated
+// particles, the correlation task's own. Empty when the train does not say it.
+inline std::optional<Sourced<double>> RapidityCut(const std::vector<Device>& devices, std::string_view species, bool generated,
+                                                  std::string_view errCtx)
+{
+  auto read = [&](const Device& correlation) -> std::optional<double> {
+    // The records write one cut both as 0.8 and as 0.800000012, the float of O2Physics: through its shortest text, both
+    // are 0.8, as in OnlineCuts
+    auto number = [](const Device& device, const std::string& key) {
+      return std::stod(std::format("{}", static_cast<float>(JsonConfig::Dpl::RequireNumber(*device.options, key, Source(device)))));
+    };
+    if (generated)
+      return number(correlation, "cfgYAcceptance");
+    if (const CutGroup* group = FindCutGroup(species)) {
+      const CandidateCuts cuts = OnlineCuts(correlation, *group, errCtx);
+      const auto cut = cuts.find(species == "Phi" ? "cfgYAcceptance" : "yAcceptance");
+      return cut == cuts.end() ? std::nullopt : std::optional(std::stod(cut->second));
+    }
+    const Device producer = PairsPionProducer(correlation, errCtx); // the pion
+    return number(producer, PionCutsPrefix(producer) + "cfgYAcceptance");
+  };
+  const auto cut = SameOnAllDevices(
+    devices, read, [](const std::optional<double>& value) { return value ? std::format("{:g}", *value) : "not known"; },
+    std::format("the rapidity cut of {}", species), errCtx);
+  if (!cut || !cut->value)
+    return std::nullopt;
+  return Sourced<double>{*cut->value, cut->source};
 }
 
 // For the messages: "cosPAK0S 0.98, dcaV0Dau 0.5, ...".

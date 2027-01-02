@@ -1,10 +1,12 @@
 #pragma once
 
 #include "AnalysisStructures.h"
+#include "BinningUtils.h"
 #include "HistogramUtils.h"
 #include "Logger.h"
 #include "RootIOHelpers.h"
 
+#include "TAxis.h"
 #include "TDirectory.h"
 #include "TF1.h"
 #include "TH1.h"
@@ -16,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 class CorrelationCalculator
@@ -24,22 +27,30 @@ class CorrelationCalculator
   enum class AxisTarget { DeltaPhi_X = 0,
                           DeltaY_Y };
 
-  // How the mixed event is normalised before it divides the same event: a choice that changes
-  // the numbers, so the configuration declares it (me_normalization). The two do not measure
-  // the same thing in the 2D engine: see NormalizeME2D.
-  enum class MENormalization { BinsAtZero, // the bins at zero: Delta y = 0 (1D), (Delta phi, Delta y) = (0, 0) (2D)
-                               Fit };      // a0 of a0 + a1|x| + a2 x^2 fitted near Delta y = 0
+  // How the mixed event is normalised before it divides the same event: a choice that changes the numbers, so the
+  // configuration declares it (me_normalization)
+  enum class MENormalization { Area,                // its integral over Delta y, that of an acceptance that is 1 at zero
+                               BinsAtZero,          // the mean of the bins at zero, which is below the value at zero
+                               BinsAtZeroCorrected, // the value at zero: that mean over BinsAtZeroOverPeak
+                               Fit };               // the value at zero, a0 of a0 + a1|x| + a2 x^2 fitted near Delta y = 0
+
+  // Whether a normalisation depends on the |y| the particles were selected in (Options::rapidityCut)
+  static bool NeedsRapidityCut(MENormalization normalization)
+  {
+    return normalization == MENormalization::Area || normalization == MENormalization::BinsAtZeroCorrected;
+  }
 
   // What the calculator does, fixed for a run. Built with designated initialisers, so the
   // call site says which switch is which; what it does not write is off.
   struct Options {
     // Named as the tasks name them, after their configuration keys, so one switch has one name in both layers
     // (readProjectionCache: the bool the calculator needs of projection_cache, which has three values).
-    bool applyME{false};            // apply_mixed_events: divide by the mixed event
-    bool readProjectionCache{false}; // projection_cache other than "rebuild": read the projections from ioDir instead of projecting the THnSparse
-    bool engine2D{false};           // the 2D engine (Extract2D) instead of the 1D one (Extract1D)
-    bool doMoreQA{false};           // do_more_qa: write the 2D and 1D QA objects into qaDir (2D engine only)
+    bool applyME{false};                                          // apply_mixed_events: divide by the mixed event
+    bool readProjectionCache{false};                              // projection_cache other than "rebuild": read the projections from ioDir instead of projecting the THnSparse
+    bool engine2D{false};                                         // the 2D engine (Extract2D) instead of the 1D one (Extract1D)
+    bool doMoreQA{false};                                         // do_more_qa: write the 2D and 1D QA objects into qaDir (2D engine only)
     MENormalization meNormalization{MENormalization::BinsAtZero}; // me_normalization, always set by the tasks
+    std::optional<double> rapidityCut{};                          // the |y| of the candidates, where NeedsRapidityCut
     AxisTarget projectionAxis{AxisTarget::DeltaY_Y};              // projection_axis, the same for every cell of a run; Delta phi only with the 2D engine, and refused by the tasks for now
   };
 
@@ -57,9 +68,9 @@ class CorrelationCalculator
     const Cell& meCell;
     double totalCorrection;
     double triggerBkgRatio;
-    TDirectory* ioDir{nullptr};                                // projections cache, written or read
-    TDirectory* qaDir{nullptr};                                // QA objects (2D engine with doMoreQA)
-    std::optional<AnalysisStructures::Range> orthogonalCut{};  // range on the other axis (2D engine)
+    TDirectory* ioDir{nullptr};                               // projections cache, written or read
+    TDirectory* qaDir{nullptr};                               // QA objects (2D engine with doMoreQA)
+    std::optional<AnalysisStructures::Range> orthogonalCut{}; // range on the other axis (2D engine)
   };
 
   explicit CorrelationCalculator(Options options) : opt(options) {}
@@ -174,50 +185,83 @@ class CorrelationCalculator
     return in;
   }
 
-  // The normalisation of the mixed event, chosen by opt.meNormalization, is the same idea in the two
-  // engines: the mixed event is scaled to 1 at zero separation.
+  // The normalisation of the mixed event, chosen by opt.meNormalization: divided by it, the mixed event is the acceptance
+  // of the pairs, the fraction of them kept at each Delta y. Two particles flat in |y| < ycut are kept as
+  // 1 - |Delta y| / (2 ycut), a triangle of height 1 and area 2 ycut (DESIGN_NOTES.md section 6).
 
-  // 1D. BinsAtZero: the bins at Delta y = 0 (GetZeroAvg). With an even, symmetric binning,
-  // which is what every configuration has had, it equals the integral of the two bins around
-  // zero divided by 2 that this engine used to compute, number for number; with zero at the
-  // centre of a bin that integral took three bins and would have normalised to about 1.5.
-  // Fit: a0 of the fit near zero, on a copy so that the fit is not attached to the histogram.
-  void NormalizeME1D(TH1* me) const
+  // The height of the triangle that has the area of this mixed event, in counts. It is the norm also with an efficiency
+  // that depends on y, when the mixed event at zero is not at that height: the area stays that of the triangle, as long
+  // as the efficiency divided out is the average over y (one per pT cell, applied here) or the pairs were weighted
+  // candidate by candidate (online).
+  double AreaNorm(const TH1* deltaY) const
   {
-    double norm = 0.0;
-    if (opt.meNormalization == MENormalization::Fit) {
-      std::unique_ptr<TH1> copy = HistogramUtils::CloneDetached(me, "tempME1D_fit");
-      norm = GetZeroAvgFromFit(copy.get(), me->GetName());
-    } else {
-      norm = GetZeroAvg(me);
-    }
-    ScaleToOneAtZero(me, norm);
+    const TAxis* axis = deltaY->GetXaxis();
+    const double reach = 2.0 * opt.rapidityCut.value(); // the largest |Delta y| of a pair
+    if (axis->GetXmin() > -reach + BinningUtils::kEdgeTolerance || axis->GetXmax() < reach - BinningUtils::kEdgeTolerance)
+      throw std::runtime_error(std::format(
+        "[FATAL] CorrelationCalculator: the mixed event covers {:g} < Delta y < {:g}, and its pairs go to {:g}: its area "
+        "is not known. Use another 'me_normalization', or a train with the whole Delta y axis.",
+        axis->GetXmin(), axis->GetXmax(), reach));
+    return deltaY->Integral("width") / reach;
   }
 
-  // 2D. Fit: a0 of the fit of the Delta y projection near zero, divided by the number of
-  // Delta phi bins, i.e. the value per bin at Delta y = 0 AVERAGED OVER Delta phi.
-  // BinsAtZero: the bins at (Delta phi, Delta y) = (0, 0), i.e. the value AT Delta phi = 0.
-  // They agree only if the mixed event is flat in Delta phi.
-  void NormalizeME2D(TH2* me, const char* tempName) const
+  // The mean of the bins at zero (BinsAtZero) over the height of the triangle: 0.95 with two bins of 0.1 and ycut = 0.5,
+  // closer to 1 the narrower the bins. PWGCF has the same factor (CorrelationContainer::getSumOfRatios, "finite bin
+  // correction").
+  double BinsAtZeroOverPeak(const TAxis* deltaYAxis) const
   {
-    double norm = 0.0;
-    if (opt.meNormalization == MENormalization::Fit) {
-      std::unique_ptr<TH1> projY(static_cast<TH1*>(me->ProjectionY(tempName)));
-      projY->SetDirectory(0);
-      const double a0 = GetZeroAvgFromFit(projY.get(), me->GetName());
-      const double nBinsPhi = me->GetNbinsX();
-      norm = a0 / nBinsPhi;
-    } else {
-      norm = GetZeroZeroAvg(me);
-    }
-    ScaleToOneAtZero(me, norm);
+    const double reach = deltaYAxis->GetBinUpEdge(BinsAtZero(deltaYAxis).second); // the bins go from -reach to reach
+    return 1.0 - reach / (4.0 * opt.rapidityCut.value());                         // their mean |Delta y| is reach / 2
   }
 
-  // A normalisation that cannot be computed (an empty mixed event at zero, in a cell with few
+  // The norm of a mixed event, from its Delta y distribution
+  double DeltaYNorm(const TH1* deltaY) const
+  {
+    switch (opt.meNormalization) {
+      case MENormalization::Area:
+        return AreaNorm(deltaY);
+      case MENormalization::BinsAtZero:
+        return GetZeroAvg(deltaY);
+      case MENormalization::BinsAtZeroCorrected:
+        return GetZeroAvg(deltaY) / BinsAtZeroOverPeak(deltaY->GetXaxis());
+      case MENormalization::Fit: {
+        // On a copy, so that the fit is not attached to the histogram
+        const std::unique_ptr<TH1> copy = HistogramUtils::CloneDetached(deltaY, deltaY->GetName());
+        return GetZeroAvgFromFit(copy.get());
+      }
+    }
+    throw std::logic_error("[FATAL] CorrelationCalculator: unknown MENormalization.");
+  }
+
+  // The norm of a mixed event in (Delta phi, Delta y). Area and Fit: that of its Delta y projection per Delta phi bin,
+  // AVERAGED OVER Delta phi. The bins at zero: those at (Delta phi, Delta y) = (0, 0), the value AT Delta phi = 0. They
+  // agree only if the mixed event is flat in Delta phi.
+  double DeltaPhiDeltaYNorm(const TH2* me) const
+  {
+    switch (opt.meNormalization) {
+      case MENormalization::BinsAtZero:
+        return GetZeroZeroAvg(me);
+      case MENormalization::BinsAtZeroCorrected:
+        return GetZeroZeroAvg(me) / BinsAtZeroOverPeak(me->GetYaxis());
+      // Both from the Delta y projection: DeltaYNorm chooses between them
+      case MENormalization::Area:
+      case MENormalization::Fit: {
+        const std::unique_ptr<TH1> deltaY(me->ProjectionY(std::format("{}_deltaY", me->GetName()).c_str()));
+        deltaY->SetDirectory(0);
+        return DeltaYNorm(deltaY.get()) / me->GetNbinsX();
+      }
+    }
+    throw std::logic_error("[FATAL] CorrelationCalculator: unknown MENormalization.");
+  }
+
+  void NormalizeME1D(TH1* me) const { ScaleMixedEvent(me, DeltaYNorm(me)); }
+  void NormalizeME2D(TH2* me) const { ScaleMixedEvent(me, DeltaPhiDeltaYNorm(me)); }
+
+  // A normalisation that cannot be computed (an empty mixed event, or empty at zero, in a cell with few
   // pairs) leaves the mixed event as it is, so the same event is divided by raw mixed-event
   // counts and the cell is off by orders of magnitude. Kept as it was, but no longer silent
   // (CLAUDE.md: a correction that cannot be computed is not a correction of 1).
-  static void ScaleToOneAtZero(TH1* me, double norm)
+  static void ScaleMixedEvent(TH1* me, double norm)
   {
     if (norm > 0) {
       me->Scale(1.0 / norm);
@@ -225,54 +269,39 @@ class CorrelationCalculator
     }
     // One constant text, so the end-of-run summary counts it once with (xN) instead of filling
     // its list of distinct warnings cell by cell; which cell is in the Info line before it.
-    Logger::Info("CorrelationCalculator: mixed event '{}' at zero: {}", me->GetName(), norm);
-    Logger::Warn("CorrelationCalculator: a mixed event is not positive at zero and is left unnormalised; its cell is "
-                 "divided by raw mixed-event counts (the cells are in the Info lines above each)");
+    Logger::Info("CorrelationCalculator: mixed event '{}': normalisation {}", me->GetName(), norm);
+    Logger::Warn(
+      "CorrelationCalculator: the normalisation of a mixed event is not positive and it is left unnormalised; its cell is "
+      "divided by raw mixed-event counts (the cells are in the Info lines above each)");
   }
+
+  // The bins at zero of an axis: the two that meet there, or twice the one around it
+  static std::pair<int, int> BinsAtZero(const TAxis* axis) { return {axis->FindFixBin(-1e-6), axis->FindFixBin(1e-6)}; }
 
   // The content at x = 0: the bin around zero, or the mean of the two bins that meet at zero.
-  static double GetZeroAvg(TH1* h)
+  static double GetZeroAvg(const TH1* h)
   {
     if (!h)
       return 0.0;
-    int binXLeft = h->GetXaxis()->FindBin(-1e-6);
-    int binXRight = h->GetXaxis()->FindBin(1e-6);
-
-    // If zero falls exactly in the center of a single bin
-    if (binXLeft == binXRight) {
-      return h->GetBinContent(binXLeft);
-    }
-
-    // If zero falls on the intersection of 2 bins
-    return (h->GetBinContent(binXLeft) + h->GetBinContent(binXRight)) / 2.0;
+    const auto [left, right] = BinsAtZero(h->GetXaxis());
+    return (h->GetBinContent(left) + h->GetBinContent(right)) / 2.0;
   }
 
-  // The content at (0, 0): the bin around it, or the mean of the bins that meet there.
-  static double GetZeroZeroAvg(TH2* h)
+  // The content at (0, 0): the bin around it, or the mean of the bins that meet there, two (zero on an edge of one axis)
+  // or four. A bin taken twice counts twice, so the mean over four is right in every case.
+  static double GetZeroZeroAvg(const TH2* h)
   {
     if (!h)
       return 0.0;
-    int binXLeft = h->GetXaxis()->FindBin(-1e-6);
-    int binXRight = h->GetXaxis()->FindBin(1e-6);
-    int binYDown = h->GetYaxis()->FindBin(-1e-6);
-    int binYUp = h->GetYaxis()->FindBin(1e-6);
-
-    // If zero falls exactly in the center of a single bin
-    if (binXLeft == binXRight && binYDown == binYUp) {
-      return h->GetBinContent(binXLeft, binYDown);
-    }
-
-    // Otherwise the mean of the bins that meet at zero: two (on an edge in one axis) or four.
-    // GetBinContent of the same bin twice counts it twice, so the mean over four is right in
-    // both cases.
-    return (h->GetBinContent(binXLeft, binYDown) + h->GetBinContent(binXLeft, binYUp) +
-            h->GetBinContent(binXRight, binYDown) + h->GetBinContent(binXRight, binYUp)) /
-           4.0;
+    const auto [left, right] = BinsAtZero(h->GetXaxis());
+    const auto [down, up] = BinsAtZero(h->GetYaxis());
+    return (h->GetBinContent(left, down) + h->GetBinContent(left, up) +
+            h->GetBinContent(right, down) + h->GetBinContent(right, up)) / 4.0;
   }
 
   // Constant term of a fit near zero. The range (0.5) and the shape are fixed here: with the fit
   // available to both engines they may become configurable (DESIGN_NOTES.md section 6).
-  double GetZeroAvgFromFit(TH1* h, const std::string& meName, double fitRange = 0.5) const
+  double GetZeroAvgFromFit(TH1* h, double fitRange = 0.5) const
   {
     if (!h)
       return 0.0;
@@ -283,9 +312,10 @@ class CorrelationCalculator
     // minimiser's code, and some non-zero values leave a usable minimum. a0 is used as before.
     const int status = h->Fit(fitFunc.get(), "RQ");
     if (status != 0) {
-      Logger::Info("CorrelationCalculator: fit normalising mixed event '{}': status {}", meName, status);
-      Logger::Warn("CorrelationCalculator: a fit normalising a mixed event returned a non-zero status (see TH1::Fit; "
-                   "0 is a successful fit); its a0 is used as it is (the cells are in the Info lines above each)");
+      Logger::Info("CorrelationCalculator: fit normalising mixed event '{}': status {}", h->GetName(), status);
+      Logger::Warn(
+        "CorrelationCalculator: a fit normalising a mixed event returned a non-zero status (see TH1::Fit; "
+        "0 is a successful fit); its a0 is used as it is (the cells are in the Info lines above each)");
     }
 
     return fitFunc->GetParameter(0);
@@ -312,9 +342,9 @@ class CorrelationCalculator
 
     // 2. ME normalization (if requested)
     if (opt.applyME) {
-      NormalizeME2D(h2MESignal.get(), "tempMEProjY_Sig");
+      NormalizeME2D(h2MESignal.get());
       if (h2MESideband)
-        NormalizeME2D(h2MESideband.get(), "tempMEProjY_Sb");
+        NormalizeME2D(h2MESideband.get());
     }
 
     // 3. Correction: divided by efficiency x signal loss
@@ -407,8 +437,8 @@ class CorrelationCalculator
       std::unique_ptr<TH1> h1Sideband1D;
       if (h2Sideband) {
         h1Sideband1D = (opt.projectionAxis == AxisTarget::DeltaPhi_X)
-                     ? std::unique_ptr<TH1>(h2Sideband->ProjectionX(std::format("{}Sideband1D_dPhi", histNameBase).c_str()))
-                     : std::unique_ptr<TH1>(h2Sideband->ProjectionY(std::format("{}Sideband1D_dy", histNameBase).c_str()));
+                         ? std::unique_ptr<TH1>(h2Sideband->ProjectionX(std::format("{}Sideband1D_dPhi", histNameBase).c_str()))
+                         : std::unique_ptr<TH1>(h2Sideband->ProjectionY(std::format("{}Sideband1D_dy", histNameBase).c_str()));
         h1Sideband1D->SetDirectory(0);
       }
 
