@@ -2494,7 +2494,7 @@ class CorrelationTaskBase : public IAnalysisTask
       throw std::runtime_error(std::format("[FATAL] {}: these pairs are of true primary pions: there is no secondary to remove.", errCtx));
     const AnalysisStructures::PrimaryFractionCorrection primaryFraction{RequireMultDependence(node, "mult", errCtx), RequireCorrectionSource(node, errCtx)};
     if (primaryFraction.mult == AnalysisStructures::MultDependence::Binned)
-      throw std::runtime_error(std::format("[FATAL] {}: 'mult' \"binned\": the producer's histograms have no multiplicity axis. Use \"integrated\".", errCtx));
+      throw std::runtime_error(std::format("[FATAL] {}: 'mult' \"binned\" is not implemented: mc_correction_task writes the fraction multiplicity-integrated only. Use \"integrated\".", errCtx));
     if (primaryFraction.source == AnalysisStructures::CorrectionSource::Data)
       throw std::runtime_error(std::format(
         "[FATAL] {}: 'source' \"data\", a template fit of the data, is not implemented yet "

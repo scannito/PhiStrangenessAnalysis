@@ -7,6 +7,67 @@ and several of these fixes look wrong without it. Open items stay in
 
 ---
 
+## The O2Physics branch of November: maps not owned, `Sumw2`, zero efficiency
+
+**Merged upstream as #18958 on 27 November 2026** (`36fded884`). It was section 13 of `DESIGN_NOTES.md`, *What is already
+done* and phase 0. Four commits, written from 12 November on the branch `phistrange-ccdb-ownership`:
+
+- `7bbc55e22` — the efficiency maps are non-owning. With caching on, which is the default
+  (`mCachingEnabled = true` in `BasicCCDBManager.h`; `setCaching(true)` only states it), the manager owns
+  every object it returns and hands out a raw pointer: the task's `shared_ptr` deleted each map twice, and at
+  a run change with `perPeriodEfficiency` the reassignment deleted a map the cache was still serving
+  (use-after-free on the second run). They are also fetched once as `TH1` and dispatched with
+  `dynamic_cast`: the cache is keyed by path only and returns `reinterpret_cast<T*>` of what it holds, so
+  asking a path as `TH3D` and then as `TH2D` returned a `TH2` as a non-null `TH3` on a cache hit. `TH1` works
+  for both because the CCDB API reads with `TFile::GetObjectChecked`, which accepts the class or a derived one.
+- `fe762a2f0` — the code commented out in #18061 is removed (the user's rule: commented code goes at the next
+  PR), with seven unused axes and the "TO BE REMOVED" tags on `cutZVertex`/`vertexZAxis`, which stay.
+- `28be7d7be` — the weighted histograms are filled with the weight alone and `Sumw2`; the per-entry map
+  uncertainty goes, with `propagateEffError` and `customFillHist`/`customFillTHn` (`DESIGN_NOTES.md` section 13, *Where the two sides touch*, point 3).
+- `ac7d93fde` — a candidate whose efficiency cannot be computed is dropped and counted, per particle (point 5 there).
+
+Phase 0 asked for a run on data with `perPeriodEfficiency` and more than one run. The run change was tested locally on 2
+December, on two runs of two periods (LHC26ac and LHC26ad): the map changes with the run, and the output of the two runs
+is the sum of the two single-run outputs.
+
+---
+
+## The efficiency counts primaries on both sides
+
+**Checked on 2 January 2027**, an open item of `DESIGN_NOTES.md` section 5 until then: with secondaries in the numerator of
+`MCReco / MCGenAssocReco` the correction would absorb them instead of leaving them to be subtracted. In O2Physics `master`
+(`5da05ecad`) the reconstructed candidates of every species must come from a physical primary
+(`phiStrangeSelectionModule.h`, `isPhysicalPrimary()` where the matched tables are filled), and so must the generated ones
+(`phiStrangeCorrelation.cxx`). The secondaries that stay in the data are the primary fraction of the π and the feed-down of
+the Λ (`DESIGN_NOTES.md` section 13).
+
+---
+
+## The reflections of the V0s in each other's mass
+
+**23 November 2026**, moved here from `DESIGN_NOTES.md` section 13 on 2 January 2027, which keeps what is open. The trains of
+22 October had the rejection of a K0S among the Λ candidates and of a Λ among the K0S ones off: both sat under
+`furtherV0Selection` with the cτ and Armenteros cuts, so switching it on changed the K0S selection too. Since #19402 each is
+an option of its own, and the trains of December have the first on.
+
+- **The K0S among the Λ.** A K0S → π⁺π⁻ whose π⁺ the TPC cannot tell from a proton (|nσ_p| < 4 at high momentum) enters the
+  p π⁻ mass with a kinematic lower edge: 1.103 GeV/c² at pT 1 GeV/c, 1.092 at 3.5 (computed over the decay angle), and 14 %
+  of the reflected K0S fall in 1.08-1.15, under the Λ peak too. The rejection removes 5-6 % of the Λ above 1 GeV/c
+  (kinematics, before PID).
+- **The Λ among the K0S.** With the proton taken for a pion, an upper edge in M(ππ): 0.467 at pT 0.3-0.5, 0.530 at 0.8-1.2,
+  beyond 0.55 above 1.6 GeV/c. In the K0S fits (2026 HighIRac) no step shows: a falling `ErfStep` at that edge in the 176
+  cells of pT 0.3-1.6 made the fits worse (flagged 54 → 173) and moved the purity by 0.977-1.018 (median 0.998). The
+  rejection would remove 5-6 % of the K0S.
+- **What was tried for the Λ purity with the rejection off** (2026 HighIRac, 396 fits per species; flagged, Λ / anti-Λ):
+  - the K0S models (DSCB, DSCB+Gaussian; Chebychev1-3): 324 / 344, the polynomial cannot follow the step;
+  - a step `ErfStep` (1 + erf((m − edge)/width), non-negative) summed to Chebychev2: 307 / 302; to Bernstein2/3:
+    273 / 283, 132 / 166 without the Bernstein coefficients at 0 (a shape, not a failure; the owner, 23 November);
+  - the edge per pT cell from the kinematics (± 2 MeV): above 2 GeV/c the background follows the data, step included;
+    below about 1.6 GeV/c the edge falls under the Λ peak, where the fit cannot tell it from the signal's tail, so the
+    purity there depends on the model. Only removing the reflection settled it. `ErfStep` stayed in the parser.
+
+---
+
 ## The union of the multiplicity classes: a purity of its own, and one name by interval
 
 **10 November 2026.** The owner asked for every class's purity and efficiency divided by the 0-100% one. The

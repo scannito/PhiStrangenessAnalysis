@@ -453,7 +453,7 @@ MC producer drops the secondaries before the pairs), so the π yields need the f
 pions counted. The trains record what is needed for it, from every pion the producer selects, with no φ involved:
 `h2PionDCAxy` in data and the three MC templates `h2RecMCDCAxyPrimPi`, `h2RecMCDCAxySecWeakDecayPi`,
 `h2RecMCDCAxySecMaterialPi` (`PionTrackProducer` in `phiStrangeCorrelator.cxx`), in pT and DCA_xy, after the DCA cut,
-without a multiplicity axis.
+without a multiplicity axis in the trains so far; the next ones have it (`h3…`, O2Physics #19402, December 2026).
 
 **Options.**
 1. The inclusive fraction per pT bin, applied as a scale factor to the π yields, as for a single-particle
@@ -469,7 +469,8 @@ without a multiplicity axis.
 1. Is the inclusive fraction accepted for the associated pions of a correlation measurement, or does PWGLF expect it
    measured on the associated pions?
 2. With only an inclusive fraction available, is it accepted integrated over multiplicity? The weak-decay share can
-   grow with multiplicity (strangeness enhancement), and the histograms have no multiplicity axis.
+   grow with multiplicity (strangeness enhancement). The histograms of the trains so far have no multiplicity axis; with
+   those of the next ones it could be measured per class.
 
 **Meanwhile.** Option 1, integrated over multiplicity (the owner, 6 December 2026): the fraction from MC first, a
 template fit of the data DCA_xy with the MC templates next. The fraction from MC is in since 8 December 2026

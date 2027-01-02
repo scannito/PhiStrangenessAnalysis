@@ -12,7 +12,7 @@ integrali ed errori, dataset binnati, grafici e bontà del fit, backend e thread
 |---|---|---|---|
 | A1 | Fit simultanei con parametri di forma condivisi (`RooSimultaneous`) | **alta** | Xi multimodali, `sigma_sig` al limite, celle a bassa statistica (09, 12) |
 | A2 | Vincoli esterni sui parametri di forma (`ExternalConstraints`) | **alta** | come A1, con meno cambiamenti (09, 12) |
-| A3 | `RooBernstein` al posto di `RooChebychev` | **alta** | Chebychev2 del K0S negativa nel 27.5% della scatola dei parametri (01, 08) |
+| A3 | `RooBernstein` al posto di `RooChebychev` (provato, sotto) | **alta** | Chebychev2 del K0S negativa nel 27.5% della scatola dei parametri (01, 08) |
 | A4 | `sPlot` (pesi di segnale) | **media** | sottrazione del fondo nelle correlazioni |
 | A5 | Fit 2D delle due masse della coppia | **media** | la purezza di coppia come prodotto di purezze |
 | A6 | Fondo da template (`RooHistPdf`, Barlow-Beeston) | **media** | fondo del phi descritto da polinomi |
@@ -62,6 +62,10 @@ Il vincolo sostituirebbe i limiti duri che oggi decidono il risultato (`sigma_si
 si combinano A1 e A2.
 
 ### A3. `RooBernstein` al posto di `RooChebychev` - **pertinenza alta**
+
+**Provato il 23-24 ottobre 2026**, nel parser dal 26 (`Bernstein<n>`, `0490ca6`). Per il fondo del K0S è il migliore per AIC, ma sotto 1.2 GeV/c dà
+una purezza più bassa di 0.008-0.010 di quella dalle sideband, come il Chebychev3 (il Chebychev2 è entro 0.001); il nominale
+è il Chebychev3 (scelta dell'utente). Resta da usare come variazione per le sistematiche. Il testo che segue è di prima della prova.
 
 **Cos'è.** Polinomio nella base di Bernstein (`Bernstein::b(x,{c0..cn})`, nota 01): **non negativo per costruzione se tutti i coefficienti
 sono ≥ 0** [doc]. Lo stesso grado dà la stessa famiglia di polinomi del Chebychev; il vincolo c_i ≥ 0 è sufficiente, non necessario, per la
@@ -155,5 +159,7 @@ arrivano già come istogrammi (CCDB, `Corrections.root`): pertinente solo se si 
 
 ## D. Impossibile qui
 
-- Test tra versioni di ROOT: la 6.36.04 non parte su questo sistema (errore di modulemap), la 6.38 e la 6.40 non sono installate (note 07, 08).
+- Test tra versioni di ROOT: la 6.36.04 non parte su questo sistema (errore di modulemap), la 6.38 non è installata (note 07, 08). La 6.40 sì,
+  dal 5 dicembre 2026 (il framework ci gira sopra), e i fit del phi sono stati confrontati con la 6.36
+  (`DESIGN_HISTORY.md`, *ROOT 6.40*).
   Le differenze di 6.38 e 6.40 sono note solo dalle release notes, verificate sui file originali.

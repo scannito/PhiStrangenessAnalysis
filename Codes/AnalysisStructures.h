@@ -153,7 +153,8 @@ struct WindowEfficiencyCorrection {
 
 // The fraction of the primary pions among those the pairs count (DESIGN_NOTES.md section 13, "The π"): the spectrum is
 // multiplied by it, cell by cell, as by a purity. From the MC only, multiplicity-integrated, so far: the producer's
-// histograms have no multiplicity axis, and the template fit of the data is to come.
+// histograms have a multiplicity axis only since O2Physics #19402, and mc_correction_task sums over it; the template fit
+// of the data is to come.
 struct PrimaryFractionCorrection {
   MultDependence mult;
   CorrectionSource source;

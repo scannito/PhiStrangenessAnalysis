@@ -3,7 +3,8 @@
 Three parts, kept in one file so that what is open is in one place:
 
 - **Part I. Decided but not done**, or *found but not fixed*: written after the refactoring session of 31 July 2026,
-  extended on 3 August, reorganised on 13 October, brought up to date with the code on 2 December. Items are ordered by
+  extended on 3 August, reorganised on 13 October, brought up to date with the code on 2 December 2026 and on
+  2 January 2027. Items are ordered by
   how much they matter, not by how much work they are.
 - **Part II. Opinions (Claude), not decisions**: a second voice on the design, written on 15 and 20 October 2026, with
   where each opinion stands (II.6).
@@ -73,6 +74,7 @@ because it is 100% correlated across the bins of a spectrum, and needed by whoev
 
 ### The canvases the tasks draw (inventory of 2 November 2026, on main 639e75b)
 
+*The canvases as they were on 3 November 2026, before the summaries left the tasks (Where it stands, below).*
 Counted in the code and in the outputs of one chain in the sandbox (2026 high-IR data, the MC that feeds it, the
 2026 WPDG closure). A *summary* is drawn from objects the task also writes; a *diagnostic* needs state that exists
 only during the run.
@@ -95,13 +97,10 @@ The debug canvas of `ExtrapolateSpectrum` is commented out (a parked switch, CLA
 What they weigh, on disk: `Purity.root` 15.0 MB of canvases against 0.2 MB of everything else; the phi fit file
 0.5 MB against 0.01; `PhiAssocSpectra.root` 1.0 MB against 1.1; `Corrections.root` 0.1 MB against 0.2.
 
-- **Every summary is derivable from what the files hold**, about 90 canvases per chain in nine families. They can
-  leave the tasks with no new data written.
+- **Every summary is derivable from what the files hold**, about 90 canvases per chain in nine families. They left the
+  tasks with no new data written: since 15 December 2026 they are drawn from the file by `PlotSummaries::WriteInto`.
 - **The diagnostics are the mass fits**, 2090 canvases and 99% of `Purity.root`. They can leave the tasks only once
   a fit leaves a record of its parameters (Part II, II.2.4), a separate piece of work.
-- **The summaries couple each task internally**: a canvas is created in one place (`Init`, `SetupTrendHistograms`)
-  and found again by name to be drawn on (`RequireCanvas`, `GetCanvas`), in six families of `CorrelationTaskBase`,
-  three of `MCCorrectionTask` and one of `DataCorrectionTask`. Task B of this section would hold most of them.
 
 ### Plots: deterministic components, composed (decided 3 November 2026)
 
@@ -138,8 +137,7 @@ code in the repository, writing a file with provenance, and the plot draws that 
 - a description of what was resolved (files, objects, binnings, warnings) before drawing;
 - the canvas saved in a `.root` file next to the image, so that a legend or a label can be moved by hand in ROOT's
   editor without a new request.
-Compositions are compiled (CMake or ACLiC `.C+`): the interpreted mode does not start in this environment, and a
-`throw` from a check may not reach a `catch` under Cling (CLAUDE.md, Cling constraints).
+Compositions are compiled (`Macros/runplot.sh`).
 
 **The standard summaries** are drawn by the task that wrote the objects, at the end of `Terminate`, by functions of
 the same components reading the directory just written: the plots stay in the data file, cannot be older than the
@@ -147,15 +145,11 @@ data, and a TBrowser reader sees no change; redrawing an old file in a new style
 chain, with a file of its own, was considered and set aside: a second file, a block in every chain, and plots that
 outlive their data when a producer is rerun alone.
 
-**Before the summaries move** (done on 3 November, in main since 10 November): `MCCorrectionTask` writes the signal loss over the event
-loss as a histogram (`SigLossOverEvLoss/MultBin`, computed by `EfficiencyCalculator::DivideByEventLoss`; it existed only in a
-canvas); the style left the written objects: it goes on the drawn copy, `CanvasManager::DrawStyledCopy`, and
-`EfficiencyCalculator` lost its `color` parameter. Not yet: the colours still live in `AnalysisSettings` and are chosen
-by `multBin % 10`, so two classes share one beyond ten; they move with the style component. The curves attached to the
-extended spectra keep their style (solid and dashed tell the main fit from the high one) until the function that draws
-that family decides it. The summaries then move one family at a time,
-each step checked for identical data and, since `CompareRootFiles` skips canvases, for identical histograms inside
-the old and the new canvases.
+**Before the summaries moved** (3 November, in main since 10 November): `MCCorrectionTask` writes the signal loss over
+the event loss as a histogram (`SigLossOverEvLoss/MultBin`, computed by `EfficiencyCalculator::DivideByEventLoss`; it
+existed only in a canvas); the style left the written objects: it goes on the drawn copy,
+`CanvasManager::DrawStyledCopy`, and `EfficiencyCalculator` lost its `color` parameter. The colours are
+`CanvasManager`'s since 12 December (`ClassColor`, `92e5eb7`), no longer chosen by `multBin % 10` in `AnalysisSettings`.
 
 **What stays as it is:** the mass-fit canvases (`PhiFitTask`, `DataCorrectionTask`), drawn from the model as it was
 fitted. They can leave only once a fit leaves a record from which its model is rebuilt by the same function that built
@@ -164,16 +158,11 @@ If the 15 MB of `Purity.root` matter before then, a key switches them off.
 
 **`phiplot`** (branch `plot-on-demand`, deleted on 4 November without being merged) was not taken further: its
 catalog parsed names back (written when they carried an index). The thin specification over the components that this
-section left possible was built after all, on `plots` (`phistrangeplot`), once the owner asked to request plots in
-words without writing code.
+section left possible was built after all (`phistrangeplot`), once the owner asked to request plots in words without
+writing code.
 
-**Where it stands (2 December 2026).** The plan was carried out on the branch `plots` (phases A to G: the components,
-the summaries drawn from the files, `phistrangeplot` with its specification and its front end; `PLOTS.md` on that
-branch explains each). It comes to main one piece at a time, plotting last, and the branch is then rewritten as a few
-commits by function rather than rebased: the small `IONames` fixes and the retirement of `comparison_task` are in
-(518570a, 22c1b35); then the presentation in `CanvasManager` (the palettes, which also ends the `multBin % 10`
-colours), the records of what a file holds and the spectra stamps per section, the components with the summaries,
-and last `phistrangeplot`.
+**Where it stands: done.** In main since 15 December 2026 (`d05e7cc`..`194347f`), piece by piece; the branch `plots` is
+deleted. `PLOTS.md` explains every part, section 15 says what is left open.
 
 ---
 
@@ -247,20 +236,20 @@ the window on.
 `TrainConfig::OnlineMassWindow` reads them from there, per pT, stopping when they are not there; the fixed
 `rangeM<species>Signal` of the options serves only the trains before it. The two are told apart by the option `nMassWidths`
 being there, its value never read: a train with it still records the fixed range, perhaps unused, and taken for the window of
-the pairs it would pass every check. What O2Physics must write, whenever `select<species>InSigRegion` is on, per species and
+the pairs it would pass every check. What O2Physics writes, whenever `select<species>InSigRegion` is on, per species and
 next to its pairs, in the species' pT binning:
 `<device>/phiStrangenessCorrelation/phi<species>/p<species>MassWindowLow` and `...High`, `TProfile`s filled once per job:
 a merge adds the bins of a histogram and averages those of a profile.
 
-**What is missing**, in this order:
-1. O2Physics: `nMassWidths` (0: the fixed window of today) and `ccdbMassPeakPath`, the map; the two profiles, always. The efficiency
-   MC keeps the window off, with a check.
+**What is missing**, in this order (the O2Physics side, `nMassWidths`, `ccdbMassPeakPath`, the two profiles and the stop
+when the efficiency MC has the window on, is merged: #19494, 31 December 2026):
+1. The trains with it, with the last edge of the Ξ and the Ω at 6.4 in the configurations here as well: the maps made
+   from the trains of 2 December 2026 end at 6.5, the task's bins at 6.4.
 2. The maps in the CCDB: `uploadToCCDB.py` uploads them as `HYConfigs/CCDB/h2PeakMapsUpload.yaml` declares, refusing a map
    on which the task stops, as every job of its run range would: a pT bin without a peak, or pT edges other than the wagon's,
    declared there (`pt_edges`). A bin without a peak is a cell without data, left at 0 by `data_correction_task`: until 31
    December 2026 it held the peak of a fit to nothing (Ω with 0.8-1.2 emptied: centre 1.6725, width 2.6 MeV/$c^2$). The
-   efficiency maps are uploaded with their empty bins instead, the task dropping and counting the candidates in them. The
-   maps of the Ξ and the Ω end at 6.5 with the trains of 2 December 2026, at 6.4 in the task: they wait for new trains.
+   efficiency maps are uploaded with their empty bins instead, the task dropping and counting the candidates in them.
 3. n = 5 and n = 4 as subwagons that both read the producers' tables: they share one mass spectrum, and
    `data_correction_task` stops because their windows differ. It needs a way to say which device a purity is for, or the
    subwagons that select their own candidates (`...InTask`), which have a spectrum each.
@@ -370,7 +359,8 @@ tuned so that it does not flag 90% of the fits.
 **Recorded since 21 October 2026.** Every fit of `PhiFitTask` and `DataCorrectionTask` now leaves a row in
 `{binning_name}/FitQuality` (README, *Fit quality*): the raw status, covQual, edm, minNll, invalid evaluations and
 parameters at a limit, and one warning per section and binning with what is flagged. Nothing reads it yet to decide
-anything; what follows is still open, and the first run says how much there is. Purity 2024, analysis binning:
+anything; what follows is still open, and the first run says how much there is (counts of October 2026, before the fit
+configurations per dataset; not repeated with them). Purity 2024, analysis binning:
 flagged 31 of 100 k0s fits (20 with invalid NLL evaluations; note 09 traced those to the Chebychev2 background), 54 of 70 xi (all
 `sigma_sig` at its lower limit: 188 of 260 at the source binning, as note 09 found), 83 of 100 pi_tpc (67 with
 covQual < 3), 70 of 100 pi_tof (58 with `slope_bkg` at a limit); 2026 alike, plus 3 empty pi_tof cells. φ fits:
@@ -463,31 +453,16 @@ extrapolation off, `corrections_file` where no map is read from it): they must c
 be declared as known-but-unused, or every configuration that switches a feature off would be
 refused.
 
-**`mcclosure pp` stops at its first task.** Since `65a2c76` ("Remove duplicates in json
+**`mcclosure` stops at its first task, in pp and in pp_ref.** Since `65a2c76` ("Remove duplicates in json
 configs", 13 August) the blocks `phi_fit_task_{offline,online}_efficiency_{2024,2026}` in
 `globalConfigMCClosurepp.json` are empty (`{}`) and inherit nothing, so `PhiFitTask` stops
 with `'input_data_file' missing in JSON!`. Before that commit the generic blocks read
 `MCClosure/AnalysisResultsMCclosure_136_7maggio.root`; which files the 2024 and 2026 blocks
 should read is the user's to say. Found on 16 October 2026 while running the chain to check
 the corrections refactoring; left for later on the user's request, and that check was done
-without `mcclosure`. `globalConfigMCClosureppref.json` was changed by the same commit and was
-not looked at.
-It also blocked `globalConfigComparisonpp.json` (found on 19 October 2026): its closure comparisons
-read `MCClosurewPDG_OnlineEff_{2024,2026}` and `MCClosureGen_{2024,2026}_PhiAssocSpectra.root`, which
-date from 12 August, before the binning stamps. The file went with `comparison_task` (2 December 2026); the
-closures come back as plots of the two files, once the `mcclosure` runs have made them again.
-
-**The extrapolated error of a species depends, in the last digits, on what was fitted before
-it.** Found on 16 October 2026 while checking the corrections block: with only the K0S efficiency
-changed (integrated to binned), the errors of the extrapolated trends of Pi and Xi
-(`h1MultTrendExtrap_*`, `Ratio_Extrap_Meas_*`, `Ratio_Xi_Pi_Extrap_*`) moved by 1e-14 to 6e-12
-relative, their contents and every measured quantity unchanged. No physical weight, but it means
-some state survives from one extrapolation fit to the next (a minimiser, a `TF1`, a cached integral:
-not looked into). With identical inputs the outputs are identical bit for bit, which is what the
-before/after check relies on; a check that changes one species must expect the others' extrapolated
-errors to move at that level. Seen again on 18 October: `run_mode: "optimized"` and `"legacy"` with the 1D
-engine give the same contents and extrapolated K0S trend errors that differ by up to 3.5e-12 relative (the
-two modes fit in a different order). Runs of one mode on the same inputs are identical.
+without `mcclosure`. Counted on 2 January 2027: 10 empty blocks in `globalConfigMCClosurepp.json`, 15 in
+`globalConfigMCClosureppref.json`. The comparisons of the closures, once of `comparison_task`, come back as plots
+of the two files when the `mcclosure` runs have made them again.
 
 **The L2 signal cache does not say which settings produced it.** Found by the review of
 19 October 2026. With `use_signal_cache` (since 27 November 2026 `projection_cache: "signals"`) the final signals of a cell are read back as they were
@@ -524,12 +499,11 @@ but a ROOT message that matters would pass the same way. A `SetErrorHandler` tha
 replaces `Macros/uploadToCCDB.C`, whose defects (two datasets on one path, nothing checked, everything hard-coded) were
 listed here on 21 October. Each object carries metadata saying where it comes from (MC train and wagon, framework
 commit, when it was made, correction mode, a hash of its content), read from the provenance `mc_correction_task` now
-writes into every file for the CCDB next to `ccdb_object` (`RootIO::WriteCcdbFile`). Open:
+writes into every file for the CCDB next to `ccdb_object` (`RootIO::WriteCcdbFile`). First real upload on 2 December 2026
+(upload id `f1564b77fcb3`): the 14 maps of the `_epswin` blocks (2026 general-purpose MC of 2 December, seven
+particles, HighIR and LowIR by run range) to `Users/s/scannito/EffMaps/pp26_perIR/h2EffMap`, as `h2EffMapsUpload.yaml`
+declares. `uploadToCCDB.C` was deleted after it. Open:
 
-- **The first real upload was made on 2 December 2026** (upload id `f1564b77fcb3`): the 14 maps of the `_epswin` blocks
-  (2026 general-purpose MC of 2 December, seven particles, HighIR and LowIR by run range) to
-  `Users/s/scannito/EffMaps/pp26_perIR/h2EffMap`, as `h2EffMapsUpload.yaml` declares. `uploadToCCDB.C` was deleted after
-  it, as agreed with the owner, together with its ACLiC products.
 - **A path is uploaded once** (`h2EffMapsUpload.yaml`, its header): new maps go to a new path, since a train record
   holds the path and not the object. The strangeness-injected maps will go to `Users/s/scannito/EffMaps/pp26_perIR_strinj`
   when their `_epswin` blocks exist. Per-period maps are not needed: one path with a map per interaction-rate class,
@@ -542,9 +516,6 @@ writes into every file for the CCDB next to `ccdb_object` (`RootIO::WriteCcdbFil
   (`ccdbEfficiencyPath`), not the object; `ccdb->get` returns the newest object valid when the job ran. A lookup of
   the path as it was when the train ran, written into the train record by `downloadHYOutput.py`, would close it;
   it needs the time the train ran, which the record does not hold yet.
-- **What is in the CCDB today.** The dry run lists every object at a path (`/browse`). On 16 November
-  `pp26_lowIR_updated/h2EffMapPhi` held one object, full validity, created 21 October 2026 20:42 UTC, without
-  metadata; `pp26_lowIRaf_updated/` held nothing.
 
 **Background-ratio uncertainty is computed but not propagated.** `bkgRatioAndError`
 now reaches `h2TriggerBkgRatio`, but `CorrelationCalculator` still scales the
@@ -618,14 +589,17 @@ since every one of them runs with `eventSelectionType` 0; the combinatorial pair
 multiplicity than the φ (not measured), so the two classes would differ in multiplicity, which is what signal loss
 and event loss depend on. A train with more statistics can show whether the difference is visible.
 
-What follows, in order: the `WTrigger` MC trains are rerun with the merged code (`36fded884`) and `trueGenPhi` 0 (done:
-train 818910 of 2 December, general-purpose 2026 only, read by the `_epswin` blocks, whose φ trigger works); `mc_correction_task`
-is rerun on the `WTrigger` blocks (done for `_epswin`) and the `no_phi` blocks after it (with the data trains of
-December). The `_updated` `WTrigger` blocks still read the trains of 22 October. The data trains do not change: every data consumer of the correlation, `OnlineEfficiencyNoPhi`
-included, runs with `eventSelectionType` 0, the sideband subtraction; 1 is only for the `WTrigger` MC trains, whose
-signal loss and event loss are applied here, never online (the consumers in section 13, *Where the two sides touch*). The check on the first new train: its event loss differs from the twin's, and the
-events counted by the task are those the producer flags. Until then the `no_phi` results carry minimum-bias
-corrections.
+What follows: the `WTrigger` MC trains are rerun with the merged code (`36fded884`) and `trueGenPhi` 0,
+`mc_correction_task` on the `WTrigger` blocks, and the `no_phi` blocks after it. *Done for the `_epswin` blocks* (train
+818910 of 2 December, general-purpose 2026). *Open for the `_updated` ones* (2 January 2027): every one of them is
+active and reads the `WTrigger` trains made before the fix, so their `no_phi` results carry minimum-bias corrections.
+The fixed MC is on disk for 2023 (`_WTrigger_03dicembre`; strangeness-injected `_02dicembre`, whose train record and
+that of its twin without trigger name each other's file: to be downloaded again before use) and for 2024
+(`_WTrigger_10dicembre`), and no block reads it; for the strangeness-injected 2026 the trains are still to be run. The
+data trains do not change: every data consumer of the correlation, `OnlineEfficiencyNoPhi` included, runs with
+`eventSelectionType` 0, the sideband subtraction; 1 is only for the `WTrigger` MC trains, whose signal loss and event
+loss are applied here, never online (the consumers in section 13, *Where the two sides touch*). The check on each new
+train: its event loss differs from the twin's, and the events counted by the task are those the producer flags.
 
 ---
 
@@ -821,11 +795,6 @@ range (±0.5) and the shape of the fit are fixed in the code. The error of the n
 The rapidity cut comes from the train record alone, as the mass windows do, and is not in the configuration: an input
 without a record stops, where the normalisation needs the cut.
 
-**Primaries in the efficiency numerator.** The efficiency is
-`MCReco / MCGenAssocReco`. If the numerator is not restricted to primary
-particles, the correction silently absorbs secondaries from weak decays instead of
-subtracting them. Relevant especially for pions. Needs checking on the O2 side.
-
 **Two conventions for the kinematics of the efficiency's numerator (2 December 2026).** The `McReco` tables give the
 φ, the V0s and the cascades at their true pT and y, the π at its reconstructed ones, so the π map corrects the bin
 migration and the others do not. Measured for the π: the generated kinematics would move its efficiency by up to
@@ -836,28 +805,9 @@ migration and the others do not. Measured for the π: the generated kinematics w
 blast-wave over 0.2-3.0 GeV/c since 20 October (`DESIGN_HISTORY.md`, *A second fit for the high side, and the
 blast-wave for the π*), the K0S fit is good. Still open: whether the low-pT spread between the π fits (up to 1.8 % of
 the yield) is quoted as a systematic of the extrapolation, and whether the χ²/ndf of 10-30 that remains is the model's
-or comes from errors that are statistical only. The measurements below are the record that entry points to; the
-first lines are the Lévy-Tsallis of before.
-
-```
-NDF=3  Chi^2=157.241  Chi^2/NDF=52.4138
-NDF=3  Chi^2=36.9467  Chi^2/NDF=12.3156
-```
-
-The fit converges, which is not the same as being good. A Levy-Tsallis over
-[0.2, 1.0] with three free parameters is rejected by the data at that chi^2, and
-between 26% and 30% of the yield comes from extrapolating it - for pi, the tail
-above the measured range contributes only ~3% of the yield but enters the mean p_T
-weighted by p_T, so it matters far more there than the yield fraction suggests.
-
-Two readings, and they call for different fixes:
-
-- the model or the fit range is wrong for this spectrum, or
-- the uncertainties on the spectrum are underestimated, which inflates chi^2
-  without the model being at fault - the usual cause being bins correlated through
-  the efficiency and purity corrections but treated as independent.
-
-Separate these before trusting the extrapolated yields.
+or comes from errors that are statistical only (bins correlated through the efficiency and purity corrections but
+treated as independent inflate it without the model being at fault). The Lévy-Tsallis over 0.2-1.0 of before (χ²/ndf
+up to 52 on 3 ndf) is the "current fit" of the measurements below, which are the record that entry points to.
 
 **Measured on 20 October 2026**, while comparing the 2024 K0S/π ratio with the pre-framework one
 (`OldComparison/`; 2024 offline, |Δy| < 1.0, the ten multiplicity classes):
@@ -1020,9 +970,9 @@ Note also that this is only *one* of the two things called a systematic on the
 extrapolation. It propagates the spectrum's own band. The systematic on the
 **choice of extrapolation** - refitting with the other four models the factory
 already builds, and with alternative fit ranges, then taking the spread - is a
-separate contribution, needs no `hsys`, and is not computed anywhere. Given a
-chi2/ndf of 52 and an extrapolated fraction near 30%, it is likely the larger of
-the two.
+separate contribution, needs no `hsys`, and is not computed anywhere. With a χ²/ndf of
+10-30 for the π blast-wave and 20-27% of its yield below 0.2 GeV/c, it is likely the
+larger of the two.
 
 ### Where `hsys` has to come from
 
@@ -1047,8 +997,8 @@ extrapolation model are born offline.
 That changes what the driver is. It is not primarily a configuration generator:
 it is a **collector**: it divides each variation by the nominal, through the one comparability check
 the plots use (section 1: the same X axis and the binning stamps). A task does not include the plots, so
-that check and the ratio built through it live below both, in `RootIO` (`CompareBinningStamps` on branch
-`plots`), and the collector and the plots call the same functions.
+that check lives below both, in `RootIO` (`CompareBinningStamps`), and the ratio built through it has to go there too,
+so that the collector and the plots call the same functions.
 
 Steps, in dependency order:
 
@@ -1103,7 +1053,7 @@ tasks use, and treat an unmatched block name as fatal.
   `_systLo` — two and not one, because they are genuinely asymmetric.
 
 **MC closure has no verdict.** The corrected/generated ratio will be computed bin by bin
-by the plots (branch `plots`), as it was by the retired `comparison_task`, with `divide_option: "B"`
+by the plots (`PLOTS.md`), as it was by the retired `comparison_task`, with the option `"B"`
 for the correlated case. What they deliberately do not do is state whether
 it closes: no threshold, no pass/fail. That was a design decision rather than an
 omission — the code divides, the physicist reads — but it means the second half of
@@ -1301,7 +1251,8 @@ configurations, results, loaded data. Types that describe how something is drawn
 interface they are, and `DynamicRooFitter` already depends on it. The signal to
 split the header by theme (fit and extrapolation / loaded data) is it growing well
 past the 346 lines it had when this was written, or pulling ROOT includes that only one theme needs. On 2 December
-2026 it has 519 (the corrections, the pion window, the fit-quality facts): worth a look the next time it is touched.
+2026 it had 519, on 2 January 2027 it has 768 (the corrections, the pion selection, the fit-quality facts, the
+feed-down): well past, so the split is due a look.
 
 **What the logger still does not cover.** Every task and helper logs through `Logger::`
 (see `DESIGN_HISTORY.md`), but three things remain:
@@ -1335,10 +1286,8 @@ No rationale is written down. The behaviour comes from `87e5c89` (7 July, "Make 
 configurable per particle", empty message body); the diff shows what it allows: a species
 without extrapolation next to one with it, including a ratio of an extrapolated numerator over
 a plain denominator (`numHasExtrap` / `denHasExtrap`). That is a real feature and should
-survive. Today it is not exercised: `associated_particles` is `[K0S, Xi, Omega, Pi]` (`_updated`) and
-`extrapConfig.json` has exactly those four sections, so nothing is skipped. The Λ, an associated species of
-`mc_correction_task` since 23 November, has no section: the day it enters `associated_particles` it would not be
-extrapolated, with one `[INFO]` line, unless a section is added.
+survive. Today it is not exercised: `extrapConfig.json` has a section for every associated species (K0S, Λ, anti-Λ, Ξ,
+Ω, π; the two Λ since 12 December 2026), so nothing is skipped.
 
 The cost of the implicit model is the case this framework is built against: a typo in
 `extrapConfig.json` (`K0s` for `K0S`) switches extrapolation off for that particle with one
@@ -1415,9 +1364,9 @@ script that runs a known configuration and compares bin contents against a saved
 reference would catch exactly the class of regressions this codebase produces:
 silent ones.
 
-**Compiled build is one translation unit: fine today, with a known way out.** The
-whole framework is header-only and `main.cpp` is the only `.cpp`, so touching any
-header recompiles everything. Measured on 14 October 2026 (ROOT 6.36.10, Apple
+**Compiled build is one translation unit per program: fine today, with a known way out.** The
+whole framework is header-only and each program has one `.cpp` (`main.cpp`, `phistrangeplot.cpp`), so touching any
+header recompiles everything. Measured on 14 October 2026 (ROOT 6.36.10, `main.cpp` alone, Apple
 clang, `-O3`): touching `CanvasManager.h`, which everything includes, gives a
 rebuild plus link of **4.5 s**. That is shorter than the wait an interpreted run
 already pays, so there is nothing to fix. Re-measure before acting; the threshold
@@ -1452,7 +1401,7 @@ both. The inheritance mechanism already supports the fix: allow a `global_binnin
 block inside a task node, overriding the global one.
 
 **`AnalysisSettings` is no longer "global".** What is genuinely shared by every
-task of a workflow is now only the scheme name and the two colour palettes; the
+task of a workflow is now only the scheme name (the palettes went to `CanvasManager`); the
 binnings are declarations about the production being read. Options: rename the
 JSON key `global_binning` → `expected_binning` (with a deprecation period
 accepting both), or split the struct into `ExpectedBinning` + `AnalysisSettings`.
@@ -1564,8 +1513,8 @@ no configuration asks for `"signals"`, so a feature nobody uses would no longer 
 
 Recorded on 15 October 2026 as possible directions. *Where it stands (2 December 2026):* idea 1 is in use since 12
 November (`TrainConfig.h`: the train records, the online corrections, the φ and associated mass windows, the pion
-selection, the MC production records); what is still open is listed at the end of idea 1 and in the window points
-below. The two paragraphs that follow describe the state of 15 October.
+selection, the MC production records; since 23 December the cuts of every candidate, section 13); what is still open is
+listed at the end of idea 1 and in the window points below. The paragraphs up to idea 1 describe the state of 15 October.
 
 **What is covered today.** Everything the framework checks against its inputs is about binning and bin
 indices (*The rule the whole framework is built on* in `CLAUDE.md`): the binnings are read from the
@@ -1581,9 +1530,10 @@ data file paired with an MC/efficiency file produced with different cuts.
 A concrete case. In the train configuration `configuration-8.json` the windows of `phi-strange-correlation`
 are `rangeMK0sSignal` = [0.475, 0.515], `rangeMXiSignal` = [1.305, 1.335], `pidTPCMax` = 3: the same windows
 as `integration_range` in `fitConfig.json`, so the purity is computed in the window used online to select the
-candidates. But they agree only because they were set by hand: the defaults in `phiStrangeCorrelation.cxx`
-are [0.47, 0.53] for the K0S and [1.31, 1.33] for the Xi. A train run with the defaults would give a purity
-for a different sample, and nothing would say so.
+candidates. But they agreed only because they were set by hand: the defaults in `phiStrangeCorrelation.cxx`
+were [0.47, 0.53] for the K0S and [1.31, 1.33] for the Xi. A train run with the defaults would have given a purity
+for a different sample, and nothing would have said so. *Solved on 30-31 December 2026:* the purity is integrated in
+the window of the train (section 3, *The framework does not choose the window*).
 
 A smaller case of the same kind is caught but not recognised: a directory renamed in O2Physics stops the run as
 "histogram not found" (`CLAUDE.md`, *Configuration*, now says to ask for the new path). A second one, a change of
@@ -1615,11 +1565,11 @@ the correlation task compares it with its pairs: weighted otherwise stops the ru
 off by the phi efficiency); with no record for the pairs, the triggers alone still stop a phi efficiency applied
 to them online and again here, and the rest is a warning. A device made with `propagateEffError` on is a
 warning too (`TrainConfig::MapErrorAddedPerEntry`), **temporary**: it goes once every production read comes from
-the O2Physics task without the per-entry map error (its commit 15646e3d1, not merged upstream yet). Next steps:
-the online windows against the offline ones (done, below, for the associated species and the phi),
-which map version a train read (the record has only `ccdbEfficiencyPath`), and a stamp for the MC maps. *Since 16
+the O2Physics task without the per-entry map error (#18958, 27 November; no train of December has it). Open:
+which map version a train read (the record has only `ccdbEfficiencyPath`). *Since 16
 November 2026* `mc_correction_task` records the production of its MC input (`train_config_mc_<particle>`, `train_config_mc_event_loss`
-in the provenance of `Corrections.root`, or "none"); nothing in it is compared yet. The per-particle files uploaded to
+in the provenance of `Corrections.root`, or "none"), and since 23 December it stamps the cuts of its candidates and the
+selection of its pions, which the correlation compares with its pairs' (section 13). The per-particle files uploaded to
 CCDB (`h2EffMap*.root`) carry the same provenance since 16 November, and the uploader puts the facts that identify
 them into each object's CCDB metadata (`Macros/uploadToCCDB.py`); which object a train read is still open. Summed
 inputs (the `LowIRall` files) get their `merged_from` record from a `sum` entry of the batch file
@@ -1666,13 +1616,14 @@ in `rangeMPhiSignal`: right because the candidates are matched to a true phi by 
 there (`maxMPhi` 1.5) and a Breit-Wigner of the phi width would leave a few percent outside, so presumably the
 generator truncates the mass range (not checked); if that changes, the triggers would have to be counted in the
 online signal window (`onlinePhiMassWindows`, already read for this task). Points open:
-- The pions (`pidTPCMax`, `pidTOFMax`, `minPtTOFInPID`, formerly `tofPIDThreshold`): the online choices are now understood and partly changed
-  (24 November 2026); what the framework has to read and check is in section 13, *The π*.
-- **The efficiency and the mass window** (the owner, 15 November 2026: to be thought through). *Since 1 December
-  2026, for the π:* the map is counted without the n σ window and the spectrum divided by its window efficiency
-  ε_win (section 13, *The ε_win design*). *For the strange species and the φ:* still open, as below. The pairs are counted in the online mass window of the associated species, and the purity describes
-  that window; the efficiency maps of `mc_correction_task` come from the default wagon (`mc_base_path`
-  `phi-strange-correlation/`), with no window. What was found:
+- The pions (`pidTPCMax`, `pidTOFMax`, `minPtTOFInPID`, formerly `tofPIDThreshold`): done, the whole selection is read
+  from the train, stamped and compared (section 13, *The track cuts in the pion selection* and *The ε_win design*).
+- **The efficiency and the mass window.** *For the π* (1 December 2026) the map is counted without the n σ window and the
+  spectrum divided by its window efficiency ε_win (section 13, *The ε_win design*). *For the strange species decided on 30
+  December 2026* (the owner): the efficiency stays without a mass window, the window being meant to hold about all the
+  signal, option (b) below without its correction. Open: whether the fraction of signal outside (0.2-1.7% at n = 5,
+  written next to the purity) is corrected, quoted as a systematic, or left. The φ has no window in its efficiency and
+  no option for it. What had been found in November, with the three options:
   - In O2Physics `processParticleEfficiency` (`…FromProducer` and `…InTask` since #19402) passes the reconstructed K0S, Λ, Ξ, Ω through `isAssocValid`, the
     function of the pairs: with ΔY-vs-Δφ and `select...InSigRegion` on, `h4...MCReco` is filled only in the window
     (the pions with `selectPionInSigRegion`, in n σ). The generated `h4...MCGen` are never cut.
@@ -1744,41 +1695,18 @@ Recorded on 16 October 2026, after a review of `phiStrangeCorrelation.cxx`. Seve
 O2Physics side have a counterpart here, and the order matters; this section is the plan, with the decisions it
 still needs marked as such.
 
-*Where it stands (2 December 2026).* The O2Physics branch below was merged upstream as #18958 on 27 November 2026
-(`36fded884`): phase 0 is closed, `propagateEffError` is gone online. Phase 3 is done here (section 12). The π: the
-map without the window, its MC window efficiency and the checks are done (*The ε_win design*, steps 1-4); the
-maps are in CCDB per interaction-rate class (2 December, `perPeriodEfficiency` tested locally on two runs of two
-periods), and the data trains with them run on every 2026 period. Still to do here: ε_win from data, the purity of
-the counted π sample, the reader of the zero-efficiency and out-of-map counters, and phase 4.
-
-**What is already done.** On the O2Physics branch `phistrange-ccdb-ownership` (fork `scannito/O2Physics`,
-pushed, no PR yet), four commits, rebased on upstream `master` `8a6e896b6` on 17 November 2026 (the state of that
-day; merged since, above):
-
-- `7bbc55e22` — the efficiency maps are non-owning. With caching on, which is the default
-  (`mCachingEnabled = true` in `BasicCCDBManager.h`; `setCaching(true)` only states it), the manager owns
-  every object it returns and hands out a raw pointer: the task's `shared_ptr` deleted each map twice, and at
-  a run change with `perPeriodEfficiency` the reassignment deleted a map the cache was still serving
-  (use-after-free on the second run). They are also fetched once as `TH1` and dispatched with
-  `dynamic_cast`: the cache is keyed by path only and returns `reinterpret_cast<T*>` of what it holds, so
-  asking a path as `TH3D` and then as `TH2D` returned a `TH2` as a non-null `TH3` on a cache hit. `TH1` works
-  for both because the CCDB API reads with `TFile::GetObjectChecked`, which accepts the class or a derived one.
-- `fe762a2f0` — the code commented out in #18061 is removed (the user's rule: commented code goes at the next
-  PR), with seven unused axes and the "TO BE REMOVED" tags on `cutZVertex`/`vertexZAxis`, which stay.
-- `28be7d7be` — the weighted histograms are filled with the weight alone and `Sumw2`; the per-entry map
-  uncertainty goes, with `propagateEffError` and `customFillHist`/`customFillTHn` (point 3 below).
-- `ac7d93fde` — a candidate whose efficiency cannot be computed is dropped and counted, per particle (point 5).
-
-The only conflict of the rebase was upstream #18390 (`std::vector<double>(x)` for `(std::vector<double>)x` in the
-axes), kept in the lines the clean-up leaves. Checked: both files compile (`-fsyntax-only`; a planted error is
-caught), clang-format and the O2 linter pass, and the partial aliBuild build (`Common`, the two Strangeness
-directories) installs both executables. Not yet done: a run on data, the PR description (phase 0).
+*Where it stands (2 January 2027).* The O2Physics side is merged: #18958 (27 November 2026, `36fded884`: maps not owned,
+`Sumw2`, zero efficiency; `DESIGN_HISTORY.md`, *The O2Physics branch of November*), #19402 (22 December: the candidates
+selected in the task, the feed-down histograms), #19494 (31 December: the window in widths of the peak). Phases 0, 1 and 3
+are done, and the π with its ε_win from data (8 December); so are, on this side, the primary fraction from MC and the Λ
+feed-down. The maps are in the CCDB per interaction-rate class (2 December). Still to do here: the reader of the
+zero-efficiency and out-of-map counters (phase 2), and phase 4.
 
 ### Where the two sides touch
 
 1. **The efficiency maps.** `MCCorrectionTask` produces them, `uploadToCCDB` puts them in CCDB, the O2Physics task reads
    them. The axis order must agree: 3D = (multiplicity, pT, y), 2D = (pT, y), as `BoundEfficiencyMap` reads
-   them. Nothing checks it. The bin errors matter too: the online propagation uses them.
+   them. Nothing checks it. The bin errors are not used online: the task fills with the weight alone (point 3).
 2. **Where a correction is applied.** The efficiency of a particle is applied online (`applyEfficiency`,
    `applyPhiEfficiency`) or here (`acceptance_efficiency` in the `corrections` block), never both. With
    `applyEfficiency` on, the online task corrects **every** active associated species; only the φ can be left
@@ -1832,8 +1760,8 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
    (Δy, Δφ) bin, all from the same map bin; content 200. Per entry: statistical √(100·4) = 20, map
    √(100·0.04) = 2, i.e. 1%. Correct: the map term is 100·0.2 = 20, i.e. the 10% of the map. The per-entry
    sum makes a systematic shrink with statistics, which a systematic does not do.
-   - Online, the productions so far add `wErr²` per entry (`propagateEffError: true`, which the user always
-     set). On the branch (`28be7d7be`, 12 November) the task fills only the weight, with `Sumw2`: the error of a
+   - Online, the productions before December 2026 added `wErr²` per entry (`propagateEffError: true`, which the user
+     always set). Since #18958 the task fills only the weight, with `Sumw2`: the error of a
      bin is the statistical √Σw². The per-entry term was dropped rather than kept as a default, as first planned
      with an `effErrorOffline` switch, because it is not a partial propagation: it gives the statistical error
      times √(1 + r²), numerically the same as leaving the map out, and it cannot be separated afterwards. Bin
@@ -1905,9 +1833,10 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
      reasons; to be measured again if the trigger-pT binning, the φ map or the efficiency mode changes.
      Instrumented copy of `RunLegacy` and the script: `~/alice/claude-sandbox/phieff/` (not in the repository).
 4. **The mass windows.** The defaults in the O2Physics task, the train configuration and `integration_range`
-   in `fitConfig.json` agree only because they were set by hand (section 12). Checked on 29 October 2026 against
+   in `fitConfig.json` agreed only because they were set by hand. The defaults are the trains' since #18958, and the
+   window of a purity is read from the train (section 12). Checked on 29 October 2026 against
    the train of the 2026 HighIR production: `rangeMPhiSignal` {1, 1.05} and `rangeMPhiSideband` {1.06, 1.08}, as in
-   `fitConfig.json` (the task's defaults are {1.0095, 1.029} and {1.1, 1.2}). Agreeing was not enough: the sideband
+   `fitConfig.json`. Agreeing was not enough: the sideband
    was counted in whole 1.5 MeV mass bins, [1.059, 1.08] instead of [1.06, 1.08], 4.5-5.0% too many candidates
    (`DESIGN_HISTORY.md`, *The φ sideband counted on its window*). A window that comes from the train has no reason
    to fall on the binning; what the fit computes on it must not assume it does.
@@ -1920,7 +1849,7 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
    (an acceptance cut that closure tests see); the fallback is efficiency 1 for that particle alone, as
    `hStrangeCorrelation` does, plus the counter. `hStrangeCorrelation` also adds the efficiency error per
    entry (`fillCorrelationHistogram`), so it is no reference for point 3 either.
-   Done on the branch (`ac7d93fde`, 12 November; the user chose discard and count): the check is per particle;
+   Done online (#18958; the user chose discard and count): the check is per particle;
    a φ that fails is dropped before the trigger count and its pairs, an associate per pair, and each is counted
    over multiplicity, pT and y: the φ in `zeroEfficiency/SE/h3Phi` (once per candidate; the mixed event's φ are the
    same candidates and are not counted again), the associates per pair in `zeroEfficiency/{SE,ME}/h3<particle>`. The
@@ -1930,12 +1859,8 @@ directories) installs both executables. Not yet done: a run on data, the PR desc
 
 ### Phases
 
-**Phase 0 — close the current O2Physics branch.** No dependency on this side. A run on data with
-`perPeriodEfficiency` and more than one run, compared with an earlier output produced with
-`propagateEffError: true`: bin contents must agree, errors must be smaller by √(1 + r²) where the efficiency is
-applied, and the entries that had weight 1 for a zero efficiency must be missing and counted in
-`zeroEfficiency/`. Then the PR to `AliceO2Group/O2Physics`, and `propagateEffError` removed from the wagon
-configurations.
+**Phase 0 — close the O2Physics branch of November. Done**: merged as #18958 on 27 November 2026, run on two periods with
+`perPeriodEfficiency` on 2 December (`DESIGN_HISTORY.md`, *The O2Physics branch of November*).
 
 **Phase 1 — replace the correction keys here with a per-particle structure. Done on 16 October 2026** (see
 *The correction configuration: done* below). Independent of O2Physics. The
@@ -1947,11 +1872,9 @@ see *The correction configuration is per particle* below. The C++ side is design
 old keys were first made to throw, naming what replaces them; that check was removed on 19 October,
 since `corrections` is required and an unmigrated configuration stops at it (`CLAUDE.md`, *Configuration*). `DESIGN_HISTORY.md` keeps the old names, being a record of what was.
 
-**Phase 2 — small O2Physics changes, with a reader here.** Defaults aligned with the train: not only the mass
-windows, several configurables have defaults that differ from what the trains use (deferred by the user, 16 October).
-Zero-efficiency candidates checked per particle, not on the product, and counted in a histogram per species:
-done on the current branch (point 5). This side reads the counter and issues a `Logger::Warn` when it is not
-empty: still to do.
+**Phase 2 — small O2Physics changes, with a reader here.** Defaults of the mass windows aligned with the trains and
+zero-efficiency candidates checked per particle and counted in a histogram per species: done (#18958, point 5). This side
+reads the counters (`zeroEfficiency/`, `outOfMap/`) and issues a `Logger::Warn` when they are not empty: still to do.
 
 **Phase 3 — let the framework know how the train ran.** Section 12, ideas 1 and 2. What is needed for the
 corrections: `applyEfficiency`, `applyPhiEfficiency`, the CCDB path of the maps, the mass windows. Done with
@@ -1965,7 +1888,7 @@ existing productions become unusable. (Since 30 December 2026 a purity stops wit
 configurable used in separate wagons or extra histograms filled in the same pass with the shifted weights.
 Here: a systematic from those outputs, and, for the corrections applied here, the uncertainty of `totalCorrection`
 propagated at trend level. The online side of it, the plain fill with `Sumw2` in place of the per-entry
-version, is already on the branch (point 3).
+version, is done (point 3).
 
 Order: phase 3 before phase 4, because without knowing how the train ran the framework cannot choose which
 propagation applies.
@@ -1981,18 +1904,12 @@ corrections block was checked*); the keys are in `README.md`. What is left of it
   which reproduces the earlier numbers. Moving the K0S, as the user's efficiency studies suggest, is
   a physics change of its own: one key per mode block, and a K0S whose trends move by up to 2.4% in
   the one task where it was tried.
-- **The species-specific corrections**, below: their keys are reserved and refused.
-- **Phase 3** checks `perParticle[p].efficiency` against the particles corrected online.
+
+Done since: the species-specific corrections, below, and phase 3 (`CheckOnlineCorrections`).
 
 ### How the O2Physics side is delivered
 
-- **The current branch.** Four commits, one PR or several: the ownership fix (a crash, small, to go in fast),
-  the clean-up (pure removal, 320 lines that would hide the fix), `Sumw2` (changes the errors), zero efficiency
-  (changes the contents). The ownership fix and the clean-up apply alone on upstream `master` (checked with
-  `git merge-tree` on 17 November); `Sumw2` and zero efficiency do not, they build on the commits below them.
-- **What is left forms a stack on it.** Zero efficiency (phase 2) went into the branch, and phase 3 needed
-  no O2Physics change. The shifted maps (phase 4) build on the branch. The defaults are independent and go
-  straight to `master`.
+- **One branch per PR on `master`**, as #18958, #19402 and #19494 were. The shifted maps (phase 4) are what is left.
 - **Stacking from a fork.** GitHub's native stacked PRs and ghstack need every branch in the target
   repository, and the user has no push on `AliceO2Group/O2Physics`. Sapling (`sl pr submit`) works from a
   fork: it pushes `prNNNNN` branches to the fork and opens overlapping PRs upstream, each containing the
@@ -2188,58 +2105,38 @@ small feed-down for the |Δy| < 1.0 and 0.5 windows, and a sizeable one for |Δy
 the shift.
 
 Measured with a kinematic toy (12 December 2026, `~/alice/claude-sandbox/feeddown-toy/xi_lambda_dy.py`: Levy Ξ
-spectrum, isotropic Ξ → Λπ, Ξ uncorrelated with the φ or on its near side): F in pT alone gives the feed-down in every
-Δy class to 0.999-1.005 integrated, |Δy| < 0.1 included, within 1-2 % per bin. F needs no Δy. What does matter is the
+spectrum, isotropic Ξ → Λπ, Ξ uncorrelated with the φ or on a wide near side): F in pT alone gives the feed-down in every
+Δy class to 0.999-1.005 integrated, |Δy| < 0.1 included, within 1-2 % per bin. With a near-side peak as narrow as the
+shift it does not (16 December): for a width of 0.1 in Δy the feed-down of |Δy| < 0.1 is biased by 7-10 %, whatever the Ξ
+spectrum, while the wide windows are not. So F needs no Δy for |Δy| < 1.0 and 0.5, and the width of the φ–Ξ near side
+decides for 0.1. What does matter everywhere is the
 rapidity of the mother in the numerator: about 4.7 % of the Λ in |y| < 0.5 come from a Ξ with |y| > 0.5, so a
 numerator that also requires the mother in |y| < 0.5, as `h2LambdaFromXi` does, against a denominator of generated Ξ in
 |y| < 0.5, underestimates the feed-down by about 4 % (0.95-0.99 per bin) in every class. The numerator must cut on the
-Λ only, which is what the branch above does.
+Λ only, which is what the histograms of #19402 do.
 
-**Λ and anti-Λ, where they stand (23 November 2026).** Separate species, as in O2Physics.
-- Done: masses (`AnalysisConstants.h`), source binning in the MC `global_binning`, Λ in `mc_base_settings_updated`
-  (analysis pT 0.8 1.2 1.6 2.0 2.4 3.0 4.2 6.4).
-- Anti-Λ was left out of `mc_particles`: every MC production up to November 2026 filed the generated anti-Λ under the
-  Λ (`std::abs` on the PDG code in `phiStrangeCorrelation`), so its generated histograms were empty, and the Λ maps
-  divided Λ candidates by generated Λ and anti-Λ (about half the true efficiency). The MC trains of 2 December 2026
-  (818909/818910) have the fix: the generated Λ and anti-Λ are about equal and sum to the Λ of before. Anti-Λ is back
-  in `mc_base_settings_epswin` and in `h2EffMapsUpload.yaml`; the `_updated` blocks, on the older MC, stay without it.
-- Purity: a fit-model study per period on `h3LambdaCandidatesMass` / `h3AntiLambdaCandidatesMass` first, then their
-  models in the `fitConfig_<dataset>_<production>.json` and the purity keys in `purity_particles`.
-- Correlation blocks (`associated_particles`, `corrections.particles`, `yield_ratios` Λ/π, anti-Λ/π, Λ/K0S) once the
-  data trains have Λ and anti-Λ switched on in `activeCorrelationTypes`.
-
-**To solve: the competing-mass rejection is off in the trains, for the Λ and for the K0S (23 November 2026).** In
-`phiStrangeCorrelator` (`v0-reduced-cand-producer`) the rejection of a K0S among the Λ candidates (|M(ππ) − m_K0S| <
-`rejMassLambda`) and of a Λ among the K0S ones sit under `furtherV0Selection`, which is 0 in the data trains of
-22 October; the same flag gates the cτ cuts and the K0S Armenteros cut, so switching it on changes the K0S selection
-too. With it off, a K0S → π⁺π⁻ whose π⁺ the TPC cannot tell from a proton (|nσ_p| < 4 at high momentum) enters the
-Λ's p π⁻ mass with a kinematic lower edge: 1.103 GeV/c² at pT 1 GeV/c, 1.092 at 3.5 (computed over the decay angle),
-and 14 % of the reflected K0S fall in 1.08-1.15, under the Λ peak too. The Λ among the K0S, with the proton taken for a
-pion, has an upper edge in M(ππ): 0.467 at pT 0.3-0.5, 0.530 at 0.8-1.2, beyond 0.55 above 1.6 GeV/c. In the K0S fits
-(2026 HighIRac) no step shows: a falling `ErfStep` at that edge in the 176 cells of pT 0.3-1.6 made the fits worse
-(flagged 54 → 173) and moved the purity by 0.977-1.018 (median 0.998), so the reflection is absorbed by the polynomial
-at the 2 % level. What each rejection would remove (kinematics, before PID): 5-6 % of the Λ (the K0S rejection, above
-1 GeV/c) and 5-6 % of the K0S (the Λ rejection); the MC applies the same cut if its trains run with it. What was tried for the Λ purity (sandbox `sb-evloss`, branch
-`lambda-purity-study`, 2026 HighIRac, 396 fits per species; flagged fits, Λ / anti-Λ):
-- the K0S models (DSCB, DSCB+Gaussian; Chebychev1-3): 324 / 344, the polynomial cannot follow the step;
-- a step `ErfStep` (1 + erf((m − edge)/width), non-negative) summed to Chebychev2: 307 / 302; to Bernstein2/3:
-  273 / 283, 132 / 166 without the Bernstein coefficients at 0 (a shape, not a failure; the owner, 23 November);
-- the edge per pT cell from the kinematics (± 2 MeV): above 2 GeV/c the background follows the data, step included;
-  below about 1.6 GeV/c the edge falls under the Λ peak, where the fit cannot tell it from the signal's tail, so the
-  purity there depends on the model. Only removing the reflection (the rejection, or an MC template) settles it.
-The study waits for the decision on the next trains: with the rejection on the background changes and the study is
-redone; with it off, the step model is what there is. `ErfStep` and the study configurations are on that branch only.
-
-The π needs the fraction of primaries (the pions from weak decays and from the material are not part of the
-measurement; the user, 16 October 2026). Nothing provides it today: the framework has no such correction, and
-the O2Physics task only selects `isPhysicalPrimary()` at generator level. Same treatment in the structure: an
-optional per-particle correction, accepted only for the π, throwing until it is implemented. Where the fraction
-comes from (MC, or a fit of the DCA distribution in data) is still to be decided.
+**Λ and anti-Λ, where they stand (2 January 2027).** Separate species, as in O2Physics, and associated species of the
+`_epswin` chain since 11 December 2026 (`fe1c19f`): masses, source binning, efficiency (analysis pT 0.8 1.2 1.6 2.0 2.4
+3.0 4.2 6.4), purity with its models in the fit configuration per dataset, correlation, and since 12 December the
+extrapolation and the summed ratios (`d05e7cc`); run on every 2026 period.
+- The `_updated` blocks stay without the anti-Λ: every MC production up to November 2026 filed the generated anti-Λ under
+  the Λ (`std::abs` on the PDG code in `phiStrangeCorrelation`), so its generated histograms were empty and the Λ maps
+  were about half the true efficiency. The MC trains of 2 December 2026 (818909/818910) have the fix.
+- **The rejection of the K0S among the Λ is on** since the trains of December (`vetoK0SInLambda`, 10 MeV around the K0S
+  mass; `furtherV0Selection`, which held it together with the cτ and Armenteros cuts, is gone with #19402). *Open:* it
+  digs a hole in the background of the Λ at 1.127-1.13 GeV/c², at the upper edge of the integration window, which no fit
+  model describes. The fits in use (DSCB+Gaussian with Chebychev3 from 1.09) give purities of 0.98-0.99 and ignore it.
+  Options: a background shape from MC, the dip left out of the fit, a model with a notch.
+- **The rejection of the Λ among the K0S is off in every train** (`vetoLambdaInK0S`). *To decide before the next
+  trains:* in the fits of 2026 HighIRac the reflected Λ show no step and move the purity at the 2 % level; the rejection
+  would remove 5-6 % of the K0S. The measurements, with the edges of the two reflections, are in `DESIGN_HISTORY.md`,
+  *The reflections of the V0s in each other's mass*.
 
 ### The π: one TOF threshold online, the nσ window's efficiency from data (24 November 2026)
 
 Decided with the owner, after the comparison with the pre-framework analysis (`OldComparison/OLD_VS_NEW_ANALYSIS.md`,
-untracked, section 9). O2Physics side done and merged (`36fded884`, 27 November 2026); framework side not started.
+untracked, section 9). O2Physics side merged on 27 November 2026 (`36fded884`); framework side done on 8 December
+(`85ca63a`, *The ε_win design*), except what is said below.
 
 **What is counted online.**
 - **The producer** (`pion-track-producer` in `phiStrangeCorrelator`) applies the track cuts, requires the TOF from
@@ -2279,13 +2176,8 @@ nσ and had no PID in its efficiency.
   The same pair exists for the true primary pions in MC reconstruction (`h4RecMCPionTPCTOFnSigma`,
   `h3RecMCPionTPCnSigmaNoTOF`). They are split by the TOF signal, not by `UseTOFInPID`, so below the threshold the
   tracks with TOF still show what a TOF cut would remove there.
-- **The old histograms are the sums of the new ones**, and they are kept until the framework reads the new ones
-  (then removed in O2Physics):
-  - `h3PionTPCnSigma` = `h3PionTPCnSigmaNoTOF` + the projection of `h4PionTPCTOFnSigma` on (0, 1, 2). The
-    projection has no range on the TOF axis, so it includes that axis's under- and overflow.
-  - `h3PionTOFnSigma` = the projection on (0, 1, 3), plus the tracks without TOF in its underflow (nσ_TOF = −999,
-    `PIDTOF.h`).
-  - Above the threshold `h3PionTPCnSigmaNoTOF` is empty.
+- **The old histograms** (`h3PionTPCnSigma`, `h3PionTOFnSigma`) were sums of the new ones, and were removed in #19402;
+  the files made before still hold them. Above the threshold `h3PionTPCnSigmaNoTOF` is empty.
 - **The correlation task: nothing new, a switch.** `pi/h4PiMCReco` is cut in the nσ window only if
   `selectPionInSigRegion` is on, as the pairs are and as every other species is with its own `select<X>InSigRegion`.
   The MC trains (`DataFile/pp/MC/*.train.json`) have it on in the default wagon `phi-strange-correlation`, while
@@ -2303,8 +2195,10 @@ nσ and had no PID in its efficiency.
   the generated `centFT0M` (McCentFT0Ms) of the collision, as the event selection and the task are
   (`phi_strange_utils::multPercentile` in the producer, 25 November 2026; before it they had the reconstructed one).
 
-**What the framework has to do.** *Done (1 December 2026):* item 3 and the first check of item 5 (the map against
-the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, and the checks that wait for item 1.
+**What the framework had to do.** *Done:* items 1, 2, 3 and 5 (1 and 8 December 2026; what was built, where it differs
+from this plan, is in *The ε_win design*), item 6 by the rule that the window is corrected exactly once. *Open:* the
+systematic of item 2 (ε_win of data over MC), the comparison of the two estimates of item 1, how the mismatches of item
+4 are counted, and the stamp that says which production a `Purity.root` is of (*The ε_win design*).
 1. **Purity of the counted sample** (`data_correction_task`, new `hist_name` keys):
    - below the threshold, the TPC fit over all the tracks: `NoTOF` plus the TPC projection of the 2D, which is what
      `pi_tpc` does today on the old histogram;
@@ -2333,11 +2227,12 @@ the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, a
      TPC separates π from K.
    - **Above that.** The mismatch fraction has to come from the MC, where it is known. The `RecMC` histograms
      compare the nσ shapes of data and MC.
-   - **What to check first.** Below the threshold, inside the TPC π band of `h4PionTPCTOFnSigma`, check whether the
-     tracks with $|n\sigma_{TOF}| > 3$ are flat (mismatch: confirms the change) or peaked (K, e: to reconsider).
+   - **What was checked first** (11 December 2026): below the threshold, inside the TPC π band of `h4PionTPCTOFnSigma`,
+     the tracks with $|n\sigma_{TOF}| > 3$ are a flat pedestal of mismatches, plus a shoulder of muons at 0.3-0.4 GeV/c.
+     Whether either is background or π: `QUESTIONS_FOR_EXPERTS.md`, *Muons and TOF mismatches under the π peak*.
 5. **Checks** (the rule of section 12: what is counted online and what describes it offline must agree). Designed
-   with both review agents before any code (25 November 2026); the first is to be written now, the others wait for
-   item 1.
+   with both review agents before any code (25 November 2026); all written since (`2ac6995`, `71306c7`, `64dafc8`,
+   `85ca63a`).
    - **The map against the pairs.** Without it, a map with the window times an ε_win counts the window twice, and
      a map without it and no ε_win not at all, both silently; and an MC of one TOF rule corrects data of the other.
      - **The facts.** One function of `TrainConfig` turns the options into facts, so that their meaning is written
@@ -2360,7 +2255,7 @@ the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, a
      - **When it fires** (online too, since 1 December: *The ε_win design*). Only when the π efficiency is applied offline (`corrections.particles.Pi.acceptance_efficiency`):
        a map applied online, or generator-level containers, have nothing to compare. A `Corrections.root` without the
        stamps (every one so far) is a `Logger::Warn`, not compared, as `PhiWeightedOnline` is.
-     - `Macros/CompareRootFiles.cpp` learns `TParameter<double>`, or the stamps show as NOT COMPARED.
+     - `Macros/CompareRootFiles.cpp` compares `TParameter<double>` too, or the stamps would show as NOT COMPARED.
      - Rejected: the stamps as histograms (a per-production scalar, not a number per cell); a configuration key
        checked by each side (two copies of one fact, which an old or foreign `Corrections.root` passes); reading the
        MC record back from the provenance of `Corrections.root` (documentation turned into a contract, and without
@@ -2371,8 +2266,8 @@ the pairs), online too (*The ε_win design*). *Not started:* items 1, 2 and 4, a
      none), and are compared with the window above cell by cell. Not before: a key saying whether `pi_tpc` or
      `pi_tof` fitted TPC or TOF would be left over, and `pi_tpc` (TPC over every track) is not the counted sample
      above the threshold anyway. Until then the existing warning of `PurityWindowsToCompare` stays.
-   - **The threshold as a pT edge: with item 1.** It matters where bins are merged before a fit, the purity's and
-     ε_win's: a merged bin across the threshold holds both regimes and must stop the run. For the map alone a bin
+   - **The threshold as a pT edge.** It matters where bins are merged before a fit, the purity's and
+     ε_win's: a merged bin across the threshold holds both regimes and stops the run, in Init. For the map alone a bin
      across the step is a bin average, not a wrong number.
 6. **Online efficiency.** If the π efficiency is ever applied online (`applyEfficiency`), the map uploaded must be
    the one without the window, and ε_win is applied here; the pair weight still factorises.
@@ -2399,7 +2294,7 @@ switch first (30 November 2026), for the MC trains of the efficiency maps that r
 interaction-rate class uploaded by run range, `perPeriodEfficiency` tested locally (two runs of LHC26ac and LHC26ad:
 the map changes at the run change, and the output of the two runs is the sum of the two single-run outputs), one
 `Correlation` wagon for every period, and the medium trains launched on every 2026 period at once (not one HighIR
-medium as planned below). ε_win from data is not started; $\varepsilon^{MC}_{win}$ is the correction meanwhile. The data wagon `Correlation` holds
+medium as planned below). ε_win from data is the correction since 8 December. The data wagon `Correlation` holds
 three subwagons that run together: the default (offline, section 13, *Where the two sides touch*), `OnlineEfficiency`
 and `OnlineEfficiencyNoPhi`. A Hyperloop rule fixes the trains (the owner): a train on a long dataset is requested
 only after that train has run on a medium one, per train. The medium datasets are one per period, the long one holds
@@ -2414,18 +2309,15 @@ events). Two things follow.
   uploaded with the validity of its run range (`uploadToCCDB.py`, `validity:` a run range), which the task picks with
   `getForRun`. 2026: HighIR over LHC26ac, LowIR over one range from the first run of LHC26ad to the last of LHC26ai.
   LHC26ah falls inside it and is not in the long dataset (another experimental setup, the owner): a train on it with
-  this path and `perPeriodEfficiency` would get the LowIR map with no warning. The choice per run is point 6 part B
-  of the local test plan, not run yet (it needs an AO2D with runs of two periods): to be run locally before the long
-  train.
+  this path and `perPeriodEfficiency` would get the LowIR map with no warning.
 - **ε_win offline, per period** (the owner). ε_win depends on what differs between periods, TOF mismatch and
   occupancy, high against low interaction rate: one medium period cannot stand for all of them. Each period's ε_win
   comes from `pion-track-producer`'s `h4PionTPCTOFnSigma` and `h3PionTPCnSigmaNoTOF` in the long output summed for
   that period, and is applied here (item 6): no pass on the data before the long train, and no question of how
   representative a subset of runs is. The online π map is then the one without the window (the default MC wagon,
-  `selectPionInSigRegion` 0), or the window would be counted twice; until ε_win from data exists, $\varepsilon^{MC}_{win}$ is
-  the fallback and gives the correction of today. What is missing is a check that ε_win is applied at all to a π
-  corrected online: item 5 covers only a map applied here, and an online map without the window corrected by no
-  ε_win is the silent 3-10 % again (designed in *The ε_win design* below).
+  `selectPionInSigRegion` 0), or the window would be counted twice. That ε_win is applied at all to a π
+  corrected online is checked: an online map without the window corrected by no ε_win, the silent 3-10 %, stops the run
+  (*The ε_win design* below).
 - **Later, if the periods' ε_win agree** within their errors, one ε_win for all could go online (inside the map) or
   be applied online some other way; to be thought out then.
 
@@ -2470,7 +2362,7 @@ item 3 of *The order of the switch*.
 - **The configuration.** One key in `corrections.particles.Pi` choosing the source, `"data"` or `"mc"`, accepted for Pi
   only, recorded in the provenance. Written (1 December, with the owner) as `"window_efficiency": {"source": "mc",
   "mult": "binned"}`: `mult` because mc_correction_task writes $\varepsilon^{MC}_{win}$ per class and for the union, and the choice changes
-  a number; `"data"` is accepted as a value and refused until data_correction_task writes ε_win. It counts as a correction in the "no correction"
+  a number; the `_epswin` blocks read `"data"`. It counts as a correction in the "no correction"
   test and not as an efficiency, or every π corrected online would read as corrected twice. A block whose π is
   corrected online (today `"corrections": null`) gets a `corrections` block holding that key alone.
 - **The window $\varepsilon^{MC}_{win}$ is counted in: an explicit key in the `mc` block**, written as a stamp next to
@@ -2544,9 +2436,9 @@ item 3 of *The order of the switch*.
   purity block, `null` for none. `data_correction_base_settings_epswin` copies the strange entries of its parent, an
   array being replaced whole: transitional, until `pi_tof` goes and `pion_window` moves into the parent.
 
-**Still outside: the K/p rejection.** It acts before every histogram of the producer, the new ones included, so
-nothing measures it. At 2-3 GeV/c the data lose about 25 % more than the MC predicts, where the bands merge. It
-needs histograms filled before the rejection (or the rejection off in a test wagon).
+**Still outside: the K/p rejection** (`pionSelectionOpts.*`). It acts before every pion histogram, the new ones
+included, so nothing measures it. At 2-3 GeV/c the data lose about 25 % more than the MC predicts, where the bands
+merge. It needs histograms filled before the rejection (or the rejection off in a test wagon).
 
 ### Multiplicity: generated in MC, reconstructed in data (25 November 2026)
 
@@ -2619,9 +2511,8 @@ and `continue`-filtered loops (a line saved, a reader's step added).
 
 ## 15. Plots: what is left open
 
-The plotting layer was done on branch `plots`, 3-4 November 2026 (`DESIGN_HISTORY.md`, *Plots: deterministic
-components, composed*), and brought to main piece by piece between 2 and 15 December 2026; `PLOTS.md` explains every
-part and how to use it.
+The plotting layer was done on a branch, 3-4 November 2026 (*Plots: deterministic components, composed*, section 1), and
+is in main since 15 December 2026; `PLOTS.md` explains every part and how to use it.
 
 - **The mass-fit canvases stay in the tasks** (`PhiFitTask`, `DataCorrectionTask`), drawn from the model as it was
   fitted (section 1, *What stays as it is*).
@@ -2639,8 +2530,9 @@ part and how to use it.
 - **Not in the specification**: `Table` (`render --table` gives the values instead), a band (`Panel::band`) outside
   `with_reference`, and the words of a key by value (a specification gives them by position). A request for them is
   a C++ composition.
-- **What was applied to the spectra is recorded for the purity only** (`{species}/Applied/purity`, 15 December;
-  `PLOTS.md` section 6), and compared by the plots, every fact by key: a difference is warned, in a plot and in a ratio
+- **What was applied to the spectra is recorded for the purity** (`{species}/Applied/purity`, 15 December) **and the
+  feed-down** (`Applied/feed_down`, 30 December) **only** (`PLOTS.md`
+  section 6), and compared by the plots, every fact by key: a difference is warned, in a plot and in a ratio
   or a sum, never stopped, since a ratio of spectra with and without a correction is how it is measured. The window
   efficiency, the primary fraction and the efficiency (offline or online) are applied in the same place
   (`CorrelationTaskBase::GenerateSpectraAndTrends`) and can be recorded there, one fact each, when a comparison needs
@@ -2879,11 +2771,11 @@ stands.
 
 ---
 
-## II.6 Where each opinion stands (2 December 2026)
+## II.6 Where each opinion stands (2 January 2027)
 
-Checked against the code of main (`22c1b35`) and the branch `plots`. *Taken*: done as proposed or in substance;
-*in part*: the part named is done; *decided otherwise*: the owner chose differently, with the reason where it is written;
-*open*: nothing done.
+Checked against the code of main (`22c1b35`) on 2 December 2026, and again (`e691ad0`) on 2 January 2027. *Taken*: done
+as proposed or in substance; *in part*: the part named is done; *decided otherwise*: the owner chose differently, with
+the reason where it is written; *open*: nothing done.
 
 | Item | State |
 |---|---|
@@ -2891,19 +2783,19 @@ Checked against the code of main (`22c1b35`) and the branch `plots`. *Taken*: do
 | 2.1 By interval, not by index | *In part.* Names and per-cell overrides by interval since 23 October (section 4). One multidimensional container per quantity: open. |
 | 2.2 Pipeline with manifests | *In part.* Every output carries its provenance (the merged block, commit, fingerprint), the inputs their train records (`TrainConfig`), and each block records the files it opens (`OpenRecord`). Hashes of the inputs and rerunning only what changed: open; the modes stay separate runs on purpose (section 10, *A result does not record which maps and purities it was made with*). |
 | 2.3 Contract with O2Physics | *Taken*, as idea 1 of section 12: the train records, with the online corrections, mass windows and pion selection checked. The histogram paths are still per configuration block, not in one place. |
-| 2.4 The fit as a record | *In part.* `FitQualityRecorder` writes status, covQual, EDM, NLL, the parameters at a limit and the flags, per fit. The parameters and the covariance are not stored, so a fit cannot be redrawn from its record: open. |
-| 2.5 Compiled mode only | *Taken in practice*: the interpreted mode does not start in this environment (`CLAUDE.md`); to be checked again with ROOT 6.40. |
+| 2.4 The fit as a record | *In part.* `FitQualityRecorder` writes status, covQual, EDM, NLL, the parameters at a limit and the flags, per fit; `data_correction_task` the centre and the width of each peak (30 December). The other parameters and the covariance are not stored, so a fit cannot be redrawn from its record: open. |
+| 2.5 Compiled mode only | *Decided otherwise*: with ROOT 6.40 (5 December) the interpreted mode starts again and stays the default of `runAnalysis.sh`; the compiled one is the practice for checks. |
 | 2.6 Tests with a known truth | *In part.* Before/after comparisons of every output for each change (`CompareRootFiles`, the canvas comparison), small compiled tests of headers kept outside the repository. No test suite in the repository, no CI. |
-| 2.7 Configuration by schema | *In part.* Closed blocks refuse unknown keys (`RequireKnownKeys`), the merged block is in every output, overrides are keyed by interval. The plot specification on `plots` is built from one table of keys, the pattern proposed here. A schema for the task blocks: open (the key-recording reader of section 5 is the agreed direction). |
+| 2.7 Configuration by schema | *In part.* Closed blocks refuse unknown keys (`RequireKnownKeys`), the merged block is in every output, overrides are keyed by interval. The plot specification is built from one table of keys, the pattern proposed here. A schema for the task blocks: open (the key-recording reader of section 5 is the agreed direction). |
 | 2.8 Systematics | *Open* (section 6, *Systematics*). |
 | 3.1 Three layers | *Open.* |
 | 3.2 Tasks that declare inputs and outputs | *In part*: `OpenRecord` records what each block opens and refuses a block that reads a file before its writer ran; the lifecycle is unchanged. |
 | 3.3 Composition for the correlations | *Open*, to be weighed with the split of section 1. |
-| 3.4 Data structures by role | *Decided otherwise* for now: `AnalysisStructures.h` (renamed, with its namespace) stays one header of physics vocabulary (section 10). It has grown from 346 to 519 lines, the signal named there. |
+| 3.4 Data structures by role | *Decided otherwise* for now: `AnalysisStructures.h` (renamed, with its namespace) stays one header of physics vocabulary (section 10). It has grown from 346 to 768 lines, well past the signal named there. |
 | 3.5 Config managers as functions | *Open.* |
 | 3.6 Fitting apart from drawing | *In part*, in main since 15 December: the summaries are drawn from the files by `PlotSummaries`; the mass-fit diagnostics stay in the tasks until 2.4 is done. |
 | 3.7 Explicit ownership | *In part*: no raw `TFile*`, files opened through `RootIO::OpenOrThrow`. `TH1::AddDirectory(false)` is not set; objects are detached one by one (`SetDirectory(0)`). |
-| 5 The path for the plots | *Superseded*: the inventory was made (section 1), then the plots were built as components on `plots` rather than by extending `phiplot`, which was deleted on 4 November. They come to main one piece at a time (section 1, *Where it stands*). |
+| 5 The path for the plots | *Superseded*: the inventory was made (section 1), then the plots were built as components rather than by extending `phiplot`, which was deleted on 4 November. In main since 15 December. |
 
 ---
 
@@ -2954,7 +2846,8 @@ end-of-run summary*.
 place is a number that does not come from the data: in the 2026 purity of the production of 22 October the three empty
 `pi_tof` cells of the analysis binning (pT 0.2-0.3 GeV/c, multiplicity 0-1, 40-50, 50-70) all read 0.967232 ± 0, and the
 same value with zero error is in 14 cells of the source binning. The fit is flagged (`empty` in `FitQuality` and in the
-summary), the value is not. Today it enters no result: the correlations use `pi_tpc` (`purity_key` of the π in `associated_particles`), and
+summary), the value is not. Today it enters no result: the `_updated` correlations use `pi_tpc` (`purity_key` of the π in
+`associated_particles`), the `_epswin` ones `pi`, and
 `uploadToCCDB.py` uploads no purities. To do: write for an empty cell a value that cannot be taken for a purity and that a
 reader refuses, not what the minimiser leaves with no data. Not re-checked on 2 December.
 
@@ -3017,8 +2910,9 @@ it is not meant for binned data. To choose: one of the two, or fit the unweighte
 as the offline wagon does. It matters for the online-efficiency consumers, which the data trains of December include.
 
 **B4. Regenerate the purities in the repository** (was 4.1): the per-period purities are made by the chain (`data_correction_task`
-blocks `_updated`, union of the classes included) in the sandboxes; the repository's `DataFile/pp/DeltaY/Purities/` holds
-only the files of August (checked 2 December). To compare cell by cell with the archive (the harness of note 11 does it).
+blocks `_updated` and `_epswin`, union of the classes included) in the sandboxes; the repository's
+`DataFile/pp/DeltaY/Purities/` is empty (checked 2 January 2027). Whether to make them with the trains of December or
+wait for the next ones is open. To compare cell by cell with the archive (the harness of note 11 does it).
 
 **B5. Look by hand at the cells still flagged** (was 4.4, 00-summary section 3, point 3). Done for every period in the fit
 study per dataset (9 November, `FitModelSelection/`); the cells flagged after it are in each period's `FitQuality`.
