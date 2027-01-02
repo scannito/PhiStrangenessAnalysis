@@ -543,3 +543,50 @@ $p_T$ from the muons (where they are not removed), hence every ratio to the π.
 
 **Meanwhile.** The fit model as selected on 11 December 2026 (`fitConfig_2026_<P>_02dicembre.json`): muons counted as
 π, mismatches as background. Neither is corrected.
+
+---
+
+## The systematic uncertainty of the extrapolated yields and of their ratios
+
+**Opened 2 January 2027.** The systematics, not implemented yet; `SpectrumExtrapolator`.
+
+**Context.** The spectra are measured above a lowest $p_T$ and extrapolated to zero with a fit (Lévy-Tsallis, blast wave
+for the π). The results are the integrated yields against multiplicity, and above all their ratios (Λ/K0S, Ξ/π, ...). The
+systematics come from repeating the analysis with variations (φ sideband, mass window, candidate cuts, fit models).
+
+**Numbers** (2026 HighIR production of 12 December, offline efficiency, $|\Delta y| < 0.5$, before the feed-down
+correction): the extrapolated part of the yield, from the highest to the lowest multiplicity class.
+
+| K0S | Λ | anti-Λ | Ξ | Ω | π |
+|---|---|---|---|---|---|
+| 0.1% | 29-46% | 30-47% | 24-34% | 19-41% | 25-28% |
+
+(Ω: with large uncertainties, the ratio extrapolated/measured of the lowest class is 1.7 ± 0.8.)
+
+**Options.**
+
+- **A. One extrapolation.** The variations give a systematic band on the measured spectrum. The spectrum is fitted with
+  stat ⊕ syst errors, and the systematic of the yield is found by moving all its points by ±1σ together and refitting
+  (the method of `YieldMean`). Simple, and little sensitive to the fluctuations of the single fits. It assumes that all
+  the points move together, and the band does not say what two species have in common: in a ratio the two systematics are
+  added in quadrature, unless a common part is estimated in another way.
+- **B. Every variation extrapolated.** Each varied spectrum is fitted and integrated like the nominal one, and the
+  systematic is the spread of the yields, and of the ratios, each taken within one variation. The correlations in $p_T$,
+  between species and between multiplicity classes are then followed. Example: a sideband that raises both K0S and π by
+  2% gives 0 on K0S/π, and 2.8% with A. Each variation is refitted, so for a species with few counts (Ω) a part of the
+  spread is statistical.
+
+In both, the choice of the fit function and of its range is a source of its own, from other functions and ranges, and
+the central value can be taken from a fit with stat ⊕ syst errors.
+
+**The question.**
+
+1. Is B accepted for the systematic of the extrapolated yields and of their ratios, or is A expected?
+2. With B, is the central value still to be taken from a fit with stat ⊕ syst errors, although the variations are
+   fitted with statistical errors only?
+3. With A, how is the part common to two species, or to all multiplicity classes, estimated for the ratios?
+4. With B, how is the statistical part of the spread removed for the rare species: a Barlow criterion on the measured
+   yields, or on the extrapolated ones?
+
+**Meanwhile.** Nothing is computed yet. The design takes B as the quoted uncertainty, the central value from a last fit
+with stat ⊕ syst errors, and A as a check. The two are never added: they describe the same effects.
